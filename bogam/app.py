@@ -1,5 +1,6 @@
 """Interface web de Bogam : saisie des identifiants et bouton de connexion."""
 import asyncio
+import contextlib
 import re
 from pathlib import Path
 
@@ -10,7 +11,22 @@ from fastapi.templating import Jinja2Templates
 from . import config, jeu, lobby, reglages
 from .ecran import decoder, ecran
 
-app = FastAPI(title="Bogam")
+@contextlib.asynccontextmanager
+async def _cycle_de_vie(_app: FastAPI):
+    # Redémarrage du conteneur : si on était connecté et qu'un serveur est réglé, on le relance
+    # en arrière-plan (l'interface reste disponible pendant l'ouverture du navigateur).
+    async def reprise():
+        with contextlib.suppress(Exception):  # un échec ne doit jamais empêcher Bogam de démarrer
+            await ecran.demarrer_apres_redemarrage()
+
+    tache = asyncio.create_task(reprise())
+    try:
+        yield
+    finally:
+        tache.cancel()
+
+
+app = FastAPI(title="Bogam", lifespan=_cycle_de_vie)
 modeles = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
 # État affiché dans la page (en mémoire, pour cette première version).

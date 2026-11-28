@@ -78,6 +78,12 @@ Une fois le navigateur ouvert dans l'onglet **Écran**, Bogam regarde toutes les
 du serveur de ce nom, une seule fois. L'état s'affiche au-dessus de l'écran. Rien n'est cliqué si
 le nom n'est pas trouvé, ou si la ligne du serveur n'a pas son propre bouton « Jouer ».
 
+**Après un redémarrage du conteneur** : si un serveur est saisi ET qu'une session connectée a été
+enregistrée (`session.json`), Bogam ouvre tout seul le navigateur au démarrage et lance le
+serveur, sans rien à faire dans l'onglet Écran. Sans serveur saisi ou sans session, il n'ouvre rien.
+Si la session a expiré, le lobby demande la connexion : rien n'est lancé et l'onglet Écran l'indique
+au bout de 10 minutes (reconnectez-vous alors dans l'onglet Écran).
+
 **Non vérifié sur le vrai site** (pas de compte à disposition) : la structure de la liste des
 comptes après connexion. Le code suppose que le nom du serveur est écrit en toutes lettres et
 qu'un bouton ou lien « Jouer » est dans le même bloc. À confirmer avec un vrai compte.

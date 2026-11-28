@@ -742,3 +742,51 @@ def test_lancement_automatique_ignore_si_le_jeu_est_deja_ouvert_ou_hors_lobby(mo
     monkeypatch.setattr(module, "DUREE_LANCEMENT", 0.1)
     asyncio.run(e2._boucle_lancement(e2._contexte))
     assert clics == []  # ailleurs que sur le lobby : aucun clic
+
+
+# --- Lancement automatique au redémarrage du conteneur (GRAZI-70) -----------------------------
+
+
+def _ecran_redemarrage(monkeypatch, tmp_path, serveur, session):
+    from bogam import config, ecran as module, reglages
+
+    monkeypatch.setenv("BOGAM_DATA_DIR", str(tmp_path))
+    if serveur:
+        reglages.enregistrer("compte", {"alias": "Principal", "serveur": serveur})
+    if session:
+        config.fichier_session().write_text("{}", encoding="utf-8")
+    e = module.Ecran()
+    ouvertures = []
+
+    async def faux_demarrer():
+        ouvertures.append(1)
+
+    monkeypatch.setattr(e, "demarrer", faux_demarrer)
+    return e, ouvertures
+
+
+@pytest.mark.parametrize("serveur,session,attendu", [
+    ("Galileo", True, 1),   # connecté + serveur saisi : le navigateur s'ouvre
+    ("", True, 0),          # pas de serveur : on ne fait rien
+    ("Galileo", False, 0),  # pas connecté (aucune session) : on ne fait rien
+    ("", False, 0),
+])
+def test_redemarrage_ouvre_le_navigateur_seulement_si_connecte_et_serveur_saisi(monkeypatch, tmp_path, serveur, session, attendu):
+    e, ouvertures = _ecran_redemarrage(monkeypatch, tmp_path, serveur, session)
+    asyncio.run(e.demarrer_apres_redemarrage())
+    assert len(ouvertures) == attendu
+
+
+def test_demarrage_de_l_application_declenche_la_reprise_et_survit_a_un_echec(client, monkeypatch):
+    c, appli, _ = client
+    appels = []
+
+    class Faux:
+        async def demarrer_apres_redemarrage(self):
+            appels.append(1)
+            raise RuntimeError("panne")
+
+    monkeypatch.setattr(appli, "ecran", Faux())
+    with TestClient(appli.app) as avec_cycle_de_vie:  # `with` : exécute le démarrage de l'application
+        assert avec_cycle_de_vie.get("/").status_code == 200  # l'interface démarre malgré l'échec
+    assert appels == [1]

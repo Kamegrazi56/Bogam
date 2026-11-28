@@ -89,6 +89,18 @@ class Ecran:
                 self.erreur = f"Impossible d'ouvrir l'écran : {type(erreur).__name__}."
                 await self._nettoyer()
 
+    async def demarrer_apres_redemarrage(self) -> bool:
+        """Au démarrage de Bogam : ouvre le navigateur tout seul si l'on est connecté ET qu'un serveur est réglé.
+
+        « Connecté » = une session Gameforge a été enregistrée (voir `sauvegarder_session`).
+        Le lancement du serveur dans le lobby est ensuite fait par `_boucle_lancement`.
+        Renvoie True si le navigateur a été ouvert.
+        """
+        if not reglages.serveur() or not config.fichier_session().exists():
+            return False
+        await self.demarrer()
+        return self.actif
+
     async def arreter(self) -> None:
         async with self._verrou:
             await self.sauvegarder_session()  # avant de fermer : la connexion faite ici est gardée
