@@ -15,17 +15,19 @@ import base64
 import contextlib
 import json
 import os
+import time
 import weakref
 from urllib.parse import urlsplit
 
 from playwright.async_api import async_playwright
 
-from . import config, reglages
-from . import jeu
+from . import config, jeu, lancement, reglages
 from .rapport import Enregistreur
 
 LARGEUR, HAUTEUR = 1280, 720
 INTERVALLE_SAUVEGARDE = 60  # secondes
+INTERVALLE_LANCEMENT = 3  # secondes entre deux recherches du serveur dans le lobby
+DUREE_LANCEMENT = 600  # on cherche pendant 10 minutes après l'ouverture du navigateur, puis on abandonne
 BOUTONS = {"left", "right", "middle"}
 MODIFICATEURS = (("ctrl", "Control"), ("alt", "Alt"), ("meta", "Meta"))
 TOUCHES_MODIFICATEURS = {"Shift", "Control", "Alt", "Meta", "AltGraph", "CapsLock", "Dead"}
@@ -38,6 +40,7 @@ def _entier(valeur, minimum: int, maximum: int) -> int:
 class Ecran:
     def __init__(self) -> None:
         self.erreur = ""
+        self.lancement_etat = ""  # ce que fait le lancement automatique du serveur (affiché dans l'onglet)
         self.hote_jeu: str | None = None  # serveur de l'univers vu dans le navigateur (ex. s288-fr…)
         self.rapport = Enregistreur()  # ce que le navigateur contacte (sans rien de secret)
         self._verrou = asyncio.Lock()  # démarrer / arrêter
@@ -65,6 +68,7 @@ class Ecran:
             self.erreur = ""
             self.rapport.effacer()
             self.hote_jeu = None
+            self.lancement_etat = ""
             try:
                 self._pw = await async_playwright().start()
                 self._navigateur = await self._pw.chromium.launch(headless=True)
@@ -73,6 +77,7 @@ class Ecran:
                     options["storage_state"] = str(config.fichier_session())
                 self._contexte = await self._navigateur.new_context(**options)
                 self._lancer(self._boucle_sauvegarde(self._contexte))
+                self._lancer(self._boucle_lancement(self._contexte))
                 # Le jeu s'ouvre dans un nouvel onglet : on suit toujours le dernier ouvert.
                 self._contexte.on("page", lambda page: (self._suivre_reseau(page), self._lancer(self._activer(page))))
                 self._contexte.on("response", lambda r: self._lancer(self._noter_reponse(r)))
@@ -114,6 +119,33 @@ class Ecran:
             await asyncio.sleep(INTERVALLE_SAUVEGARDE)
             if self._contexte is contexte:
                 await self.sauvegarder_session()
+
+    async def _boucle_lancement(self, contexte) -> None:
+        """Si un serveur est réglé : dès que le navigateur est sur le lobby et connecté, clique sur « Jouer »."""
+        nom = reglages.serveur()
+        if not nom:
+            return
+        self.lancement_etat = f"Lancement automatique du serveur « {nom} » : en attente de la connexion au lobby."
+        fin = time.monotonic() + DUREE_LANCEMENT
+        while self._contexte is contexte and contexte is not None and time.monotonic() < fin:
+            await asyncio.sleep(INTERVALLE_LANCEMENT)
+            page = self._page
+            if self._contexte is not contexte or page is None or page.is_closed():
+                continue
+            if self.hote_jeu:  # un univers est déjà ouvert (peut-être à la main) : rien à lancer
+                self.lancement_etat = ""
+                return
+            with contextlib.suppress(Exception):
+                if urlsplit(page.url).hostname != urlsplit(reglages.url_lobby()).hostname:
+                    continue
+            if await lancement.lancer(page, nom):
+                self.lancement_etat = f"Serveur « {nom} » lancé automatiquement."
+                return
+        if self._contexte is contexte:
+            self.lancement_etat = (
+                f"Le serveur « {nom} » n'a pas été trouvé dans le lobby en {DUREE_LANCEMENT // 60} minutes "
+                "(pas connecté, nom différent, ou liste présentée autrement). Rien n'a été lancé."
+            )
 
     async def _nettoyer(self) -> None:
         for file in list(self._abonnes):

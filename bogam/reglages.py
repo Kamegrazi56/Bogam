@@ -39,7 +39,7 @@ SECTIONS = [
         "id": "compte",
         "fichier": "compte_principal.json",
         "titre": "Compte principal",
-        "intro": "Réglages du compte Ogame. Pas encore utilisés par Bogam : ils sont seulement enregistrés.",
+        "intro": "Réglages du compte Ogame. Le nom du compte est seulement enregistré ; le serveur sert au lancement automatique.",
         "champs": [
             {
                 "nom": "alias",
@@ -48,6 +48,15 @@ SECTIONS = [
                 "aide": "Nom pour s'y retrouver. 40 caractères au plus. L'e-mail et le mot de passe se règlent dans l'onglet Connexion.",
                 "defaut": "Principal",
                 "max": 40,
+            },
+            {
+                "nom": "serveur",
+                "libelle": "Serveur à lancer",
+                "type": "text",
+                "aide": "Nom du serveur (univers) tel qu'il est écrit dans la liste de vos comptes du lobby. Quand le navigateur de l'onglet Écran est sur le lobby et connecté, Bogam clique tout seul sur « Jouer » pour ce serveur. Laissez vide pour ne rien lancer. 60 caractères au plus.",
+                "defaut": "",
+                "max": 60,
+                "facultatif": True,
             },
         ],
     },
@@ -105,7 +114,7 @@ def valeurs(section_id: str) -> dict:
 
 def _erreur_champ(champ: dict, valeur: str) -> str:
     if not valeur:
-        return f"{champ['libelle']} : ce champ est obligatoire."
+        return "" if champ.get("facultatif") else f"{champ['libelle']} : ce champ est obligatoire."
     if champ["type"] == "url" and not re.match(r"^https?://\S+$", valeur):
         return f"{champ['libelle']} : l'adresse doit commencer par http:// ou https:// et ne pas contenir d'espace."
     if len(valeur) > champ.get("max", 500):
@@ -143,3 +152,9 @@ def url_lobby() -> str:
     if isinstance(valeur, str) and re.match(r"^https?://\S+$", valeur):
         return valeur
     return config.LOBBY_URL
+
+
+def serveur() -> str:
+    """Nom du serveur à lancer automatiquement (vide : aucun lancement)."""
+    valeur = _lire_fichier("compte_principal.json").get("serveur")
+    return valeur.strip()[:60] if isinstance(valeur, str) else ""

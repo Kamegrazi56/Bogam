@@ -21,6 +21,7 @@
         <button class="discret" type="submit">Fermer le navigateur</button>
       </form>
     </div>
+    {% if lancement %}<p class="etat en_cours">{{ lancement }}</p>{% endif %}
     <canvas id="ecran" tabindex="0" width="1280" height="720"></canvas>
     <small>Cliquez sur l'image pour donner la main au clavier. Le collage (Ctrl+V) est pris en compte.</small>
   </section>

@@ -72,7 +72,7 @@ def page_ecran(request: Request):
     return modeles.TemplateResponse(
         request,
         "ecran.html",
-        {"onglet": "ecran", "actif": ecran.actif, "erreur": ecran.erreur, "rapport_vide": ecran.rapport.vide},
+        {"onglet": "ecran", "actif": ecran.actif, "erreur": ecran.erreur, "lancement": ecran.lancement_etat, "rapport_vide": ecran.rapport.vide},
     )
 
 

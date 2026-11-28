@@ -620,3 +620,125 @@ def test_sauvegarde_reguliere_s_arrete_quand_le_navigateur_est_ferme(ecran_facti
         await asyncio.wait_for(tache, timeout=1)  # la boucle se termine d'elle-même
 
     asyncio.run(scenario())
+
+
+# --- Serveur lancé automatiquement (GRAZI-69) ------------------------------------------------
+
+
+def test_reglages_champ_serveur_facultatif(client):
+    c, _, dossier = client
+    from bogam import reglages
+    page = c.get("/reglages").text
+    assert 'name="serveur"' in page and reglages.serveur() == ""
+    r = c.post("/reglages/compte", data={"alias": "Principal", "serveur": "  Andromeda "}, follow_redirects=False)
+    assert r.status_code == 303 and reglages.serveur() == "Andromeda"
+    assert _json(dossier, "compte_principal.json")["serveur"] == "Andromeda"
+    # Vide : accepté (aucun lancement) ; trop long : refusé sans rien écraser.
+    assert c.post("/reglages/compte", data={"alias": "Principal", "serveur": ""}, follow_redirects=False).status_code == 303
+    assert reglages.serveur() == ""
+    c.post("/reglages/compte", data={"alias": "Principal", "serveur": "Andromeda"})
+    assert c.post("/reglages/compte", data={"alias": "Principal", "serveur": "x" * 61}).status_code == 400
+    assert reglages.serveur() == "Andromeda"
+    # Le champ alias, lui, reste obligatoire.
+    assert c.post("/reglages/compte", data={"alias": "", "serveur": ""}).status_code == 400
+
+
+@pytest.mark.skipif(not os.environ.get("BOGAM_TEST_NAVIGATEUR"), reason="test réel : BOGAM_TEST_NAVIGATEUR=1 (Chromium requis)")
+def test_reel_lancement_clique_jouer_sur_la_bonne_ligne():
+    """Vrai Chromium sur une page factice (structure SUPPOSÉE, pas celle du vrai lobby)."""
+    from playwright.async_api import async_playwright
+    from bogam import lancement
+
+    html = (
+        "<body>"
+        "<div class=ligne><span>Andromeda</span><button onclick=\"document.title='A'\">Jouer</button></div>"
+        "<div class=ligne><span>Bellatrix</span><button onclick=\"document.title='B'\">Jouer</button></div>"
+        "<div class=ligne><span>Capella</span><a href='#' onclick=\"document.title='C'\">Jouer</a></div>"
+        "<div class=ligne><span>Draco</span><button>Supprimer</button></div>"
+        "</body>"
+    )
+
+    async def scenario():
+        async with async_playwright() as p:
+            nav = await p.chromium.launch(headless=True)
+            try:
+                page = await nav.new_page()
+                await page.set_content(html)
+                assert await lancement.lancer(page, "bellatrix") is True  # casse ignorée
+                assert await page.title() == "B"  # pas la première ligne
+                assert await lancement.lancer(page, "Capella") is True and await page.title() == "C"
+                titre = await page.title()
+                assert await lancement.lancer(page, "Inconnu") is False
+                assert await lancement.lancer(page, "Draco") is False  # pas de bouton « Jouer » sur sa ligne
+                assert await lancement.lancer(page, "Andro") is False  # nom exact seulement
+                assert await lancement.lancer(page, "  ") is False
+                assert await page.title() == titre  # rien d'autre n'a été cliqué
+            finally:
+                await nav.close()
+
+    asyncio.run(scenario())
+
+
+def _ecran_pour_lancement(monkeypatch, tmp_path, serveur, clics):
+    from bogam import ecran as module, lancement, reglages
+
+    monkeypatch.setenv("BOGAM_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(module, "INTERVALLE_LANCEMENT", 0.01)
+    if serveur:
+        reglages.enregistrer("compte", {"alias": "Principal", "serveur": serveur})
+
+    class Page:
+        url = reglages.url_lobby()
+        def is_closed(self): return False
+
+    async def faux_lancer(page, nom):
+        clics.append(nom)
+        return len(clics) >= 2  # introuvable au premier essai (pas encore connecté), trouvé au deuxième
+
+    monkeypatch.setattr(lancement, "lancer", faux_lancer)
+    e = module.Ecran()
+    e._contexte, e._page = object(), Page()
+    return e
+
+
+def test_lancement_automatique_attend_la_connexion_puis_clique(monkeypatch, tmp_path):
+    clics = []
+    e = _ecran_pour_lancement(monkeypatch, tmp_path, "Andromeda", clics)
+    asyncio.run(e._boucle_lancement(e._contexte))
+    assert clics == ["Andromeda", "Andromeda"] and "lancé automatiquement" in e.lancement_etat
+
+
+def test_lancement_automatique_sans_serveur_ne_fait_rien(monkeypatch, tmp_path):
+    clics = []
+    e = _ecran_pour_lancement(monkeypatch, tmp_path, "", clics)
+    asyncio.run(e._boucle_lancement(e._contexte))
+    assert clics == [] and e.lancement_etat == ""
+
+
+def test_lancement_automatique_abandonne_et_le_dit(monkeypatch, tmp_path):
+    from bogam import ecran as module
+    clics = []
+    e = _ecran_pour_lancement(monkeypatch, tmp_path, "Andromeda", clics)
+    monkeypatch.setattr(module, "DUREE_LANCEMENT", 0.2)
+    monkeypatch.setattr(module.lancement, "lancer", lambda page, nom: _jamais(clics))
+    asyncio.run(e._boucle_lancement(e._contexte))
+    assert clics and "n'a pas été trouvé" in e.lancement_etat
+
+
+async def _jamais(clics):
+    clics.append("essai")
+    return False
+
+
+def test_lancement_automatique_ignore_si_le_jeu_est_deja_ouvert_ou_hors_lobby(monkeypatch, tmp_path):
+    clics = []
+    e = _ecran_pour_lancement(monkeypatch, tmp_path, "Andromeda", clics)
+    e.hote_jeu = "s288-fr.ogame.gameforge.com"
+    asyncio.run(e._boucle_lancement(e._contexte))
+    assert clics == [] and e.lancement_etat == ""
+    e2 = _ecran_pour_lancement(monkeypatch, tmp_path, "Andromeda", clics)
+    e2._page.url = "https://autre.exemple/"
+    from bogam import ecran as module
+    monkeypatch.setattr(module, "DUREE_LANCEMENT", 0.1)
+    asyncio.run(e2._boucle_lancement(e2._contexte))
+    assert clics == []  # ailleurs que sur le lobby : aucun clic

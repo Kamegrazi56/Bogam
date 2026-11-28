@@ -16,7 +16,7 @@
       {% for champ in sec.champs %}
       <label for="{{ sec.id }}-{{ champ.nom }}">{{ champ.libelle }}
         <span class="aide" tabindex="0" title="{{ champ.aide }}">?</span></label>
-      <input id="{{ sec.id }}-{{ champ.nom }}" name="{{ champ.nom }}" type="{{ champ.type }}" required
+      <input id="{{ sec.id }}-{{ champ.nom }}" name="{{ champ.nom }}" type="{{ champ.type }}" {% if not champ.facultatif %}required{% endif %}
              {% if champ.max %}maxlength="{{ champ.max }}"{% endif %}
              value="{{ sec.valeurs[champ.nom] }}" autocomplete="off">
       <small>{{ champ.aide }}</small>

@@ -63,10 +63,24 @@ par défaut* est disponible pour chaque section. Une modification est prise en c
 de suite, sans redémarrage.
 
 Les valeurs sont gardées dans `/data/reglages/` (`reglages.json`, `compte_principal.json`),
-sans qu'il soit nécessaire d'ouvrir ces fichiers. Aujourd'hui, seule l'**adresse du lobby**
-(section Général) a un effet : elle sert à la connexion et à l'onglet Écran. Le **nom du
+sans qu'il soit nécessaire d'ouvrir ces fichiers. Aujourd'hui, l'**adresse du lobby**
+(section Général) sert à la connexion et à l'onglet Écran, et le **serveur à lancer**
+(section Compte principal) sert au lancement automatique (voir plus bas). Le **nom du
 compte** est seulement enregistré. L'e-mail et le mot de passe restent dans l'onglet
 Connexion (`identifiants.json`, `session.json`) et ne sont pas affichés dans Réglages.
+
+### Lancement automatique du serveur
+
+Dans **Réglages → Compte principal**, le champ *Serveur à lancer* contient le nom du serveur
+(univers) tel qu'il est écrit dans la liste de vos comptes du lobby. Vide : rien n'est lancé.
+Une fois le navigateur ouvert dans l'onglet **Écran**, Bogam regarde toutes les 3 secondes
+(pendant 10 minutes) si le lobby est affiché et connecté ; il clique alors sur « Jouer » à côté
+du serveur de ce nom, une seule fois. L'état s'affiche au-dessus de l'écran. Rien n'est cliqué si
+le nom n'est pas trouvé, ou si la ligne du serveur n'a pas son propre bouton « Jouer ».
+
+**Non vérifié sur le vrai site** (pas de compte à disposition) : la structure de la liste des
+comptes après connexion. Le code suppose que le nom du serveur est écrit en toutes lettres et
+qu'un bouton ou lien « Jouer » est dans le même bloc. À confirmer avec un vrai compte.
 
 ## Onglet « Jeu » (expérimental)
 
