@@ -289,9 +289,31 @@ def _json(dossier, nom):
 def test_reglages_page_champs_et_valeurs_par_defaut(client):
     c, _, _ = client
     page = c.get("/reglages").text
-    assert 'name="lobby_url"' in page and 'name="alias"' in page
-    assert "https://lobby.ogame.gameforge.com/fr_FR/" in page and 'value="Principal"' in page
+    assert 'name="lobby_url"' in page and 'name="alias"' not in page  # une seule section à droite
+    assert "https://lobby.ogame.gameforge.com/fr_FR/" in page
+    page = c.get("/reglages?section=compte").text
+    assert 'name="alias"' in page and 'value="Principal"' in page and 'name="lobby_url"' not in page
     assert "<textarea" not in page  # plus d'éditeur JSON
+
+
+def test_reglages_menu_a_gauche_et_section_choisie(client):
+    c, _, _ = client
+    page = c.get("/reglages?section=compte").text
+    assert 'href="/reglages?section=general"' in page and 'href="/reglages?section=compte"' in page
+    assert page.count('aria-current="page"') == 1
+    assert 'href="/reglages?section=compte" class="actif" aria-current="page"' in page
+    inconnue = c.get("/reglages?section=nimporte")  # section inconnue : on affiche la première
+    assert inconnue.status_code == 200 and 'name="lobby_url"' in inconnue.text
+
+
+def test_reglages_apres_enregistrement_on_reste_sur_la_section(client):
+    c, _, _ = client
+    r = c.post("/reglages/compte", data={"alias": "Autre"}, follow_redirects=False)
+    assert r.headers["location"] == "/reglages?section=compte&ok=enregistre"
+    r = c.post("/reglages/compte/defaut", follow_redirects=False)
+    assert r.headers["location"] == "/reglages?section=compte&ok=defaut"
+    refus = c.post("/reglages/compte", data={"alias": "x" * 41})
+    assert 'aria-current="page"' in refus.text and 'name="alias"' in refus.text
 
 
 def test_reglages_enregistrement_valide(client):
@@ -300,7 +322,7 @@ def test_reglages_enregistrement_valide(client):
     assert r.status_code == 303
     assert _json(dossier, "reglages.json")["lobby_url"] == "https://exemple.test/fr/"
     assert stat.S_IMODE(os.stat(dossier / "reglages" / "reglages.json").st_mode) == 0o600
-    page = c.get("/reglages?ok=enregistre").text
+    page = c.get("/reglages?section=general&ok=enregistre").text
     assert "Réglages enregistrés." in page and 'value="https://exemple.test/fr/"' in page
     c.post("/reglages/compte", data={"alias": "Mon compte"})
     assert _json(dossier, "compte_principal.json")["alias"] == "Mon compte"
@@ -628,7 +650,7 @@ def test_sauvegarde_reguliere_s_arrete_quand_le_navigateur_est_ferme(ecran_facti
 def test_reglages_champ_serveur_facultatif(client):
     c, _, dossier = client
     from bogam import reglages
-    page = c.get("/reglages").text
+    page = c.get("/reglages?section=compte").text
     assert 'name="serveur"' in page and reglages.serveur() == ""
     r = c.post("/reglages/compte", data={"alias": "Principal", "serveur": "  Andromeda "}, follow_redirects=False)
     assert r.status_code == 303 and reglages.serveur() == "Andromeda"

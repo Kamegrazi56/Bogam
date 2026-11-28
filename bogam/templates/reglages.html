@@ -1,33 +1,57 @@
 {% extends "base.html" %}
+{% block classe %}large{% endblock %}
 {% block contenu %}
-  <h2>Réglages</h2>
-  <p class="sous-titre">À remplir ; pris en compte dès l'enregistrement.</p>
-  {% if message %}<p class="etat connecte">{{ message }}</p>{% endif %}
-  {% if erreurs.get("") %}<p class="etat erreur">{{ erreurs[""] | join(" · ") }}</p>{% endif %}
+<div class="reglages">
+  <nav class="menu-reglages" aria-label="Sections des réglages">
+    <p class="menu-titre">Réglages</p>
+    {% for s in menu %}
+    <a href="/reglages?section={{ s.id }}" class="{{ 'actif' if s.id == actif }}" {% if s.id == actif %}aria-current="page"{% endif %}>{{ s.titre }}</a>
+    {% endfor %}
+  </nav>
 
-{% for sec in sections %}
-  <section class="carte" id="{{ sec.id }}">
-    <h3>{{ sec.titre }}</h3>
-    <small>{{ sec.intro }}</small>
-    {% if erreurs.get(sec.id) %}
-    <ul class="etat erreur">{% for e in erreurs[sec.id] %}<li>{{ e }}</li>{% endfor %}</ul>
-    <p class="etat erreur">Rien n'a été enregistré.</p>
-    {% endif %}
-    <form method="post" action="/reglages/{{ sec.id }}">
-      {% for champ in sec.champs %}
-      <label for="{{ sec.id }}-{{ champ.nom }}">{{ champ.libelle }}
-        <span class="aide" tabindex="0" title="{{ champ.aide }}">?</span></label>
-      <input id="{{ sec.id }}-{{ champ.nom }}" name="{{ champ.nom }}" type="{{ champ.type }}" {% if not champ.facultatif %}required{% endif %}
-             {% if champ.max %}maxlength="{{ champ.max }}"{% endif %}
-             value="{{ sec.valeurs[champ.nom] }}" autocomplete="off">
-      <small>{{ champ.aide }}</small>
-      {% endfor %}
-      <button type="submit">Enregistrer</button>
-    </form>
-    <form method="post" action="/reglages/{{ sec.id }}/defaut">
-      <button class="discret" type="submit">Remettre les valeurs par défaut</button>
-    </form>
-  </section>
-{% endfor %}
-  <small>Les identifiants et la session ne sont pas ici : voir l'onglet Connexion.</small>
+  <div class="contenu-reglages">
+    {% if message %}<p class="etat connecte">{{ message }}</p>{% endif %}
+    {% if erreurs.get("") %}<p class="etat erreur">{{ erreurs[""] | join(" · ") }}</p>{% endif %}
+
+    <section class="carte" id="{{ sec.id }}">
+      <h2>{{ sec.titre }}</h2>
+      <small>{{ sec.intro }}</small>
+      {% if erreurs.get(sec.id) %}
+      <ul class="etat erreur">{% for e in erreurs[sec.id] %}<li>{{ e }}</li>{% endfor %}</ul>
+      <p class="etat erreur">Rien n'a été enregistré.</p>
+      {% endif %}
+      <form method="post" action="/reglages/{{ sec.id }}">
+        {% for champ in sec.champs %}
+        <label for="{{ sec.id }}-{{ champ.nom }}">{{ champ.libelle }}
+          <span class="aide" tabindex="0" title="{{ champ.aide }}">?</span></label>
+        <input id="{{ sec.id }}-{{ champ.nom }}" name="{{ champ.nom }}" type="{{ champ.type }}" {% if not champ.facultatif %}required{% endif %}
+               {% if champ.max %}maxlength="{{ champ.max }}"{% endif %}
+               value="{{ sec.valeurs[champ.nom] }}" autocomplete="off">
+        <small>{{ champ.aide }}</small>
+        {% endfor %}
+        <button type="submit">Enregistrer</button>
+      </form>
+      <form method="post" action="/reglages/{{ sec.id }}/defaut">
+        <button class="discret" type="submit">Remettre les valeurs par défaut</button>
+      </form>
+    </section>
+    <small>Les identifiants et la session ne sont pas ici : voir l'onglet Connexion.</small>
+  </div>
+</div>
+<style>
+  .reglages { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 1.6rem; align-items: start; }
+  .menu-reglages { background: var(--carte); border: 1px solid var(--bordure); border-radius: 12px; padding: .8rem; display: flex; flex-direction: column; gap: .2rem; }
+  .menu-titre { margin: .2rem .6rem .5rem; font-size: .75rem; letter-spacing: .14em; text-transform: uppercase; font-weight: 700; color: var(--accent); }
+  .menu-reglages a { padding: .55rem .8rem; border-radius: 8px; color: var(--discret); text-decoration: none; }
+  .menu-reglages a:hover { color: var(--texte); }
+  .menu-reglages a.actif { background: var(--champ); color: var(--accent); font-weight: 600; box-shadow: inset 3px 0 0 var(--accent); }
+  .contenu-reglages { max-width: 640px; }
+  .contenu-reglages .carte { margin-top: 0; }
+  .contenu-reglages > .etat { margin-top: 0; }
+  @media (max-width: 700px) {
+    .reglages { grid-template-columns: 1fr; gap: 1rem; }
+    .menu-reglages { flex-direction: row; flex-wrap: wrap; }
+    .menu-titre { width: 100%; margin-bottom: .2rem; }
+  }
+</style>
 {% endblock %}

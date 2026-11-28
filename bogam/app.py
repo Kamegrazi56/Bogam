@@ -152,24 +152,26 @@ async def ecran_flux(websocket: WebSocket):
 
 
 def _page_reglages(request: Request, saisies: dict | None = None, erreurs: dict | None = None,
-                   message: str = "", code: int = 200):
-    """`saisies` : ce que l'utilisateur vient de taper (gardé à l'écran si refusé)."""
-    sections = [
-        {**sec, "valeurs": (saisies or {}).get(sec["id"]) or reglages.valeurs(sec["id"])}
-        for sec in reglages.SECTIONS
-    ]
+                   message: str = "", code: int = 200, actif: str = ""):
+    """`saisies` : ce que l'utilisateur vient de taper (gardé à l'écran si refusé).
+    `actif` : section affichée à droite (la première si elle est vide ou inconnue)."""
+    ids = [sec["id"] for sec in reglages.SECTIONS]
+    actif = actif if actif in ids else ids[0]
+    section_active = next(sec for sec in reglages.SECTIONS if sec["id"] == actif)
+    section_active = {**section_active, "valeurs": (saisies or {}).get(actif) or reglages.valeurs(actif)}
     return modeles.TemplateResponse(
         request,
         "reglages.html",
-        {"onglet": "reglages", "sections": sections, "erreurs": erreurs or {}, "message": message},
+        {"onglet": "reglages", "menu": reglages.SECTIONS, "sec": section_active, "actif": actif,
+         "erreurs": erreurs or {}, "message": message},
         status_code=code,
     )
 
 
 @app.get("/reglages")
-def page_reglages(request: Request, ok: str = ""):
+def page_reglages(request: Request, ok: str = "", section: str = ""):
     texte = {"enregistre": "Réglages enregistrés.", "defaut": "Valeurs par défaut remises."}.get(ok, "")
-    return _page_reglages(request, message=texte)
+    return _page_reglages(request, message=texte, actif=section)
 
 
 @app.post("/reglages/{section_id}")
@@ -183,8 +185,9 @@ async def enregistrer_reglages(request: Request, section_id: str):
     try:
         reglages.enregistrer(section_id, saisie)
     except reglages.ErreurReglages as e:
-        return _page_reglages(request, saisies={section_id: saisie}, erreurs={section_id: e.messages}, code=400)
-    return RedirectResponse("/reglages?ok=enregistre", status_code=303)
+        return _page_reglages(request, saisies={section_id: saisie}, erreurs={section_id: e.messages}, code=400,
+                              actif=section_id)
+    return RedirectResponse(f"/reglages?section={section_id}&ok=enregistre", status_code=303)
 
 
 @app.post("/reglages/{section_id}/defaut")
@@ -193,7 +196,7 @@ def reglages_par_defaut(request: Request, section_id: str):
         reglages.restaurer_defaut(section_id)
     except reglages.ErreurReglages:
         return _page_reglages(request, erreurs={"": ["Section de réglages inconnue."]}, code=404)
-    return RedirectResponse("/reglages?ok=defaut", status_code=303)
+    return RedirectResponse(f"/reglages?section={section_id}&ok=defaut", status_code=303)
 
 
 # --- Onglet « Jeu » : le jeu relayé vers le navigateur de l'utilisateur ------------------
