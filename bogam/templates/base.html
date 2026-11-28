@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bogam</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #10151f; color: #e6e9ef; margin: 0; }
+    main { max-width: 460px; margin: 3rem auto; padding: 0 1rem; }
+    h1 { margin-bottom: .2rem; }
+    .carte { background: #1a2233; border-radius: 10px; padding: 1.2rem; margin-top: 1.2rem; }
+    label { display: block; margin: .8rem 0 .2rem; }
+    input { width: 100%; box-sizing: border-box; padding: .5rem; border-radius: 6px; border: 1px solid #3a4560; background: #0e1320; color: inherit; }
+    button { margin-top: 1rem; padding: .55rem 1rem; border: 0; border-radius: 6px; background: #2f7de1; color: white; cursor: pointer; }
+    button.discret { background: #3a4560; }
+    .etat { font-weight: 600; }
+    .connecte { color: #5fd38d; } .captcha, .refuse, .erreur { color: #ffb454; } .en_cours { color: #8ab4ff; }
+    nav { display: flex; gap: .4rem; margin-top: 1rem; }
+    nav a { padding: .4rem .9rem; border-radius: 6px; background: #1a2233; color: #9aa4b8; text-decoration: none; }
+    nav a.actif { background: #2f7de1; color: white; }
+    main.large { max-width: 1320px; }
+    small { color: #9aa4b8; }
+  </style>
+</head>
+<body>
+<main class="{% block classe %}{% endblock %}">
+  <h1>Bogam</h1>
+  <nav>
+    <a href="/" class="{{ 'actif' if onglet == 'connexion' }}">Connexion</a>
+    <a href="/ecran" class="{{ 'actif' if onglet == 'ecran' }}">Écran</a>
+  </nav>
+{% block contenu %}{% endblock %}
+</main>
+</body>
+</html>

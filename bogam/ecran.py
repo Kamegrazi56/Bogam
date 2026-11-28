@@ -1,0 +1,226 @@
+"""Onglet « Écran » : un navigateur visible depuis l'interface web, que l'on peut piloter à la main.
+
+Fonctionnement : un Chromium (sans fenêtre) reste ouvert dans le conteneur. Ses images
+sont envoyées en continu à la page web (WebSocket), et les clics, touches et molette
+faits sur l'image sont rejoués dans ce navigateur.
+
+La session enregistrée (`session.json`) est chargée en lecture seule au démarrage ;
+ce qui est fait à la main ici n'est pas réécrit dedans.
+"""
+import asyncio
+import base64
+import contextlib
+import json
+import weakref
+
+from playwright.async_api import async_playwright
+
+from . import config
+
+LARGEUR, HAUTEUR = 1280, 720
+BOUTONS = {"left", "right", "middle"}
+MODIFICATEURS = (("ctrl", "Control"), ("alt", "Alt"), ("meta", "Meta"))
+TOUCHES_MODIFICATEURS = {"Shift", "Control", "Alt", "Meta", "AltGraph", "CapsLock", "Dead"}
+
+
+def _entier(valeur, minimum: int, maximum: int) -> int:
+    return max(minimum, min(maximum, int(valeur)))
+
+
+class Ecran:
+    def __init__(self) -> None:
+        self.erreur = ""
+        self._verrou = asyncio.Lock()  # démarrer / arrêter
+        self._verrou_page = asyncio.Lock()  # changement de page suivie
+        self._suivies: weakref.WeakSet = weakref.WeakSet()
+        self._pw = None
+        self._navigateur = None
+        self._contexte = None
+        self._page = None
+        self._cdp = None
+        self._abonnes: set[asyncio.Queue] = set()
+        self._taches: set[asyncio.Task] = set()
+
+    @property
+    def actif(self) -> bool:
+        return self._navigateur is not None and self._navigateur.is_connected()
+
+    # --- cycle de vie -----------------------------------------------------------
+
+    async def demarrer(self) -> None:
+        async with self._verrou:
+            if self.actif:
+                return
+            await self._nettoyer()
+            self.erreur = ""
+            try:
+                self._pw = await async_playwright().start()
+                self._navigateur = await self._pw.chromium.launch(headless=True)
+                options = {"locale": "fr-FR", "viewport": {"width": LARGEUR, "height": HAUTEUR}}
+                if config.fichier_session().exists():
+                    options["storage_state"] = str(config.fichier_session())
+                self._contexte = await self._navigateur.new_context(**options)
+                # Le jeu s'ouvre dans un nouvel onglet : on suit toujours le dernier ouvert.
+                self._contexte.on("page", lambda page: self._lancer(self._activer(page)))
+                page = await self._contexte.new_page()
+                await self._activer(page)
+                await page.goto(config.LOBBY_URL, wait_until="commit", timeout=30000)
+            except Exception as erreur:  # le message est affiché à l'utilisateur
+                self.erreur = f"Impossible d'ouvrir l'écran : {type(erreur).__name__}."
+                await self._nettoyer()
+
+    async def arreter(self) -> None:
+        async with self._verrou:
+            await self._nettoyer()
+            self.erreur = ""
+
+    async def _nettoyer(self) -> None:
+        for file in list(self._abonnes):
+            self._pousser(file, None)  # None = fin du flux
+        self._page = self._cdp = self._contexte = None
+        navigateur, pw = self._navigateur, self._pw
+        self._navigateur = self._pw = None
+        with contextlib.suppress(Exception):
+            if navigateur:
+                await navigateur.close()
+        with contextlib.suppress(Exception):
+            if pw:
+                await pw.stop()
+
+    def _lancer(self, coroutine) -> None:
+        tache = asyncio.ensure_future(coroutine)
+        self._taches.add(tache)
+        tache.add_done_callback(self._taches.discard)
+
+    # --- page suivie et flux d'images -------------------------------------------
+
+    async def _activer(self, page) -> None:
+        """Suit `page` : ses images remplacent celles de la page précédente."""
+        async with self._verrou_page:
+            if page is self._page and self._cdp is not None:
+                return
+            if page.is_closed() or self._contexte is None:
+                return
+            ancien, self._cdp, self._page = self._cdp, None, page
+            if ancien:
+                with contextlib.suppress(Exception):
+                    await ancien.send("Page.stopScreencast")
+            if page not in self._suivies:
+                self._suivies.add(page)
+                page.on("close", lambda _: self._lancer(self._page_fermee(page)))
+            cdp = await self._contexte.new_cdp_session(page)
+            cdp.on("Page.screencastFrame", lambda image: self._image_recue(cdp, image))
+            for essai in range(5):  # une page toute neuve peut ne pas être encore prête
+                try:
+                    await cdp.send(
+                        "Page.startScreencast",
+                        {"format": "jpeg", "quality": 60, "maxWidth": LARGEUR, "maxHeight": HAUTEUR},
+                    )
+                    break
+                except Exception:
+                    if essai == 4:
+                        raise
+                    await asyncio.sleep(0.3)
+            self._cdp = cdp
+
+    async def _page_fermee(self, page) -> None:
+        if page is not self._page or self._contexte is None:
+            return
+        self._page = self._cdp = None
+        restantes = [p for p in self._contexte.pages if not p.is_closed()]
+        try:
+            if restantes:
+                await self._activer(restantes[-1])
+            else:
+                nouvelle = await self._contexte.new_page()
+                await self._activer(nouvelle)
+                await nouvelle.goto(config.LOBBY_URL, wait_until="commit", timeout=30000)
+        except Exception:
+            pass
+
+    def _image_recue(self, cdp, image: dict) -> None:
+        # Sans accusé de réception, Chromium n'envoie pas l'image suivante.
+        self._lancer(self._accuser(cdp, image["sessionId"]))
+        octets = base64.b64decode(image["data"])
+        for file in list(self._abonnes):
+            self._pousser(file, octets)
+
+    @staticmethod
+    async def _accuser(cdp, session_id: int) -> None:
+        with contextlib.suppress(Exception):
+            await cdp.send("Page.screencastFrameAck", {"sessionId": session_id})
+
+    @staticmethod
+    def _pousser(file: asyncio.Queue, element) -> None:
+        """Met l'élément dans la file en jetant l'ancien s'il n'a pas été lu (on garde le plus récent)."""
+        if file.full():
+            with contextlib.suppress(asyncio.QueueEmpty):
+                file.get_nowait()
+        file.put_nowait(element)
+
+    async def abonner(self) -> asyncio.Queue:
+        file: asyncio.Queue = asyncio.Queue(maxsize=2)
+        self._abonnes.add(file)
+        # Une page immobile n'émet pas d'image : on en envoie une tout de suite.
+        if self._page is not None:
+            with contextlib.suppress(Exception):
+                self._pousser(file, await self._page.screenshot(type="jpeg", quality=60))
+        return file
+
+    def desabonner(self, file: asyncio.Queue) -> None:
+        self._abonnes.discard(file)
+
+    # --- gestes de l'utilisateur ------------------------------------------------
+
+    async def evenement(self, message: dict) -> None:
+        """Rejoue un geste (souris, molette, touche, collage) dans le navigateur."""
+        page = self._page
+        if page is None or not isinstance(message, dict):
+            return
+        genre = message.get("type")
+        try:
+            if genre in ("souris_deplacer", "souris_appuyer", "souris_relacher"):
+                await page.mouse.move(_entier(message["x"], 0, LARGEUR), _entier(message["y"], 0, HAUTEUR))
+                bouton = message.get("bouton") if message.get("bouton") in BOUTONS else "left"
+                if genre == "souris_appuyer":
+                    await page.mouse.down(button=bouton)
+                elif genre == "souris_relacher":
+                    await page.mouse.up(button=bouton)
+            elif genre == "molette":
+                await page.mouse.wheel(_entier(message.get("dx", 0), -2000, 2000), _entier(message["dy"], -2000, 2000))
+            elif genre == "touche":
+                await self._touche(page, message)
+            elif genre == "coller":
+                texte = str(message.get("texte", ""))[:2000]
+                if texte:
+                    await page.keyboard.insert_text(texte)
+        except (KeyError, TypeError, ValueError):
+            return  # message mal formé : ignoré
+        except Exception:
+            return  # la page a pu se fermer ou changer pendant le geste
+
+    @staticmethod
+    async def _touche(page, message: dict) -> None:
+        touche = str(message["touche"])[:32]
+        if touche in TOUCHES_MODIFICATEURS or not touche:
+            return
+        modificateurs = [nom for cle, nom in MODIFICATEURS if message.get(cle)]
+        if message.get("shift") and len(touche) > 1:
+            modificateurs.append("Shift")  # ex. Maj+Tab (pour une lettre, la majuscule est déjà dans « touche »)
+        if modificateurs:
+            await page.keyboard.press("+".join([*modificateurs, touche]))
+        elif len(touche) == 1:
+            await page.keyboard.type(touche)  # lettre, chiffre, accent, espace…
+        else:
+            await page.keyboard.press(touche)  # Entrée, flèches, Retour arrière…
+
+
+ecran = Ecran()
+
+
+def decoder(texte: str):
+    """Lit un message JSON du navigateur de l'utilisateur ; renvoie None s'il est illisible."""
+    try:
+        return json.loads(texte)
+    except ValueError:
+        return None

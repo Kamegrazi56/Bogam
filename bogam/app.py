@@ -2,11 +2,12 @@
 import asyncio
 from pathlib import Path
 
-from fastapi import FastAPI, Form, Request
+from fastapi import FastAPI, Form, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from . import config, lobby
+from .ecran import decoder, ecran
 
 app = FastAPI(title="Bogam")
 modeles = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
@@ -27,6 +28,7 @@ def accueil(request: Request):
             "mot_de_passe_enregistre": bool(identifiants["mot_de_passe"]),
             "statut": statut,
             "en_cours": verrou.locked(),
+            "onglet": "connexion",
         },
     )
 
@@ -59,3 +61,55 @@ async def connexion():
         resultat = await lobby.se_connecter(identifiants["email"], identifiants["mot_de_passe"])
         statut.update(etat=resultat.etat, message=resultat.message)
     return RedirectResponse("/", status_code=303)
+
+
+# --- Onglet « Écran » : voir le navigateur et le piloter à la main -------------------
+
+
+@app.get("/ecran")
+def page_ecran(request: Request):
+    return modeles.TemplateResponse(
+        request,
+        "ecran.html",
+        {"onglet": "ecran", "actif": ecran.actif, "erreur": ecran.erreur},
+    )
+
+
+@app.post("/ecran/demarrer")
+async def ecran_demarrer():
+    await ecran.demarrer()
+    return RedirectResponse("/ecran", status_code=303)
+
+
+@app.post("/ecran/arreter")
+async def ecran_arreter():
+    await ecran.arreter()
+    return RedirectResponse("/ecran", status_code=303)
+
+
+async def _envoyer_images(websocket: WebSocket, file: asyncio.Queue) -> None:
+    while True:
+        image = await file.get()
+        if image is None:  # le navigateur a été fermé
+            await websocket.close()
+            return
+        await websocket.send_bytes(image)
+
+
+@app.websocket("/ecran/flux")
+async def ecran_flux(websocket: WebSocket):
+    await websocket.accept()
+    if not ecran.actif:
+        await websocket.close(code=1008)
+        return
+    file = await ecran.abonner()
+    envoi = asyncio.create_task(_envoyer_images(websocket, file))
+    try:
+        while True:
+            message = decoder(await websocket.receive_text())
+            await ecran.evenement(message)
+    except WebSocketDisconnect:
+        pass
+    finally:
+        envoi.cancel()
+        ecran.desabonner(file)

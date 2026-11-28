@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% block classe %}large{% endblock %}
+{% block contenu %}
+  <small>Voir le navigateur de Bogam et le piloter à la main</small>
+
+{% if not actif %}
+  <section class="carte">
+    <h2>Écran</h2>
+    {% if erreur %}<p class="etat erreur">{{ erreur }}</p>{% endif %}
+    <p>Le navigateur est fermé. Ouvrez-le pour voir la page du lobby Ogame et agir dessus avec la souris et le clavier.</p>
+    <form method="post" action="/ecran/demarrer">
+      <button type="submit">Ouvrir le navigateur</button>
+    </form>
+    <small>L'ouverture prend quelques secondes. Si vous avez déjà une session enregistrée, elle est utilisée.</small>
+  </section>
+{% else %}
+  <section class="carte">
+    <div class="barre">
+      <span id="etat-flux" class="etat en_cours">Connexion à l'écran…</span>
+      <form method="post" action="/ecran/arreter">
+        <button class="discret" type="submit">Fermer le navigateur</button>
+      </form>
+    </div>
+    <canvas id="ecran" tabindex="0" width="1280" height="720"></canvas>
+    <small>Cliquez sur l'image pour donner la main au clavier. Le collage (Ctrl+V) est pris en compte.</small>
+  </section>
+  <style>
+    .barre { display: flex; justify-content: space-between; align-items: center; }
+    .barre button { margin-top: 0; }
+    #ecran { display: block; width: 100%; height: auto; margin: .8rem 0; background: #000; border-radius: 6px; outline: 2px solid transparent; cursor: default; }
+    #ecran:focus { outline-color: #2f7de1; }
+  </style>
+  <script>
+  (function () {
+    const toile = document.getElementById("ecran");
+    const contexte = toile.getContext("2d");
+    const etat = document.getElementById("etat-flux");
+    const adresse = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ecran/flux";
+    const BOUTONS = ["left", "middle", "right"];
+    let socket = null;
+
+    function dire(texte, classe) { etat.textContent = texte; etat.className = "etat " + classe; }
+    function envoyer(message) {
+      if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+    }
+
+    function connecter() {
+      socket = new WebSocket(adresse);
+      socket.binaryType = "blob";
+      socket.onopen = () => dire("Écran en direct", "connecte");
+      socket.onmessage = async (evenement) => {
+        const image = await createImageBitmap(evenement.data);
+        if (toile.width !== image.width || toile.height !== image.height) {
+          toile.width = image.width; toile.height = image.height;
+        }
+        contexte.drawImage(image, 0, 0);
+        image.close();
+      };
+      socket.onclose = () => dire("Flux interrompu. Rechargez la page ou rouvrez le navigateur.", "erreur");
+    }
+
+    function position(evenement) {
+      const cadre = toile.getBoundingClientRect();
+      return {
+        x: Math.round((evenement.clientX - cadre.left) * toile.width / cadre.width),
+        y: Math.round((evenement.clientY - cadre.top) * toile.height / cadre.height),
+      };
+    }
+
+    let dernierDeplacement = 0;
+    toile.addEventListener("mousemove", (e) => {
+      const maintenant = performance.now();
+      if (maintenant - dernierDeplacement < 40) return;
+      dernierDeplacement = maintenant;
+      envoyer({ type: "souris_deplacer", ...position(e) });
+    });
+    toile.addEventListener("mousedown", (e) => {
+      toile.focus();
+      e.preventDefault();
+      envoyer({ type: "souris_appuyer", bouton: BOUTONS[e.button] || "left", ...position(e) });
+    });
+    toile.addEventListener("mouseup", (e) => {
+      e.preventDefault();
+      envoyer({ type: "souris_relacher", bouton: BOUTONS[e.button] || "left", ...position(e) });
+    });
+    toile.addEventListener("contextmenu", (e) => e.preventDefault());
+    toile.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      envoyer({ type: "molette", dx: e.deltaX, dy: e.deltaY });
+    }, { passive: false });
+
+    toile.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v") return; // géré par l'évènement « paste »
+      e.preventDefault();
+      // AltGr (ex. « @ » sur un clavier AZERTY) se signale comme Ctrl+Alt : la lettre est déjà dans e.key.
+      const altgr = e.getModifierState && e.getModifierState("AltGraph");
+      envoyer({
+        type: "touche", touche: e.key,
+        ctrl: e.ctrlKey && !altgr, alt: e.altKey && !altgr, meta: e.metaKey, shift: e.shiftKey,
+      });
+    });
+    document.addEventListener("paste", (e) => {
+      if (document.activeElement !== toile) return;
+      e.preventDefault();
+      envoyer({ type: "coller", texte: e.clipboardData.getData("text") });
+    });
+
+    connecter();
+  })();
+  </script>
+{% endif %}
+{% endblock %}

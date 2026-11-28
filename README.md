@@ -28,6 +28,20 @@ volumes:
 Pour fixer une version précise, remplacer `latest` par `sha-<commit complet>`
 (ex. `ghcr.io/kamegrazi56/bogam:sha-36ddcb1b…`).
 
+## Onglet « Écran »
+
+L'onglet **Écran** (`/ecran`) affiche en direct le navigateur de Bogam et permet de
+le piloter à la main : clics, molette, clavier et collage (Ctrl+V).
+
+1. Cliquer sur *Ouvrir le navigateur* : il s'ouvre sur le lobby Ogame (la session
+   enregistrée, si elle existe, est utilisée en lecture seule).
+2. Cliquer sur l'image pour donner la main au clavier.
+3. *Fermer le navigateur* libère la mémoire du conteneur.
+
+Si le jeu s'ouvre dans un nouvel onglet, l'écran suit automatiquement ce nouvel onglet.
+Attention : l'interface web n'a pas de mot de passe ; toute personne qui peut ouvrir
+le port 1020 peut voir et piloter ce navigateur.
+
 ## Publication de l'image
 
 Le workflow `.github/workflows/docker-publish.yml` construit l'image à chaque
