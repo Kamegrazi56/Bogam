@@ -10,14 +10,18 @@ pas écrit seul. Le bouton « Jouer » lance cette dernière partie.
 Structure OBSERVÉE (rapport de structure du 28/11/2026, lobby connecté) : un bloc `div.decoElementJoinGame`
 contient `a > button.button-primary` (texte « Jouer » : un BOUTON À L'INTÉRIEUR d'un lien) et, à côté,
 `button.button-default > span.serverDetails` (texte « Galileo – Joueurs : 827 »).
-Ce qui n'a PAS été observé : la page de choix d'un autre compte. Si le serveur demandé n'est pas affiché,
-ou autrement, rien n'est cliqué et l'onglet Écran l'indique.
+Ce « Jouer » du lobby mène à la page « Vos comptes » (/fr_FR/accounts) : un tableau (ReactTable) dont chaque
+ligne `div[role=row]` a une cellule « nom » (« Galileo », seul) et sa propre cellule d'action avec
+`button.btn.btn-primary` « Jouer ». C'est ce second « Jouer » qui ouvre le jeu : le lancement se fait donc
+en DEUX clics, que `ecran.py` enchaîne tant que le jeu n'est pas ouvert. Si le serveur demandé n'est pas
+affiché, ou autrement, rien n'est cliqué et l'onglet Écran l'indique.
 """
 import re
 
 from . import humain
 
 MOTS_BOUTON = "Jouer"
+MAX_TEXTES = 10  # nombre maximal d'endroits examinés pour un même nom
 # Cibles cliquables « Jouer » : un bouton, ou un lien qui ne contient pas déjà un tel bouton (sur le vrai
 # lobby le bouton est DANS un lien : sans cette règle on compterait deux « Jouer » là où il n'y en a qu'un).
 _CIBLES = (
@@ -41,15 +45,16 @@ async def lancer(page, nom: str) -> bool:
     if not nom or page.is_closed():
         return False
     try:
-        texte = page.get_by_text(motif_nom(nom)).first
-        if not await texte.count():
-            return False
-        bouton = texte.locator(_BLOC).locator(f"xpath={_CIBLES}").first
-        if not await bouton.count():
-            return False
-        await humain.pause()
-        await bouton.click(timeout=5000)
-        return True
+        textes = page.get_by_text(motif_nom(nom))
+        # Le nom peut apparaître à plusieurs endroits (ex. liste de vos comptes ET liste des nouveaux univers) :
+        # on prend le premier dont le bloc a son propre « Jouer ».
+        for i in range(min(await textes.count(), MAX_TEXTES)):
+            bouton = textes.nth(i).locator(_BLOC).locator(f"xpath={_CIBLES}").first
+            if await bouton.count():
+                await humain.pause()
+                await bouton.click(timeout=5000)
+                return True
+        return False
     except Exception:
         return False  # la page a pu changer pendant la recherche : on réessaiera
 

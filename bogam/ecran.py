@@ -28,6 +28,8 @@ LARGEUR, HAUTEUR = 1280, 720
 INTERVALLE_SAUVEGARDE = 60  # secondes
 INTERVALLE_LANCEMENT = 3  # secondes entre deux recherches du serveur dans le lobby
 DUREE_LANCEMENT = 600  # on cherche pendant 10 minutes après l'ouverture du navigateur, puis on abandonne
+APRES_CLIC = 8  # secondes d'attente après un clic : la page change (lobby, puis liste « Vos comptes », puis le jeu)
+CLICS_MAX = 4  # au-delà, on s'arrête plutôt que de cliquer sans fin
 BOUTONS = {"left", "right", "middle"}
 MODIFICATEURS = (("ctrl", "Control"), ("alt", "Alt"), ("meta", "Meta"))
 TOUCHES_MODIFICATEURS = {"Shift", "Control", "Alt", "Meta", "AltGraph", "CapsLock", "Dead"}
@@ -133,31 +135,42 @@ class Ecran:
                 await self.sauvegarder_session()
 
     async def _boucle_lancement(self, contexte) -> None:
-        """Si un serveur est réglé : dès que le navigateur est sur le lobby et connecté, clique sur « Jouer »."""
+        """Si un serveur est réglé : dès que le navigateur est sur le lobby et connecté, clique sur « Jouer ».
+
+        Sur le vrai lobby il faut DEUX clics : « Jouer » de l'accueil ouvre la liste « Vos comptes », puis le
+        « Jouer » de la ligne du serveur ouvre le jeu. On répète donc jusqu'à voir le jeu ouvert."""
         nom = reglages.serveur()
         if not nom:
             return
         self.lancement_etat = f"Lancement automatique du serveur « {nom} » : en attente de la connexion au lobby."
         fin = time.monotonic() + DUREE_LANCEMENT
-        while self._contexte is contexte and contexte is not None and time.monotonic() < fin:
+        clics = 0
+        while self._contexte is contexte and contexte is not None and time.monotonic() < fin and clics < CLICS_MAX:
             await asyncio.sleep(INTERVALLE_LANCEMENT)
             page = self._page
             if self._contexte is not contexte or page is None or page.is_closed():
                 continue
-            if self.hote_jeu:  # un univers est déjà ouvert (peut-être à la main) : rien à lancer
-                self.lancement_etat = ""
+            if self.hote_jeu:  # un univers est ouvert : c'est fini (ou il l'était déjà, ouvert à la main)
+                self.lancement_etat = f"Serveur « {nom} » lancé automatiquement." if clics else ""
                 return
             with contextlib.suppress(Exception):
                 if urlsplit(page.url).hostname != urlsplit(reglages.url_lobby()).hostname:
                     continue
             if await lancement.lancer(page, nom):
-                self.lancement_etat = f"Serveur « {nom} » lancé automatiquement."
-                return
+                clics += 1
+                self.lancement_etat = f"Clic {clics} sur « Jouer » pour « {nom} » : en attente de l'ouverture du jeu."
+                await asyncio.sleep(APRES_CLIC)
         if self._contexte is contexte:
-            self.lancement_etat = (
-                f"Le serveur « {nom} » n'a pas été trouvé dans le lobby en {DUREE_LANCEMENT // 60} minutes "
-                "(pas connecté, nom différent, ou liste présentée autrement). Rien n'a été lancé."
-            )
+            if clics:
+                self.lancement_etat = (
+                    f"« Jouer » a été cliqué {clics} fois pour le serveur « {nom} », mais le jeu ne s'est pas ouvert. "
+                    "Regardez l'écran : le lancement s'est arrêté."
+                )
+            else:
+                self.lancement_etat = (
+                    f"Le serveur « {nom} » n'a pas été trouvé dans le lobby en {DUREE_LANCEMENT // 60} minutes "
+                    "(pas connecté, nom différent, ou liste présentée autrement). Rien n'a été lancé."
+                )
 
     async def _nettoyer(self) -> None:
         for file in list(self._abonnes):

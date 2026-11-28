@@ -684,6 +684,7 @@ def _ecran_pour_lancement(monkeypatch, tmp_path, serveur, clics):
 
     monkeypatch.setenv("BOGAM_DATA_DIR", str(tmp_path))
     monkeypatch.setattr(module, "INTERVALLE_LANCEMENT", 0.01)
+    monkeypatch.setattr(module, "APRES_CLIC", 0.01)
     if serveur:
         reglages.enregistrer("compte", {"alias": "Principal", "serveur": serveur})
 
@@ -691,12 +692,16 @@ def _ecran_pour_lancement(monkeypatch, tmp_path, serveur, clics):
         url = reglages.url_lobby()
         def is_closed(self): return False
 
+    e = module.Ecran()
+
     async def faux_lancer(page, nom):
         clics.append(nom)
-        return len(clics) >= 2  # introuvable au premier essai (pas encore connecté), trouvé au deuxième
+        if len(clics) >= 2:  # introuvable au premier essai (pas encore connecté), trouvé au deuxième
+            e.hote_jeu = "s288-fr.ogame.gameforge.com"  # le clic ouvre le jeu
+            return True
+        return False
 
     monkeypatch.setattr(lancement, "lancer", faux_lancer)
-    e = module.Ecran()
     e._contexte, e._page = object(), Page()
     return e
 
@@ -937,6 +942,87 @@ def test_reel_lancement_sur_la_structure_exacte_du_vrai_lobby():
                 assert await lancement.lancer(page, "Galileo") is False and await page.title() == ""
                 await page.set_content(lobby(("G2", "Galileo 2 – Joueurs : 12")))
                 assert await lancement.lancer(page, "Galileo") is False and await page.title() == ""
+            finally:
+                await nav.close()
+
+    asyncio.run(scenario())
+
+
+def test_lancement_en_deux_clics_hub_puis_liste_des_comptes(monkeypatch, tmp_path):
+    """Vrai lobby : « Jouer » de l'accueil ouvre « Vos comptes », puis « Jouer » de la ligne ouvre le jeu."""
+    from bogam import ecran as module, lancement
+    clics = []
+    e = _ecran_pour_lancement(monkeypatch, tmp_path, "Galileo", clics)
+
+    async def faux_lancer(page, nom):
+        clics.append(nom)
+        if len(clics) == 3:  # 1 : pas connecté ; 2 : accueil → liste des comptes ; 3 : ligne du serveur → le jeu
+            e.hote_jeu = "s288-fr.ogame.gameforge.com"
+        return len(clics) >= 2
+
+    monkeypatch.setattr(lancement, "lancer", faux_lancer)
+    asyncio.run(e._boucle_lancement(e._contexte))
+    assert len(clics) == 3 and e.lancement_etat == "Serveur « Galileo » lancé automatiquement."
+
+
+def test_lancement_ne_dit_pas_lance_tant_que_le_jeu_n_est_pas_ouvert(monkeypatch, tmp_path):
+    """Régression : un seul clic réussi (page « Vos comptes ») ne doit pas être annoncé comme « lancé »."""
+    from bogam import ecran as module, lancement
+    clics = []
+    e = _ecran_pour_lancement(monkeypatch, tmp_path, "Galileo", clics)
+
+    async def toujours_clique(page, nom):
+        clics.append(nom)
+        return True  # le clic réussit mais le jeu ne s'ouvre jamais
+
+    monkeypatch.setattr(lancement, "lancer", toujours_clique)
+    asyncio.run(e._boucle_lancement(e._contexte))
+    assert len(clics) == module.CLICS_MAX  # s'arrête, ne clique pas sans fin
+    assert "lancé automatiquement" not in e.lancement_etat and "le jeu ne s'est pas ouvert" in e.lancement_etat
+
+
+@pytest.mark.skipif(not os.environ.get("BOGAM_TEST_NAVIGATEUR"), reason="test réel : BOGAM_TEST_NAVIGATEUR=1 (Chromium requis)")
+def test_reel_lancement_sur_la_liste_vos_comptes_du_vrai_lobby():
+    """Structure relevée sur /fr_FR/accounts : ReactTable, une ligne par compte avec sa cellule « Jouer »."""
+    from playwright.async_api import async_playwright
+    from bogam import lancement
+
+    def ligne(nom, cle, classe):
+        return (
+            f"<div role=rowgroup class=rt-tr-group><div role=row class='rt-tr {classe}'>"
+            f"<div role=gridcell class='rt-td server-name-cell'><div>{nom}</div></div>"
+            f"<div role=gridcell class='rt-td'>171</div>"
+            f"<div role=gridcell class='rt-td action-cell'><button class='btn btn-primary' "
+            f"onclick=\"document.title='{cle}'\">Jouer</button></div></div></div>"
+        )
+
+    def page_comptes(*lignes, nouveaux=""):
+        return (
+            "<body><div class=ReactTable><div role=grid class=rt-table><div class=rt-tbody>"
+            + "".join(ligne(*l) for l in lignes)
+            + f"</div></div></div><div class=ReactTable><div class=rt-tbody>{nouveaux}</div></div></body>"
+        )
+
+    depart = "<div role=row class=rt-tr><div class='rt-td server-name-cell'><div>{}</div></div><div class='rt-td'><button>Départ</button></div></div>"
+
+    async def scenario():
+        async with async_playwright() as p:
+            nav = await p.chromium.launch(headless=True)
+            try:
+                page = await nav.new_page()
+                comptes = (("Galileo", "G", "-odd"), ("Xuange", "X", "-even"), ("Universe 301", "U", "-odd"))
+                await page.set_content(page_comptes(*comptes))
+                assert await lancement.lancer(page, "Galileo") is True and await page.title() == "G"
+                assert await lancement.lancer(page, "Xuange") is True and await page.title() == "X"
+                assert await lancement.lancer(page, "Universe 301") is True and await page.title() == "U"
+                # Le même nom dans « Se lancer dans un nouvel univers » (bouton « Départ ») : on clique la ligne qui a « Jouer ».
+                await page.set_content(page_comptes(*comptes, nouveaux=depart.format("Dawn")))
+                assert await lancement.lancer(page, "Dawn") is False and await page.title() == ""
+                await page.set_content(
+                    "<body><div class=ReactTable>" + depart.format("Galileo") + "</div>"
+                    + page_comptes(("Galileo", "G", "-odd"), ("Xuange", "X", "-even"))[6:]
+                )
+                assert await lancement.lancer(page, "Galileo") is True and await page.title() == "G"
             finally:
                 await nav.close()
 

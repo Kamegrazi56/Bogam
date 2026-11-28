@@ -75,7 +75,7 @@ Dans **Réglages → Compte principal**, le champ *Serveur à lancer* contient l
 (univers) tel qu'il est écrit dans la liste de vos comptes du lobby. Vide : rien n'est lancé.
 Une fois le navigateur ouvert dans l'onglet **Écran**, Bogam regarde toutes les 3 secondes
 (pendant 10 minutes) si le lobby est affiché et connecté ; il clique alors sur « Jouer » à côté
-du serveur de ce nom, une seule fois. L'état s'affiche au-dessus de l'écran. Rien n'est cliqué si
+du serveur de ce nom (deux clics successifs, voir plus bas). L'état s'affiche au-dessus de l'écran. Rien n'est cliqué si
 le nom n'est pas trouvé, ou si son bloc n'a pas son propre bouton « Jouer ».
 
 **Après un redémarrage du conteneur** : si un serveur est saisi ET qu'une session connectée a été
@@ -84,19 +84,23 @@ serveur, sans rien à faire dans l'onglet Écran. Sans serveur saisi ou sans ses
 Si la session a expiré, le lobby demande la connexion : rien n'est lancé et l'onglet Écran l'indique
 au bout de 10 minutes (reconnectez-vous alors dans l'onglet Écran).
 
-**Vu sur le vrai lobby** (rapport de structure, page connectée) : un bloc contient un bouton « Jouer »
-placé dans un lien, et à côté un bouton dont le texte est « Galileo – Joueurs : 827 ». Bogam repère le
-nom saisi seul **ou suivi d'un tiret** (« Galileo – … »), jamais comme début d'un autre nom
-(« Galileo 2 » n'est pas « Galileo »), puis clique sur le « Jouer » de ce bloc (bouton dans un lien
-compté comme un seul « Jouer »).
+**Vu sur le vrai lobby** (rapport de structure, page connectée) : le lancement se fait en **deux clics**.
+1. Sur l'accueil du lobby, un bloc contient un bouton « Jouer » (placé dans un lien) et, à côté, le texte
+   « Galileo – Joueurs : 827 ». Ce « Jouer » ouvre la page **Vos comptes** (`/fr_FR/accounts`).
+2. Dans « Vos comptes », chaque ligne a le nom du serveur (« Galileo ») et son propre bouton « Jouer » :
+   c'est lui qui ouvre le jeu.
+
+Bogam repère le nom saisi seul **ou suivi d'un tiret**, jamais comme début d'un autre nom (« Galileo 2 »
+n'est pas « Galileo »), clique sur le « Jouer » de son bloc, puis recommence sur la page suivante.
+Il annonce « lancé automatiquement » seulement quand le jeu est réellement ouvert ; après 4 clics sans
+jeu ouvert, il s'arrête et le dit. Les boutons « Départ » (nouveaux univers) ne sont jamais cliqués.
 
 **Diagnostic** : le rapport de l'onglet Écran (`/ecran/rapport`), navigateur ouvert, se termine par une
 section « Structure de la page actuelle » : pour chaque élément qui contient « Jouer » ou le nom du
 serveur, la balise, les premières classes, les parents et s'il est visible. Aucun autre texte de la page.
 Sert à adapter le lancement à la vraie page du lobby.
 
-**Pas encore vu** : la page de choix d'un autre compte. Si le
-serveur saisi n'est pas la « dernière partie » affichée, rien n'est cliqué et l'onglet Écran l'indique.
+**Pas encore vu** : ce que fait le lobby si le compte n'a pas encore le serveur saisi, ou en cas de captcha.
 
 ## Onglet « Jeu » (expérimental)
 
