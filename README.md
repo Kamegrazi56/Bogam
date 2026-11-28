@@ -74,7 +74,7 @@ L'onglet **Jeu** affiche le jeu dans votre propre navigateur, relayé par Bogam
 (même principe que le proxy local de TBot).
 
 1. Onglet **Écran** : ouvrir le navigateur, se connecter, entrer dans l'univers.
-2. Onglet **Jeu** : quand le jeu est détecté, cliquer sur *Ouvrir le jeu* (nouvel onglet).
+2. Onglet **Jeu** : quand le jeu est détecté, il s'affiche dans la page (un lien permet aussi de l'ouvrir dans un nouvel onglet).
 
 Comment ça marche : Bogam relaie les requêtes vers le serveur de l'univers (`sNNN-fr.ogame.gameforge.com`)
 avec la session du navigateur de l'Écran, qui doit rester ouvert. Votre navigateur ne reçoit

@@ -457,10 +457,11 @@ def jeu_factice(ecran_factice):
 
 def test_jeu_page_pas_prete_puis_prete(ecran_factice):
     c, faux = ecran_factice
-    assert "Le jeu n'est pas prêt" in c.get("/jeu").text and 'href="/game/index.php' not in c.get("/jeu").text
+    assert "Le jeu n'est pas prêt" in c.get("/jeu").text and "<iframe" not in c.get("/jeu").text
     faux.hote_jeu = HOTE
     page = c.get("/jeu").text
-    assert 'href="/game/index.php?page=ingame&amp;component=overview"' in page and HOTE in page and 'href="/jeu"' in page
+    assert '<iframe id="jeu"' in page and 'src="/game/index.php?page=ingame&amp;component=overview"' in page  # affiché dans l'onglet
+    assert HOTE in page and 'href="/jeu"' in page and 'target="_blank"' in page  # lien de secours seulement
 
 
 def test_jeu_hote_detecte_depuis_les_pages_visitees(ecran_factice):

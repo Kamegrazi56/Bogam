@@ -1,22 +1,31 @@
 {% extends "base.html" %}
+{% block classe %}large{% endblock %}
 {% block contenu %}
   <small>Le jeu dans votre navigateur, relayé par Bogam (expérimental)</small>
 
   <section class="carte">
     <h2>Jeu</h2>
     {% if pret %}
-    <p class="etat connecte">Prêt : univers <strong>{{ hote }}</strong>.</p>
-    <p><a href="/game/index.php?page=ingame&amp;component=overview" target="_blank" rel="noopener"><button type="button">Ouvrir le jeu</button></a></p>
+    <div class="barre-jeu">
+      <span class="etat connecte">Univers {{ hote }}</span>
+      <a href="/game/index.php?page=ingame&amp;component=overview" target="_blank" rel="noopener">Ouvrir dans un nouvel onglet</a>
+    </div>
+    <iframe id="jeu" title="Jeu" src="/game/index.php?page=ingame&amp;component=overview"></iframe>
+    <style>
+      .barre-jeu { display: flex; justify-content: space-between; align-items: center; margin-bottom: .6rem; }
+      .barre-jeu a { color: #8ab4ff; font-size: .9rem; }
+      #jeu { display: block; width: 100%; height: calc(100vh - 14rem); min-height: 520px; border: 0; border-radius: 6px; background: #000; }
+    </style>
     {% else %}
     <p class="etat erreur">Le jeu n'est pas prêt.</p>
     <ol>
       <li>Onglet <a href="/ecran">Écran</a> : {{ "le navigateur est ouvert." if navigateur_ouvert else "cliquez sur « Ouvrir le navigateur »." }}</li>
       <li>Connectez-vous et entrez dans votre univers (le jeu doit s'afficher dans l'Écran).</li>
-      <li>Revenez ici : le bouton « Ouvrir le jeu » apparaît.</li>
+      <li>Revenez ici : le jeu s'affiche dans cette page.</li>
     </ol>
     {% endif %}
     <small>
-      Le jeu s'ouvre dans un nouvel onglet. Il utilise la session du navigateur de l'Écran, qui doit rester ouvert :
+      Le jeu s'affiche ici. Il utilise la session du navigateur de l'Écran, qui doit rester ouvert :
       votre navigateur ne reçoit pas les cookies du jeu. Les images et scripts viennent directement des serveurs du jeu.
       Le temps réel (chat, notifications) n'est pas relayé. Toute personne qui atteint ce port peut jouer avec votre session.
     </small>
