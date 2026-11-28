@@ -72,3 +72,34 @@ def test_reel_compte_bidon_donne_captcha_ou_refus(tmp_path, monkeypatch):
     r = asyncio.run(lobby.se_connecter("test-inexistant@example.invalid", "mot-de-passe-bidon"))
     print(r)
     assert r.etat in ("captcha", "refuse")
+
+
+# --- Port interne 1020 et publication de l'image ---------------------------------
+
+from pathlib import Path
+
+RACINE = Path(__file__).resolve().parent.parent
+
+
+def test_dockerfile_ecoute_sur_1020():
+    texte = (RACINE / "Dockerfile").read_text()
+    assert "EXPOSE 1020" in texte
+    assert '"--host", "0.0.0.0", "--port", "1020"' in texte
+    assert "8080" not in texte
+
+
+def test_compose_image_seule_port_1020_et_volume_data():
+    texte = (RACINE / "docker-compose.yml").read_text()
+    assert "image: ghcr.io/kamegrazi56/bogam:latest" in texte
+    assert "build:" not in texte
+    assert '"1020:1020"' in texte
+    assert "bogam-data:/data" in texte
+    assert "8080" not in texte
+
+
+def test_workflow_publie_sur_ghcr_depuis_main():
+    texte = (RACINE / ".github" / "workflows" / "docker-publish.yml").read_text()
+    assert "branches: [main]" in texte
+    assert "ghcr.io/kamegrazi56/bogam" in texte
+    assert "push: true" in texte
+    assert "type=sha" in texte

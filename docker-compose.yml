@@ -1,0 +1,14 @@
+# Stack prête à coller dans le Web editor de Portainer.
+# Pas de construction dans Portainer : l'image est téléchargée depuis GHCR.
+# Aucun identifiant Ogame ici : ils se saisissent dans l'interface web.
+services:
+  bogam:
+    image: ghcr.io/kamegrazi56/bogam:latest
+    ports:
+      - "1020:1020"
+    volumes:
+      - bogam-data:/data
+    restart: unless-stopped
+
+volumes:
+  bogam-data:
