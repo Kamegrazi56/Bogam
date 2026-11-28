@@ -4,13 +4,17 @@ Fonctionnement : un Chromium (sans fenêtre) reste ouvert dans le conteneur. Ses
 sont envoyées en continu à la page web (WebSocket), et les clics, touches et molette
 faits sur l'image sont rejoués dans ce navigateur.
 
-La session enregistrée (`session.json`) est chargée en lecture seule au démarrage ;
-ce qui est fait à la main ici n'est pas réécrit dedans.
+La session (`session.json`, dans /data) est chargée au démarrage, puis ENREGISTRÉE de nouveau :
+toutes les minutes tant que le navigateur est ouvert, et à sa fermeture. Une connexion faite ici
+est donc conservée, y compris après un redémarrage du conteneur. Le fichier est lisible
+uniquement par son propriétaire (0600). On n'écrase jamais une session par un navigateur
+qui n'a aucun cookie Gameforge (déconnecté).
 """
 import asyncio
 import base64
 import contextlib
 import json
+import os
 import weakref
 from urllib.parse import urlsplit
 
@@ -21,6 +25,7 @@ from . import jeu
 from .rapport import Enregistreur
 
 LARGEUR, HAUTEUR = 1280, 720
+INTERVALLE_SAUVEGARDE = 60  # secondes
 BOUTONS = {"left", "right", "middle"}
 MODIFICATEURS = (("ctrl", "Control"), ("alt", "Alt"), ("meta", "Meta"))
 TOUCHES_MODIFICATEURS = {"Shift", "Control", "Alt", "Meta", "AltGraph", "CapsLock", "Dead"}
@@ -67,6 +72,7 @@ class Ecran:
                 if config.fichier_session().exists():
                     options["storage_state"] = str(config.fichier_session())
                 self._contexte = await self._navigateur.new_context(**options)
+                self._lancer(self._boucle_sauvegarde(self._contexte))
                 # Le jeu s'ouvre dans un nouvel onglet : on suit toujours le dernier ouvert.
                 self._contexte.on("page", lambda page: (self._suivre_reseau(page), self._lancer(self._activer(page))))
                 self._contexte.on("response", lambda r: self._lancer(self._noter_reponse(r)))
@@ -80,8 +86,34 @@ class Ecran:
 
     async def arreter(self) -> None:
         async with self._verrou:
+            await self.sauvegarder_session()  # avant de fermer : la connexion faite ici est gardée
             await self._nettoyer()
             self.erreur = ""
+
+    async def sauvegarder_session(self) -> bool:
+        """Écrit les cookies du navigateur dans `session.json`. Renvoie True si écrit."""
+        contexte = self._contexte
+        if contexte is None:
+            return False
+        try:
+            etat = await contexte.storage_state()
+            if not any(str(c.get("domain", "")).lstrip(".").endswith("gameforge.com") for c in etat.get("cookies", [])):
+                return False  # navigateur déconnecté : on garde l'ancienne session
+            chemin = config.fichier_session()
+            temporaire = chemin.with_name(chemin.name + ".tmp")
+            temporaire.write_text(json.dumps(etat), encoding="utf-8")
+            os.chmod(temporaire, 0o600)
+            os.replace(temporaire, chemin)  # écriture atomique
+            return True
+        except Exception:
+            return False  # une sauvegarde ratée ne doit jamais gêner le navigateur
+
+    async def _boucle_sauvegarde(self, contexte) -> None:
+        """Toutes les minutes tant que ce navigateur est ouvert (un arrêt brutal du conteneur ne perd presque rien)."""
+        while self._contexte is contexte and contexte is not None:
+            await asyncio.sleep(INTERVALLE_SAUVEGARDE)
+            if self._contexte is contexte:
+                await self.sauvegarder_session()
 
     async def _nettoyer(self) -> None:
         for file in list(self._abonnes):

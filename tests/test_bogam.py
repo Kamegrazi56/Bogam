@@ -544,3 +544,78 @@ def test_jeu_taille_de_requete_limitee(jeu_factice):
     c, faux = jeu_factice
     r = c.post("/game/index.php", content=b"x", headers={"Content-Length": str(jeu.TAILLE_MAX_REQUETE + 1)})
     assert r.status_code in (413, 400) and faux.appels == []
+
+
+# --- La connexion du navigateur de l'Écran est gardée -----------------------------------------
+
+
+class _ContexteFaux:
+    def __init__(self, cookies):
+        self.cookies = cookies
+
+    async def storage_state(self):
+        return {"cookies": self.cookies, "origins": []}
+
+
+def test_session_sauvegardee_en_0600_et_relue(ecran_factice):
+    import asyncio, json
+    from bogam import config
+    c, faux = ecran_factice
+    faux._contexte = _ContexteFaux([{"name": "pc_idt", "value": "VALEUR", "domain": ".gameforge.com", "path": "/"}])
+    assert asyncio.run(faux.sauvegarder_session()) is True
+    fichier = config.fichier_session()
+    assert stat.S_IMODE(os.stat(fichier).st_mode) == 0o600
+    assert json.loads(fichier.read_text(encoding="utf-8"))["cookies"][0]["name"] == "pc_idt"
+    assert not fichier.with_name(fichier.name + ".tmp").exists()  # écriture atomique : pas de reste
+
+
+def test_session_jamais_ecrasee_par_un_navigateur_deconnecte(ecran_factice):
+    import asyncio
+    from bogam import config
+    c, faux = ecran_factice
+    config.fichier_session().write_text('{"cookies": ["ancienne"]}', encoding="utf-8")
+    faux._contexte = _ContexteFaux([])  # aucun cookie
+    assert asyncio.run(faux.sauvegarder_session()) is False
+    faux._contexte = _ContexteFaux([{"name": "x", "value": "y", "domain": "autre-site.com", "path": "/"}])
+    assert asyncio.run(faux.sauvegarder_session()) is False
+    assert "ancienne" in config.fichier_session().read_text(encoding="utf-8")
+
+
+def test_session_sans_navigateur_ou_en_erreur_ne_plante_pas(ecran_factice):
+    import asyncio
+    c, faux = ecran_factice
+    faux._contexte = None
+    assert asyncio.run(faux.sauvegarder_session()) is False
+
+    class Casse:
+        async def storage_state(self):
+            raise RuntimeError("boum")
+
+    faux._contexte = Casse()
+    assert asyncio.run(faux.sauvegarder_session()) is False
+
+
+def test_fermeture_du_navigateur_sauvegarde_la_session(ecran_factice):
+    from bogam import config
+    c, faux = ecran_factice
+    faux._contexte = _ContexteFaux([{"name": "pc_idt", "value": "V", "domain": ".gameforge.com", "path": "/"}])
+    assert c.post("/ecran/arreter", follow_redirects=False).status_code == 303
+    assert config.fichier_session().exists()
+
+
+def test_sauvegarde_reguliere_s_arrete_quand_le_navigateur_est_ferme(ecran_factice, monkeypatch):
+    import asyncio
+    from bogam import config, ecran as module
+    c, faux = ecran_factice
+    monkeypatch.setattr(module, "INTERVALLE_SAUVEGARDE", 0.01)
+    contexte = _ContexteFaux([{"name": "pc_idt", "value": "V", "domain": ".gameforge.com", "path": "/"}])
+    faux._contexte = contexte
+
+    async def scenario():
+        tache = asyncio.ensure_future(faux._boucle_sauvegarde(contexte))
+        await asyncio.sleep(0.1)
+        assert config.fichier_session().exists()  # écrit par la boucle
+        faux._contexte = None  # navigateur fermé
+        await asyncio.wait_for(tache, timeout=1)  # la boucle se termine d'elle-même
+
+    asyncio.run(scenario())

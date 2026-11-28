@@ -34,9 +34,15 @@ L'onglet **Écran** (`/ecran`) affiche en direct le navigateur de Bogam et perme
 le piloter à la main : clics, molette, clavier et collage (Ctrl+V).
 
 1. Cliquer sur *Ouvrir le navigateur* : il s'ouvre sur le lobby Ogame (la session
-   enregistrée, si elle existe, est utilisée en lecture seule).
+   enregistrée, si elle existe, est utilisée).
 2. Cliquer sur l'image pour donner la main au clavier.
 3. *Fermer le navigateur* libère la mémoire du conteneur.
+
+**La connexion est gardée.** Les cookies du navigateur sont enregistrés dans
+`/data/session.json` (droits 0600) toutes les minutes et à la fermeture : après un
+redémarrage du conteneur, la session est rechargée. Ils ne sont pas écrasés si le
+navigateur est déconnecté. Si le site a fini par expirer la session, il faut se reconnecter.
+« Effacer identifiants et session » (onglet Connexion) supprime ce fichier.
 
 **Rapport technique :** en bas de l'onglet, un lien ouvre un texte qui résume ce que le
 navigateur a contacté (adresses sans paramètres, en-têtes de sécurité, noms et attributs
