@@ -7,20 +7,27 @@ Ce qui a été OBSERVÉ sur le vrai lobby (capture d'écran de la page /fr_FR/hu
 avec un grand bouton vert « Jouer » et, juste dessous, un encart « Dernière partie » dont le texte
 est « Galileo – Joueurs : 827 » : le nom est donc suivi d'un tiret et du nombre de joueurs, il n'est
 pas écrit seul. Le bouton « Jouer » lance cette dernière partie.
-Ce qui n'a PAS été observé : le code HTML exact de ce bloc, ni la page de choix d'un autre compte.
-On suppose seulement qu'il y a un seul bouton ou lien « Jouer » (texte exact) dans le même bloc que
-le nom. Si le serveur demandé n'est pas affiché, ou autrement, rien n'est cliqué et l'onglet Écran l'indique.
+Structure OBSERVÉE (rapport de structure du 28/11/2026, lobby connecté) : un bloc `div.decoElementJoinGame`
+contient `a > button.button-primary` (texte « Jouer » : un BOUTON À L'INTÉRIEUR d'un lien) et, à côté,
+`button.button-default > span.serverDetails` (texte « Galileo – Joueurs : 827 »).
+Ce qui n'a PAS été observé : la page de choix d'un autre compte. Si le serveur demandé n'est pas affiché,
+ou autrement, rien n'est cliqué et l'onglet Écran l'indique.
 """
 import re
 
 from . import humain
 
 MOTS_BOUTON = "Jouer"
-# Plus petit bloc qui contient le nom ET EXACTEMENT UN bouton/lien « Jouer » : si le bloc en contient
+# Cibles cliquables « Jouer » : un bouton, ou un lien qui ne contient pas déjà un tel bouton (sur le vrai
+# lobby le bouton est DANS un lien : sans cette règle on compterait deux « Jouer » là où il n'y en a qu'un).
+_CIBLES = (
+    f"(.//button[normalize-space()='{MOTS_BOUTON}']"
+    f" | .//a[normalize-space()='{MOTS_BOUTON}'][not(.//button[normalize-space()='{MOTS_BOUTON}'])])"
+)
+# Plus petit bloc qui contient le nom ET EXACTEMENT UNE cible « Jouer » : si le bloc en contient
 # plusieurs, c'est la liste entière (la ligne du serveur n'a pas de « Jouer ») et on ne clique rien,
 # pour ne jamais lancer un autre serveur par erreur.
-_JOUER = f"(.//button[normalize-space()='{MOTS_BOUTON}'] | .//a[normalize-space()='{MOTS_BOUTON}'])"
-_BLOC = f"xpath=ancestor::*[count({_JOUER})=1][1]"
+_BLOC = f"xpath=ancestor::*[count({_CIBLES})=1][1]"
 
 
 def motif_nom(nom: str) -> re.Pattern:
@@ -37,12 +44,7 @@ async def lancer(page, nom: str) -> bool:
         texte = page.get_by_text(motif_nom(nom)).first
         if not await texte.count():
             return False
-        bouton = (
-            texte.locator(_BLOC)
-            .locator("button, a")
-            .filter(has_text=re.compile(rf"^\s*{MOTS_BOUTON}\s*$"))
-            .first
-        )
+        bouton = texte.locator(_BLOC).locator(f"xpath={_CIBLES}").first
         if not await bouton.count():
             return False
         await humain.pause()

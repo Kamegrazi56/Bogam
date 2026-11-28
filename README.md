@@ -84,17 +84,18 @@ serveur, sans rien à faire dans l'onglet Écran. Sans serveur saisi ou sans ses
 Si la session a expiré, le lobby demande la connexion : rien n'est lancé et l'onglet Écran l'indique
 au bout de 10 minutes (reconnectez-vous alors dans l'onglet Écran).
 
-**Vu sur le vrai lobby** (capture de la page connectée) : un grand bouton vert « Jouer » et, juste
-dessous, un encart « Dernière partie » dont le texte est « Galileo – Joueurs : 827 ». Bogam repère donc
-le nom saisi seul **ou suivi d'un tiret** (« Galileo – … »), jamais comme début d'un autre nom
-(« Galileo 2 » n'est pas « Galileo »), puis clique sur le « Jouer » de ce bloc.
+**Vu sur le vrai lobby** (rapport de structure, page connectée) : un bloc contient un bouton « Jouer »
+placé dans un lien, et à côté un bouton dont le texte est « Galileo – Joueurs : 827 ». Bogam repère le
+nom saisi seul **ou suivi d'un tiret** (« Galileo – … »), jamais comme début d'un autre nom
+(« Galileo 2 » n'est pas « Galileo »), puis clique sur le « Jouer » de ce bloc (bouton dans un lien
+compté comme un seul « Jouer »).
 
 **Diagnostic** : le rapport de l'onglet Écran (`/ecran/rapport`), navigateur ouvert, se termine par une
 section « Structure de la page actuelle » : pour chaque élément qui contient « Jouer » ou le nom du
 serveur, la balise, les premières classes, les parents et s'il est visible. Aucun autre texte de la page.
 Sert à adapter le lancement à la vraie page du lobby.
 
-**Pas encore vu** : le code HTML exact de ce bloc, et la page de choix d'un autre compte. Si le
+**Pas encore vu** : la page de choix d'un autre compte. Si le
 serveur saisi n'est pas la « dernière partie » affichée, rien n'est cliqué et l'onglet Écran l'indique.
 
 ## Onglet « Jeu » (expérimental)
