@@ -133,6 +133,45 @@ def _niveau_valide(valeur) -> int | None:
     return valeur
 
 
+def matrice(cat: dict, objs: dict, saisies: dict | None = None) -> dict:
+    """Tableau « bâtiments en lignes, planètes en colonnes » pour la page des réglages.
+
+    Renvoie {"planetes": [...], "groupes": [{"titre", "page", "lignes": [{"id", "nom", "cellules": [cellule ou None]}]}]}.
+    Une cellule : {"cp", "id", "niveau", "objectif" (nombre ou ""), "cle" (nom du champ)}.
+    Une planète qui n'a pas le bâtiment (les formes de vie diffèrent d'une planète à l'autre) : cellule None.
+    `saisies` : ce que l'utilisateur vient de taper (gardé à l'écran si refusé), prioritaire sur les objectifs enregistrés.
+    """
+    saisies = saisies or {}
+    planetes = cat.get("planetes", [])
+    groupes = []
+    for page, titre, _ in PAGES:
+        ordre: list[str] = []
+        noms: dict[str, str] = {}
+        niveaux: dict[tuple[str, str], int] = {}
+        for p in planetes:
+            for b in p.get("batiments", []):
+                if b.get("page") != page:
+                    continue
+                if b["id"] not in noms:
+                    ordre.append(b["id"])
+                    noms[b["id"]] = b["nom"]
+                niveaux[(p["cp"], b["id"])] = b["niveau"]
+        lignes = []
+        for bid in ordre:
+            cellules = []
+            for p in planetes:
+                if (p["cp"], bid) not in niveaux:
+                    cellules.append(None)
+                    continue
+                cle = f"niveau-{p['cp']}-{bid}"
+                objectif = saisies.get(cle, objs.get(p["cp"], {}).get(bid, ""))
+                cellules.append({"cp": p["cp"], "id": bid, "niveau": niveaux[(p["cp"], bid)], "objectif": objectif, "cle": cle})
+            lignes.append({"id": bid, "nom": noms[bid], "cellules": cellules})
+        if lignes:
+            groupes.append({"titre": titre, "page": page, "lignes": lignes})
+    return {"planetes": planetes, "groupes": groupes}
+
+
 def objectifs() -> dict:
     """{"actif": bool, "planetes": {cp: {id_batiment: niveau}}} — les valeurs invalides sont ignorées."""
     f = _lire(FICHIER_OBJECTIFS)
@@ -145,11 +184,10 @@ def objectifs() -> dict:
     return {"actif": f.get("actif") is True, "planetes": sortie}
 
 
-def enregistrer_objectifs(actif: bool, saisie: dict, planete: str | None = None) -> None:
+def enregistrer_objectifs(actif: bool, saisie: dict) -> None:
     """`saisie` : {"niveau-<cp>-<id>": "texte"}. Case vide : pas d'objectif. Refuse tout (rien d'écrit) si une valeur est mauvaise.
 
-    Avec `planete` : seuls les objectifs de CETTE planète sont remplacés, ceux des autres sont gardés
-    (la page n'affiche qu'une planète à la fois). Sans `planete` : tout est remplacé.
+    Tous les objectifs sont remplacés par ceux de la saisie (la page affiche toutes les planètes).
     Seuls les bâtiments du catalogue (lus dans le jeu) sont acceptés : un objectif ne peut pas viser autre chose.
     """
     connus = {(p["cp"], b["id"]): b for p in catalogue()["planetes"] for b in p.get("batiments", [])}
@@ -161,7 +199,7 @@ def enregistrer_objectifs(actif: bool, saisie: dict, planete: str | None = None)
         if not m or not texte:
             continue
         cp, bid = m.groups()
-        if (cp, bid) not in connus or (planete is not None and cp != planete):
+        if (cp, bid) not in connus:
             continue
         if not re.fullmatch(r"\d{1,3}", texte) or not 1 <= int(texte) <= NIVEAU_MAX:
             erreurs.append(f"{connus[(cp, bid)]['nom']} : le niveau doit être un nombre de 1 à {NIVEAU_MAX}.")
@@ -169,9 +207,6 @@ def enregistrer_objectifs(actif: bool, saisie: dict, planete: str | None = None)
         nouveaux.setdefault(cp, {})[bid] = int(texte)
     if erreurs:
         raise reglages.ErreurReglages(erreurs)
-    if planete is not None:
-        gardes = {cp: o for cp, o in objectifs()["planetes"].items() if cp != planete}
-        nouveaux = {**gardes, **nouveaux}
     _ecrire(FICHIER_OBJECTIFS, {"actif": bool(actif), "planetes": nouveaux})
 
 

@@ -1133,7 +1133,7 @@ def test_page_constructions_sans_lecture_et_avec_catalogue(client):
     construction.enregistrer_catalogue(CATALOGUE_TEST)
     page = c.get("/reglages?section=constructions").text
     assert "G3-399" in page and "Mine de métal" in page and 'name="niveau-111-1"' in page and "Formes de vie" in page
-    assert "<table" in page and 'class="plus"' in page and ">+1<" in page  # tableau avec bouton +1
+    assert 'class="matrice"' in page and 'class="plus"' in page and ">+1<" in page  # tableau avec bouton +1
 
 
 def test_enregistrement_constructions_par_la_page(client):
@@ -1283,35 +1283,58 @@ CATALOGUE_DEUX = [
 ]
 
 
-def test_une_seule_planete_affichee_a_la_fois_et_choix_par_adresse(client):
+def test_matrice_toutes_les_planetes_en_colonnes_et_batiments_en_lignes(client):
+    from bogam import construction
+
+    cat = {"planetes": [
+        {"cp": "111", "nom": "G3-399", "coord": "[3:399:15]", "batiments": [
+            {"id": "1", "nom": "Mine de métal", "page": "supplies", "niveau": 47},
+            {"id": "13106", "nom": "Centre d'assemblage", "page": "lfbuildings", "niveau": 5}]},
+        {"cp": "333", "nom": "Colonie", "coord": "[2:179:15]", "batiments": [
+            {"id": "1", "nom": "Mine de métal", "page": "supplies", "niveau": 30},
+            {"id": "4", "nom": "Centrale solaire", "page": "supplies", "niveau": 0},
+            {"id": "13201", "nom": "Autre forme de vie", "page": "lfbuildings", "niveau": 2}]},
+    ]}
+    m = construction.matrice(cat, {"111": {"1": 50}, "333": {"1": 25}})
+    assert [p["cp"] for p in m["planetes"]] == ["111", "333"]
+    ressources = next(g for g in m["groupes"] if g["page"] == "supplies")
+    assert [l["id"] for l in ressources["lignes"]] == ["1", "4"]  # lignes = union des bâtiments, ordre de lecture
+    mine, solaire = ressources["lignes"]
+    assert [c["niveau"] for c in mine["cellules"]] == [47, 30]
+    assert [c["objectif"] for c in mine["cellules"]] == [50, 25]
+    assert solaire["cellules"][0] is None and solaire["cellules"][1]["niveau"] == 0  # la planète 111 n'a pas ce bâtiment
+    vie = next(g for g in m["groupes"] if g["page"] == "lfbuildings")
+    assert [l["id"] for l in vie["lignes"]] == ["13106", "13201"]  # formes de vie différentes : chacune sa ligne
+    assert vie["lignes"][0]["cellules"][1] is None and vie["lignes"][1]["cellules"][0] is None
+    # une saisie refusée reste affichée à la place de l'objectif enregistré
+    m2 = construction.matrice(cat, {"111": {"1": 50}}, {"niveau-111-1": "abc"})
+    assert m2["groupes"][0]["lignes"][0]["cellules"][0]["objectif"] == "abc"
+
+
+def test_page_toutes_les_planetes_visibles_avec_objectif_en_evidence(client):
     c, _, _ = client
     from bogam import construction
 
     construction.enregistrer_catalogue(CATALOGUE_DEUX)
-    premiere = c.get("/reglages?section=constructions").text
-    assert 'name="niveau-111-1"' in premiere and 'name="niveau-333-4"' not in premiere  # la première par défaut
-    autre = c.get("/reglages?section=constructions&planete=333").text
-    assert 'name="niveau-333-4"' in autre and 'name="niveau-111-1"' not in autre
-    assert 'name="planete" value="333"' in autre and 'value="333" selected' in autre
-    inconnue = c.get("/reglages?section=constructions&planete=999").text
-    assert 'name="niveau-111-1"' in inconnue  # planète inconnue : on retombe sur la première
+    construction.enregistrer_objectifs(True, {"niveau-111-1": "50"})
+    page = c.get("/reglages?section=constructions").text
+    assert 'name="niveau-111-1"' in page and 'name="niveau-333-4"' in page  # les deux planètes, une seule page
+    assert "G3-399" in page and "Colonie" in page
+    assert '<span class="cible">47 → 50</span>' in page  # niveau actuel → objectif
+    assert 'name="niveau-333-4" value=""' in page and "plus-ligne" in page  # pas d'objectif ; +1 par ligne
+    assert 'class="cellule vide"' in page  # la colonie n'a pas la mine de métal... et G3-399 pas la centrale
+    assert 'name="planete"' not in page
 
 
-def test_enregistrer_une_planete_garde_les_objectifs_des_autres(client):
+def test_enregistrer_remplace_tout_et_garde_la_saisie_refusee(client):
     c, _, _ = client
     from bogam import construction
 
     construction.enregistrer_catalogue(CATALOGUE_DEUX)
     construction.enregistrer_objectifs(True, {"niveau-111-1": "50", "niveau-333-4": "2"})
-    r = c.post("/reglages/constructions", data={"actif": "1", "planete": "333", "niveau-333-4": "5"}, follow_redirects=False)
-    assert r.headers["location"] == "/reglages?section=constructions&planete=333&ok=enregistre"
-    assert construction.objectifs()["planetes"] == {"111": {"1": 50}, "333": {"4": 5}}  # 111 intacte
-    # vider une case de la planète affichée supprime son objectif, sans toucher aux autres planètes
-    c.post("/reglages/constructions", data={"actif": "1", "planete": "333", "niveau-333-4": ""})
-    assert construction.objectifs()["planetes"] == {"111": {"1": 50}}
-    # une saisie qui vise une AUTRE planète que celle affichée est ignorée
-    c.post("/reglages/constructions", data={"actif": "1", "planete": "333", "niveau-111-1": "99"})
-    assert construction.objectifs()["planetes"] == {"111": {"1": 50}}
-    refus = c.post("/reglages/constructions", data={"planete": "333", "niveau-333-4": "x"})
-    assert refus.status_code == 400 and 'value="333" selected' in refus.text
-    assert construction.objectifs()["planetes"] == {"111": {"1": 50}}
+    r = c.post("/reglages/constructions", data={"actif": "1", "niveau-111-1": "51", "niveau-333-4": ""}, follow_redirects=False)
+    assert r.headers["location"] == "/reglages?section=constructions&ok=enregistre"
+    assert construction.objectifs()["planetes"] == {"111": {"1": 51}}  # la case vidée n'a plus d'objectif
+    refus = c.post("/reglages/constructions", data={"niveau-111-1": "x", "niveau-333-4": "3"})
+    assert refus.status_code == 400 and "Rien n'a été enregistré" in refus.text and 'value="x"' in refus.text
+    assert construction.objectifs()["planetes"] == {"111": {"1": 51}}
