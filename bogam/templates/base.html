@@ -27,12 +27,11 @@
 <body>
 <main class="{% block classe %}{% endblock %}">
   <h1>Bogam</h1>
-  {% if onglet != 'acces' %}<nav>
+  <nav>
     <a href="/" class="{{ 'actif' if onglet == 'connexion' }}">Connexion</a>
     <a href="/ecran" class="{{ 'actif' if onglet == 'ecran' }}">Écran</a>
     <a href="/reglages" class="{{ 'actif' if onglet == 'reglages' }}">Réglages</a>
-    <form method="post" action="/acces/deconnexion" style="margin-left:auto"><button class="discret" type="submit" style="margin:0">Se déconnecter</button></form>
-  </nav>{% endif %}
+  </nav>
 {% block contenu %}{% endblock %}
 </main>
 </body>

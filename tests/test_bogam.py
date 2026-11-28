@@ -5,19 +5,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 
-MDP = "mot-de-passe-test"
-
-
 @pytest.fixture()
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv("BOGAM_DATA_DIR", str(tmp_path))
     from bogam import app as appli
 
     appli.statut.update(etat="inconnu", message="Pas encore de tentative de connexion.")
-    appli.acces._echecs.clear()
-    c = TestClient(appli.app)
-    c.post("/acces", data={"mot_de_passe": MDP, "confirmation": MDP})  # choisit le mot de passe et se connecte
-    return c, appli, tmp_path
+    return TestClient(appli.app), appli, tmp_path
 
 
 def test_enregistrement_et_droits_du_fichier(client):
@@ -370,135 +364,3 @@ def test_reglages_n_affiche_pas_les_identifiants(client):
     c.post("/identifiants", data={"email": "a@b.fr", "mot_de_passe": "secret"})
     page = c.get("/reglages").text
     assert "secret" not in page and "a@b.fr" not in page
-
-
-# --- Mot de passe de l'interface ------------------------------------------------------------
-
-
-@pytest.fixture()
-def neuf(tmp_path, monkeypatch):
-    """Interface toute neuve : aucun mot de passe choisi, aucune connexion."""
-    monkeypatch.setenv("BOGAM_DATA_DIR", str(tmp_path))
-    from bogam import app as appli
-
-    appli.acces._echecs.clear()
-    return TestClient(appli.app), appli, tmp_path
-
-
-def test_acces_sans_mot_de_passe_tout_renvoie_vers_la_page_d_acces(neuf):
-    c, _, _ = neuf
-    for chemin in ("/", "/ecran", "/reglages"):
-        r = c.get(chemin, follow_redirects=False)
-        assert r.status_code == 303 and r.headers["location"] == "/acces"
-    page = c.get("/acces").text
-    assert "Choisir un mot de passe" in page and 'name="confirmation"' in page
-
-
-def test_acces_premiere_visite_choisit_le_mot_de_passe_et_connecte(neuf):
-    c, _, dossier = neuf
-    r = c.post("/acces", data={"mot_de_passe": MDP, "confirmation": MDP}, follow_redirects=False)
-    assert r.status_code == 303 and "bogam_acces" in r.headers["set-cookie"]
-    assert "httponly" in r.headers["set-cookie"].lower()
-    assert c.get("/reglages", follow_redirects=False).status_code == 200
-    fichier = dossier / "acces.json"
-    assert stat.S_IMODE(os.stat(fichier).st_mode) == 0o600
-    assert MDP not in fichier.read_text(encoding="utf-8")  # jamais en clair
-
-
-def test_acces_choix_refuse_si_trop_court_ou_different(neuf):
-    c, _, dossier = neuf
-    assert c.post("/acces", data={"mot_de_passe": "court", "confirmation": "court"}).status_code == 400
-    r = c.post("/acces", data={"mot_de_passe": MDP, "confirmation": "autre-chose"})
-    assert r.status_code == 400 and "pas identiques" in r.text
-    assert not (dossier / "acces.json").exists()
-
-
-def test_acces_mauvais_mot_de_passe_puis_bon(neuf):
-    c, _, _ = neuf
-    c.post("/acces", data={"mot_de_passe": MDP, "confirmation": MDP})
-    c.post("/acces/deconnexion")
-    assert c.get("/", follow_redirects=False).status_code == 303
-    r = c.post("/acces", data={"mot_de_passe": "faux-faux-faux"})
-    assert r.status_code == 401 and "incorrect" in r.text
-    assert c.get("/", follow_redirects=False).status_code == 303
-    assert c.post("/acces", data={"mot_de_passe": MDP}, follow_redirects=False).status_code == 303
-    assert c.get("/", follow_redirects=False).status_code == 200
-
-
-def test_acces_limite_les_essais(neuf):
-    c, _, _ = neuf
-    c.post("/acces", data={"mot_de_passe": MDP, "confirmation": MDP})
-    c.post("/acces/deconnexion")
-    for _ in range(5):
-        assert c.post("/acces", data={"mot_de_passe": "faux-faux-faux"}).status_code == 401
-    r = c.post("/acces", data={"mot_de_passe": MDP})  # même le bon est refusé pendant l'attente
-    assert r.status_code == 429 and "Réessayez dans" in r.text
-
-
-def test_acces_cookie_falsifie_ou_expire_refuse(neuf):
-    import time
-    c, appli, _ = neuf
-    c.post("/acces", data={"mot_de_passe": MDP, "confirmation": MDP})
-    bon = c.cookies.get("bogam_acces")
-    c.cookies.clear()
-    for faux in ("n.importe.quoi", bon[:-1] + ("0" if bon[-1] != "0" else "1"), ""):
-        c.cookies.set("bogam_acces", faux)
-        assert c.get("/", follow_redirects=False).status_code == 303
-    cle = appli.acces._lire()["cle"]
-    corps = f"{int(time.time()) - 10}.abcd"
-    c.cookies.set("bogam_acces", f"{corps}.{appli.acces._signature(cle, corps)}")  # signé mais expiré
-    assert c.get("/", follow_redirects=False).status_code == 303
-
-
-def test_acces_changer_le_mot_de_passe_coupe_les_anciennes_sessions(neuf):
-    c, appli, _ = neuf
-    c.post("/acces", data={"mot_de_passe": MDP, "confirmation": MDP})
-    ancien = c.cookies.get("bogam_acces")
-    r = c.post("/acces/changer", data={"actuel": "faux-faux-faux", "nouveau": "nouveau-mdp-1", "confirmation": "nouveau-mdp-1"})
-    assert r.status_code == 400 and "actuel est incorrect" in r.text
-    r = c.post("/acces/changer", data={"actuel": MDP, "nouveau": "court", "confirmation": "court"})
-    assert r.status_code == 400 and "au moins 8" in r.text
-    r = c.post("/acces/changer", data={"actuel": MDP, "nouveau": "nouveau-mdp-1", "confirmation": "nouveau-mdp-1"},
-               follow_redirects=False)
-    assert r.status_code == 303
-    assert c.get("/reglages", follow_redirects=False).status_code == 200  # la session en cours reste valable
-    c.cookies.clear()
-    c.cookies.set("bogam_acces", ancien)
-    assert c.get("/reglages", follow_redirects=False).status_code == 303  # l'ancienne est coupée
-    assert not appli.acces.verifier(MDP) and appli.acces.verifier("nouveau-mdp-1")
-
-
-def test_acces_le_flux_ecran_exige_la_connexion(neuf):
-    from starlette.websockets import WebSocketDisconnect
-    c, _, _ = neuf
-    with pytest.raises(WebSocketDisconnect):
-        with c.websocket_connect("/ecran/flux"):
-            pass
-
-
-def test_acces_la_page_de_reglages_propose_de_changer_le_mot_de_passe(client):
-    c, _, _ = client
-    page = c.get("/reglages").text
-    assert "Mot de passe de l'interface" in page and 'action="/acces/changer"' in page
-    assert MDP not in page
-
-
-def test_deconnexion_efface_vraiment_le_cookie(neuf):
-    c, _, _ = neuf
-    c.post("/acces", data={"mot_de_passe": MDP, "confirmation": MDP})
-    assert c.get("/reglages", follow_redirects=False).status_code == 200
-    r = c.post("/acces/deconnexion", follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"] == "/acces"
-    cookie = r.headers["set-cookie"].lower()
-    assert "bogam_acces=" in cookie and "max-age=0" in cookie  # le navigateur doit l'effacer
-    assert c.cookies.get("bogam_acces") is None
-    assert c.get("/reglages", follow_redirects=False).status_code == 303
-
-
-def test_deconnexion_efface_aussi_un_cookie_perime(neuf):
-    c, _, _ = neuf
-    c.post("/acces", data={"mot_de_passe": MDP, "confirmation": MDP})
-    c.cookies.clear()
-    c.cookies.set("bogam_acces", "perime.ou.faux", domain="testserver", path="/")
-    r = c.post("/acces/deconnexion", follow_redirects=False)
-    assert r.status_code == 303 and "max-age=0" in r.headers["set-cookie"].lower()
