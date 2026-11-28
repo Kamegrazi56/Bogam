@@ -429,3 +429,118 @@ def test_rapport_plafond_de_memoire():
     for i in range(MAX_CLES + 200):
         r.noter_reponse("GET", "xhr", f"https://h.test/chemin-{i}x", 200, {})
     assert len(r._requetes) == MAX_CLES
+
+
+# --- Onglet « Jeu » : relais vers le serveur de l'univers ------------------------------------
+
+HOTE = "s288-fr.ogame.gameforge.com"
+
+
+@pytest.fixture()
+def jeu_factice(ecran_factice):
+    """Faux navigateur connecté au jeu, qui enregistre ce que Bogam envoie au serveur de jeu."""
+    c, faux = ecran_factice
+    faux.hote_jeu = HOTE
+    faux.appels = []
+    faux.reponse = (200, {"Content-Type": "text/html; charset=utf-8", "Set-Cookie": "PHPSESSID=SECRET; Path=/",
+                          "X-Frame-Options": "SAMEORIGIN", "Content-Security-Policy": "frame-ancestors 'none'",
+                          "Content-Encoding": "gzip"},
+                    f'<a href="https://{HOTE}/game/index.php?page=a">x</a><script src="https://{HOTE}:24490/socket.io/socket.io.js"></script>'.encode())
+
+    async def requete(methode, adresse, entetes, corps):
+        faux.appels.append((methode, adresse, entetes, corps))
+        return faux.reponse
+
+    faux.requete = requete
+    return c, faux
+
+
+def test_jeu_page_pas_prete_puis_prete(ecran_factice):
+    c, faux = ecran_factice
+    assert "Le jeu n'est pas prêt" in c.get("/jeu").text and 'href="/game/index.php' not in c.get("/jeu").text
+    faux.hote_jeu = HOTE
+    page = c.get("/jeu").text
+    assert 'href="/game/index.php?page=ingame&amp;component=overview"' in page and HOTE in page and 'href="/jeu"' in page
+
+
+def test_jeu_hote_detecte_depuis_les_pages_visitees(ecran_factice):
+    _, faux = ecran_factice
+    faux._navigation("https://lobby.ogame.gameforge.com/fr_FR/hub")
+    assert faux.hote_jeu is None
+    faux._navigation("https://evil.example.com/game/index.php")
+    assert faux.hote_jeu is None
+    faux._navigation(f"https://{HOTE}/game/index.php?page=ingame")
+    assert faux.hote_jeu == HOTE
+
+
+def test_jeu_relais_page_sans_cookie_ni_interdiction_de_cadre(jeu_factice):
+    c, faux = jeu_factice
+    r = c.get("/game/index.php?page=ingame&component=overview", headers={"Cookie": "bogam=1", "Host": "serveur:1020"})
+    assert r.status_code == 200
+    methode, adresse, entetes, _ = faux.appels[0]
+    assert (methode, adresse) == ("GET", f"https://{HOTE}/game/index.php?page=ingame&component=overview")
+    assert "cookie" not in entetes and entetes["origin"] == f"https://{HOTE}"
+    for interdit in ("set-cookie", "x-frame-options", "content-security-policy", "content-encoding"):
+        assert interdit not in {k.lower() for k in r.headers}
+    assert "SECRET" not in r.text
+    assert 'href="http://serveur:1020/game/index.php?page=a"' in r.text  # adresse du jeu -> Bogam
+    assert f"https://{HOTE}:24490/socket.io/socket.io.js" in r.text  # le temps réel reste direct
+
+
+def test_jeu_relais_post_transmet_le_corps(jeu_factice):
+    c, faux = jeu_factice
+    faux.reponse = (200, {"Content-Type": "application/json"}, f'{{"u":"https:\\/\\/{HOTE}\\/game\\/b"}}'.encode())
+    r = c.post("/game/index.php?action=x", content=b"a=1&b=2", headers={"Content-Type": "application/x-www-form-urlencoded", "X-Requested-With": "XMLHttpRequest", "Authorization": "Bearer SECRET"})
+    methode, _, entetes, corps = faux.appels[0]
+    assert methode == "POST" and corps == b"a=1&b=2"
+    assert entetes["x-requested-with"] == "XMLHttpRequest" and "authorization" not in entetes
+    assert r.json()["u"].startswith("http://testserver/game/b")
+
+
+def test_jeu_redirection_reecrite(jeu_factice):
+    c, faux = jeu_factice
+    faux.reponse = (302, {"Location": f"https://{HOTE}/game/index.php?page=ingame&relogin=1"}, b"")
+    r = c.get("/game/lobbylogin.php?id=1", follow_redirects=False)
+    assert r.status_code == 302 and r.headers["location"] == "http://testserver/game/index.php?page=ingame&relogin=1"
+
+
+def test_jeu_chemins_refuses_et_pas_d_autre_hote(jeu_factice):
+    c, faux = jeu_factice
+    for chemin in ("/game/../etc/passwd", "/game//evil.com/x", "/game/a%2e%2e/b", "/game/a%2Fb", "/game/a\\b"):
+        assert c.get(chemin).status_code in (400, 404), chemin
+    assert faux.appels == []
+    assert c.get("/autre/chose").status_code == 404  # seuls /game /assets /cdn /headerCache sont relayés
+    faux.hote_jeu = "evil.example.com"
+    assert c.get("/game/index.php").status_code == 503 and faux.appels == []
+
+
+def test_jeu_503_si_navigateur_ferme_et_502_si_le_jeu_ne_repond_pas(client, jeu_factice):
+    c, faux = jeu_factice
+
+    async def panne(*_):
+        raise RuntimeError("boum")
+
+    faux.requete = panne
+    assert c.get("/game/index.php").status_code == 502
+    faux.hote_jeu = None
+    assert c.get("/game/index.php").status_code == 503
+
+
+def test_jeu_chemin_avec_espace_encode_accepte(jeu_factice):
+    c, faux = jeu_factice
+    assert c.get("/cdn/img/Happy%20Day/all.jpg").status_code == 200
+    assert faux.appels[0][1] == f"https://{HOTE}/cdn/img/Happy%20Day/all.jpg"
+
+
+def test_jeu_ressources_binaires_non_modifiees(jeu_factice):
+    c, faux = jeu_factice
+    octets = bytes(range(256)) + HOTE.encode()
+    faux.reponse = (200, {"Content-Type": "image/png"}, octets)
+    assert c.get("/cdn/img/layout/pixel.png").content == octets
+
+
+def test_jeu_taille_de_requete_limitee(jeu_factice):
+    from bogam import jeu
+    c, faux = jeu_factice
+    r = c.post("/game/index.php", content=b"x", headers={"Content-Length": str(jeu.TAILLE_MAX_REQUETE + 1)})
+    assert r.status_code in (413, 400) and faux.appels == []

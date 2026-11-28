@@ -62,6 +62,24 @@ sans qu'il soit nécessaire d'ouvrir ces fichiers. Aujourd'hui, seule l'**adress
 compte** est seulement enregistré. L'e-mail et le mot de passe restent dans l'onglet
 Connexion (`identifiants.json`, `session.json`) et ne sont pas affichés dans Réglages.
 
+## Onglet « Jeu » (expérimental)
+
+L'onglet **Jeu** affiche le jeu dans votre propre navigateur, relayé par Bogam
+(même principe que le proxy local de TBot).
+
+1. Onglet **Écran** : ouvrir le navigateur, se connecter, entrer dans l'univers.
+2. Onglet **Jeu** : quand le jeu est détecté, cliquer sur *Ouvrir le jeu* (nouvel onglet).
+
+Comment ça marche : Bogam relaie les requêtes vers le serveur de l'univers (`sNNN-fr.ogame.gameforge.com`)
+avec la session du navigateur de l'Écran, qui doit rester ouvert. Votre navigateur ne reçoit
+pas les cookies du jeu. Seuls les chemins `/game/`, `/assets/`, `/cdn/` et `/headerCache/` de
+ce serveur sont relayés ; le lobby ne l'est pas. Les images et scripts des serveurs de
+contenu (`gfN.geo.gfsrv.net`) sont chargés directement. Le temps réel (`socket.io`, chat,
+notifications) n'est pas relayé.
+
+Attention : il n'y a pas de mot de passe ; toute personne qui atteint le port 1020 peut
+jouer avec votre session. Réseau local uniquement.
+
 ## Publication de l'image
 
 Le workflow `.github/workflows/docker-publish.yml` construit l'image à chaque

@@ -1,12 +1,13 @@
 """Interface web de Bogam : saisie des identifiants et bouton de connexion."""
 import asyncio
+import re
 from pathlib import Path
 
 from fastapi import FastAPI, Form, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import PlainTextResponse, RedirectResponse
+from fastapi.responses import PlainTextResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from . import config, lobby, reglages
+from . import config, jeu, lobby, reglages
 from .ecran import decoder, ecran
 
 app = FastAPI(title="Bogam")
@@ -173,3 +174,57 @@ def reglages_par_defaut(request: Request, section_id: str):
     except reglages.ErreurReglages:
         return _page_reglages(request, erreurs={"": ["Section de réglages inconnue."]}, code=404)
     return RedirectResponse("/reglages?ok=defaut", status_code=303)
+
+
+# --- Onglet « Jeu » : le jeu relayé vers le navigateur de l'utilisateur ------------------
+
+
+@app.get("/jeu")
+def page_jeu(request: Request):
+    pret = ecran.actif and jeu.hote_valide(ecran.hote_jeu)
+    return modeles.TemplateResponse(
+        request,
+        "jeu.html",
+        {"onglet": "jeu", "pret": pret, "navigateur_ouvert": ecran.actif, "hote": ecran.hote_jeu if pret else ""},
+    )
+
+
+_HOTE_SUR = re.compile(r"^[A-Za-z0-9.\-]+(:\d{1,5})?$|^\[[0-9a-fA-F:]+\](:\d{1,5})?$")
+
+
+async def relayer_jeu(request: Request):
+    """Relaie une requête du navigateur vers le serveur de l'univers (voir bogam/jeu.py)."""
+    hote = ecran.hote_jeu
+    if not (ecran.actif and jeu.hote_valide(hote)):
+        return PlainTextResponse(
+            "Le jeu n'est pas prêt : ouvrez l'onglet Écran, connectez-vous et entrez dans votre univers.",
+            status_code=503,
+        )
+    # Chemin tel que reçu (non décodé) : un %2f ou %2e%2e déguisé serait refusé, un %20 légitime passe.
+    brut = request.scope.get("raw_path")
+    chemin = brut.decode("latin-1").split("?", 1)[0] if brut else request.url.path
+    if not jeu.chemin_autorise(chemin):
+        return PlainTextResponse("Chemin refusé.", status_code=400)
+    if int(request.headers.get("content-length") or 0) > jeu.TAILLE_MAX_REQUETE:
+        return PlainTextResponse("Requête trop grosse.", status_code=413)
+    corps = await request.body()
+    try:
+        statut, entetes, contenu = await ecran.requete(
+            request.method, jeu.adresse_amont(hote, chemin, request.url.query),
+            jeu.entetes_amont(dict(request.headers), hote), corps,
+        )
+    except Exception:
+        return PlainTextResponse("Le serveur de jeu n'a pas répondu.", status_code=502)
+    if len(contenu) > jeu.TAILLE_MAX_REPONSE:
+        return PlainTextResponse("Réponse trop grosse.", status_code=502)
+    netloc = request.headers.get("host", "")
+    origine = f"{request.url.scheme}://{netloc if _HOTE_SUR.match(netloc) else 'localhost'}"
+    statut, entetes, contenu = jeu.preparer_reponse(statut, entetes, contenu, hote, origine)
+    return Response(content=contenu, status_code=statut, headers=entetes)
+
+
+for _prefixe in jeu.PREFIXES:
+    app.add_api_route(
+        f"/{_prefixe}/{{chemin:path}}", relayer_jeu,
+        methods=["GET", "POST", "HEAD", "PUT", "DELETE", "OPTIONS"], include_in_schema=False,
+    )

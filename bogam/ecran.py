@@ -12,10 +12,12 @@ import base64
 import contextlib
 import json
 import weakref
+from urllib.parse import urlsplit
 
 from playwright.async_api import async_playwright
 
 from . import config, reglages
+from . import jeu
 from .rapport import Enregistreur
 
 LARGEUR, HAUTEUR = 1280, 720
@@ -31,6 +33,7 @@ def _entier(valeur, minimum: int, maximum: int) -> int:
 class Ecran:
     def __init__(self) -> None:
         self.erreur = ""
+        self.hote_jeu: str | None = None  # serveur de l'univers vu dans le navigateur (ex. s288-fr…)
         self.rapport = Enregistreur()  # ce que le navigateur contacte (sans rien de secret)
         self._verrou = asyncio.Lock()  # démarrer / arrêter
         self._verrou_page = asyncio.Lock()  # changement de page suivie
@@ -56,6 +59,7 @@ class Ecran:
             await self._nettoyer()
             self.erreur = ""
             self.rapport.effacer()
+            self.hote_jeu = None
             try:
                 self._pw = await async_playwright().start()
                 self._navigateur = await self._pw.chromium.launch(headless=True)
@@ -83,6 +87,7 @@ class Ecran:
         for file in list(self._abonnes):
             self._pousser(file, None)  # None = fin du flux
         self._page = self._cdp = self._contexte = None
+        self.hote_jeu = None
         navigateur, pw = self._navigateur, self._pw
         self._navigateur = self._pw = None
         with contextlib.suppress(Exception):
@@ -101,7 +106,24 @@ class Ecran:
 
     def _suivre_reseau(self, page) -> None:
         page.on("websocket", lambda ws: self.rapport.noter_websocket(ws.url))
-        page.on("framenavigated", lambda frame: self.rapport.noter_navigation(frame.url))
+        page.on("framenavigated", lambda frame: self._navigation(frame.url))
+
+    def _navigation(self, adresse: str) -> None:
+        self.rapport.noter_navigation(adresse)
+        with contextlib.suppress(Exception):
+            hote = urlsplit(adresse).hostname
+            if jeu.hote_valide(hote):
+                self.hote_jeu = hote  # le jeu est ouvert dans le navigateur : on sait où relayer
+
+    async def requete(self, methode: str, adresse: str, entetes: dict, corps: bytes):
+        """Envoie une requête au serveur de jeu avec la session du navigateur (mêmes cookies)."""
+        if self._contexte is None:
+            raise RuntimeError("navigateur fermé")
+        reponse = await self._contexte.request.fetch(
+            adresse, method=methode, headers=entetes, data=corps or None,
+            max_redirects=0, fail_on_status_code=False, timeout=30000,
+        )
+        return reponse.status, dict(reponse.headers), await reponse.body()
 
     async def _noter_reponse(self, reponse) -> None:
         with contextlib.suppress(Exception):  # le rapport ne doit jamais gêner le navigateur
