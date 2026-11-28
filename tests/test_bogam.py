@@ -1262,6 +1262,7 @@ def test_passage_clique_une_seule_fois_le_bon_bouton(client, monkeypatch):
     # (la file Ressources+Installations est partagée : après ce clic, les Installations ne sont plus touchées)
     assert any("construction lancée" in ligne for ligne in c.journal)
     assert any("component=facilities" in u for u in visitees)  # les Installations sont regardées aussi
+    assert "cp=" not in visitees[0]  # échauffement : d'abord une page du jeu sans planète choisie
 
 
 def test_passage_sans_interrupteur_ne_fait_rien(client):
@@ -1469,3 +1470,33 @@ def test_surveillance_relance_apres_deux_constats_et_pas_sans_serveur(client, mo
     assert asyncio.run(scenario("Galileo", [True, False])) == []  # un faux positif ne relance pas
     assert asyncio.run(scenario("Galileo", [None, None, None])) == []  # on ne sait pas : pas de relance
     assert asyncio.run(scenario("", [True, True])) == []  # sans « Serveur à lancer », aucune relance
+
+
+def test_lecture_reessaie_quand_la_page_change_pendant_la_lecture(client):
+    """OBSERVÉ sur le vrai jeu : « Execution context was destroyed » juste après un lancement."""
+    import asyncio
+    from bogam import construction as c
+
+    class Page:
+        def __init__(self, pannes, erreur="Page.evaluate: Execution context was destroyed, most likely because of a navigation"):
+            self.pannes, self.erreur, self.appels, self.attentes = pannes, erreur, 0, 0
+
+        async def evaluate(self, script, argument=None):
+            self.appels += 1
+            if self.pannes:
+                self.pannes -= 1
+                raise RuntimeError(self.erreur)
+            return {"batiments": [{"id": "1", "nom": "Mine", "niveau": 3, "statut": "on", "bouton": True}], "files": {"batiments": "libre"}}
+
+        async def wait_for_load_state(self, *_, **__): self.attentes += 1
+        async def wait_for_timeout(self, _): pass
+
+    page = Page(pannes=2)
+    assert (asyncio.run(c.lire_page(page)))["batiments"][0]["niveau"] == 3
+    assert page.appels == 3 and page.attentes == 2  # deux pannes, attente du chargement, puis réussite
+    with pytest.raises(RuntimeError):  # une panne qui dure : l'erreur remonte (et sera écrite au journal)
+        asyncio.run(c.lire_page(Page(pannes=99)))
+    page = Page(pannes=1, erreur="autre erreur")
+    with pytest.raises(RuntimeError):  # une autre erreur n'est pas réessayée
+        asyncio.run(c.lire_page(page))
+    assert page.appels == 1

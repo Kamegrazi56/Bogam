@@ -35,6 +35,7 @@ CONFIRMATION = 15  # on revérifie avant de conclure à une perte (une erreur pa
 RELANCES_MAX = 3  # relances automatiques par fenêtre ; au-delà, Bogam s'arrête (une autre connexion occupe peut-être le jeu)
 RELANCES_FENETRE = 3600  # secondes
 INTERVALLE_CONSTRUCTION = 300  # secondes entre deux passages des constructions automatiques
+RETOUR_APRES_ECHEC = 60  # après un échec, nouvel essai au bout de ce délai (au lieu de l'intervalle complet)
 VEILLE_CONSTRUCTION = 15  # secondes entre deux regards pour savoir s'il y a quelque chose à faire
 BOUTONS = {"left", "right", "middle"}
 MODIFICATEURS = (("ctrl", "Control"), ("alt", "Alt"), ("meta", "Meta"))
@@ -274,6 +275,7 @@ class Ecran:
             async with self._verrou_construction:
                 self._lecture_demandee = False
                 secondaire = None
+                echec = False
                 try:
                     secondaire = await self._contexte_jeu()
                     if lecture:
@@ -284,15 +286,17 @@ class Ecran:
                     else:
                         await construction.passage(secondaire, hote)
                 except construction.SessionPerdue:
+                    echec = True
                     construction.etat_lecture["texte"] = "Session de jeu perdue : en attente de la relance automatique."
                     construction.noter("Session de jeu perdue : rien n'a été fait, la relance automatique s'en charge.")
                 except Exception as erreur:  # on réessaiera au prochain passage
+                    echec = True
                     motif = (str(erreur).splitlines() or [""])[0][:120]
                     construction.etat_lecture["texte"] = f"La lecture ou le passage a échoué ({type(erreur).__name__})."
                     construction.noter(f"Échec ({type(erreur).__name__} : {motif}) : rien n'a été cassé, nouvel essai plus tard.")
                 finally:
                     construction.etat_lecture["en_cours"] = False
-                    dernier = time.monotonic()
+                    dernier = time.monotonic() - (INTERVALLE_CONSTRUCTION - RETOUR_APRES_ECHEC if echec else 0)
                     if secondaire is not None:
                         with contextlib.suppress(Exception):
                             await secondaire.close()

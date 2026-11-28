@@ -96,14 +96,33 @@ def adresse_page(hote: str, page: str, cp: str = "") -> str:
     return f"https://{hote}/game/index.php?page=ingame&component={page}" + (f"&cp={cp}" if cp else "")
 
 
+ESSAIS_LECTURE = 4
+
+
+async def _evaluer(page, script: str, argument=None):
+    """Exécute `script` dans la page. OBSERVÉ (28/11/2026, juste après un lancement) : la page du jeu peut changer
+    d'adresse pendant la lecture (« Execution context was destroyed »). On attend alors qu'elle soit chargée et on réessaie."""
+    for essai in range(ESSAIS_LECTURE):
+        try:
+            return await (page.evaluate(script, argument) if argument is not None else page.evaluate(script))
+        except Exception as erreur:
+            if "context was destroyed" not in str(erreur) or essai == ESSAIS_LECTURE - 1:
+                raise
+            try:
+                await page.wait_for_load_state("load", timeout=20000)
+            except Exception:
+                pass
+            await page.wait_for_timeout(1000)
+
+
 async def lire_planetes(page) -> list[dict]:
     """Planètes (pas les lunes) de la page de jeu ouverte : [{cp, nom, coord}]."""
-    return await page.evaluate(_SCRIPT_PLANETES)
+    return await _evaluer(page, _SCRIPT_PLANETES)
 
 
 async def lire_page(page) -> dict:
     """{"batiments": [{id, nom, niveau, statut, bouton}], "files": {"batiments": "libre|occupee|inconnue", "vie": …}}."""
-    lu = await page.evaluate(_SCRIPT_PAGE, BLOC_FILE)
+    lu = await _evaluer(page, _SCRIPT_PAGE, BLOC_FILE)
     lu["batiments"] = [b for b in lu["batiments"] if b["id"] not in NON_BATIMENTS]
     return lu
 
@@ -274,7 +293,7 @@ async def lire_tout(contexte, hote: str) -> int:
     """Lit toutes les planètes et leurs bâtiments (3 pages par planète) et met le catalogue à jour. Renvoie le nombre de planètes."""
     page = await contexte.new_page()
     try:
-        await page.goto(adresse_page(hote, "supplies"), wait_until="domcontentloaded", timeout=45000)
+        await page.goto(adresse_page(hote, "supplies"), wait_until="load", timeout=45000)
         verifier_jeu(page, hote)
         planetes = await lire_planetes(page)
         sortie = []
@@ -283,7 +302,7 @@ async def lire_tout(contexte, hote: str) -> int:
             batiments = []
             for nom_page, _, _ in PAGES:
                 await humain.pause(1.0, 2.5)
-                await page.goto(adresse_page(hote, nom_page, p["cp"]), wait_until="domcontentloaded", timeout=45000)
+                await page.goto(adresse_page(hote, nom_page, p["cp"]), wait_until="load", timeout=45000)
                 verifier_jeu(page, hote)
                 lu = await lire_page(page)
                 batiments += [
@@ -307,6 +326,10 @@ async def passage(contexte, hote: str) -> int:
     lancees = 0
     page = await contexte.new_page()
     try:
+        # Échauffement comme la lecture complète (qui, elle, a toujours réussi) : première page du jeu SANS planète choisie.
+        # OBSERVÉ : aller directement sur une planète dans un navigateur neuf faisait naviguer la page pendant la lecture.
+        await page.goto(adresse_page(hote, "supplies"), wait_until="load", timeout=45000)
+        verifier_jeu(page, hote)
         for cp, objs in a_gerer.items():
             planete = cat.get(cp)
             if planete is None:
@@ -318,7 +341,7 @@ async def passage(contexte, hote: str) -> int:
             ]
             for nom_page in pages_utiles:
                 await humain.pause(1.0, 2.5)
-                await page.goto(adresse_page(hote, nom_page, cp), wait_until="domcontentloaded", timeout=45000)
+                await page.goto(adresse_page(hote, nom_page, cp), wait_until="load", timeout=45000)
                 verifier_jeu(page, hote)
                 lu = await lire_page(page)
                 choix, raison = choisir(lu["batiments"], objs, ordre, lu["files"], FILE_DE_PAGE[nom_page])
