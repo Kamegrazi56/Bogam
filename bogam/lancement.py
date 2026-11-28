@@ -50,3 +50,52 @@ async def lancer(page, nom: str) -> bool:
         return True
     except Exception:
         return False  # la page a pu changer pendant la recherche : on réessaiera
+
+
+# Diagnostic : décrit les éléments de la page qui contiennent « Jouer » ou le nom du serveur, pour savoir
+# comment le vrai lobby est construit. Ne sort que : balise, rôle, 4 premières classes, les parents (7 niveaux),
+# visible ou non, et le texte PROPRE de l'élément (60 caractères) quand il est « Jouer » ou contient le nom.
+# Aucun autre texte de la page, aucun attribut de données, aucune valeur de champ.
+_SCRIPT_STRUCTURE = """
+(nom) => {
+  const norm = s => (s || '').replace(/\\s+/g, ' ').trim();
+  const bas = nom.toLowerCase();
+  const decrire = e => e.tagName.toLowerCase()
+    + (e.getAttribute('role') ? '[role=' + e.getAttribute('role') + ']' : '')
+    + (typeof e.className === 'string' && e.className.trim() ? '.' + e.className.trim().split(/\\s+/).slice(0, 4).join('.') : '');
+  const res = [];
+  for (const e of document.querySelectorAll('body *')) {
+    const texte = norm(Array.from(e.childNodes).filter(n => n.nodeType === 3).map(n => n.textContent).join(' '));
+    const jouer = /^jouer$/i.test(texte);
+    const serveur = bas !== '' && texte.toLowerCase().includes(bas);
+    if (!jouer && !serveur) continue;
+    const chaine = [];
+    for (let c = e, i = 0; c && c !== document.body && i < 7; c = c.parentElement, i++) chaine.push(decrire(c));
+    const r = e.getBoundingClientRect();
+    res.push({genre: jouer ? 'Jouer' : 'nom', texte: texte.slice(0, 60), visible: r.width > 0 && r.height > 0, chaine});
+    if (res.length >= 20) break;
+  }
+  return res;
+}
+"""
+
+
+async def structure(page, nom: str) -> list[str]:
+    """Lignes de texte décrivant où se trouvent « Jouer » et `nom` dans la page (voir plus haut ce qui est gardé)."""
+    from .rapport import nettoyer_adresse
+
+    if page is None or page.is_closed():
+        return ["- (navigateur fermé)"]
+    lignes = []
+    for cadre in page.frames:
+        etiquette = "page principale" if cadre == page.main_frame else f"cadre intégré {nettoyer_adresse(cadre.url)}"
+        try:
+            trouves = await cadre.evaluate(_SCRIPT_STRUCTURE, nom.strip())
+        except Exception:
+            lignes.append(f"- {etiquette} : illisible")
+            continue
+        lignes.append(f"- {etiquette} : {len(trouves)} élément(s) trouvé(s)")
+        for t in trouves:
+            vu = "visible" if t["visible"] else "caché"
+            lignes.append(f"  - {t['genre']} « {t['texte']} » ({vu}) : " + " < ".join(t["chaine"]))
+    return lignes or ["- (aucun cadre)"]

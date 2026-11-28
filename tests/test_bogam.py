@@ -837,3 +837,69 @@ def test_reel_lancement_sur_la_structure_observee_du_lobby():
                 await nav.close()
 
     asyncio.run(scenario())
+
+
+# --- Diagnostic de la structure du lobby (GRAZI-70) ------------------------------------------------
+
+
+@pytest.mark.skipif(not os.environ.get("BOGAM_TEST_NAVIGATEUR"), reason="test réel : BOGAM_TEST_NAVIGATEUR=1 (Chromium requis)")
+def test_reel_structure_decrit_jouer_et_le_serveur_sans_autre_texte():
+    from playwright.async_api import async_playwright
+    from bogam import lancement
+
+    html = (
+        "<body>"
+        "<div class='panneau gauche'><p>Pseudo-SECRET-DU-JOUEUR</p></div>"
+        "<div id=bloc class='bloc vert'><button class='btn principal'><span>Jouer</span></button>"
+        "<div class=derniere><b>Dernière partie</b><small>Galileo</small><i> – Joueurs : 827</i></div></div>"
+        "<a href='#'>Jouer maintenant !</a>"
+        "<iframe srcdoc='<button>Jouer</button>'></iframe>"
+        "</body>"
+    )
+
+    async def scenario():
+        async with async_playwright() as p:
+            nav = await p.chromium.launch(headless=True)
+            try:
+                page = await nav.new_page()
+                await page.set_content(html)
+                await page.wait_for_timeout(300)
+                texte = "\n".join(await lancement.structure(page, "Galileo"))
+                assert "page principale" in texte and "cadre intégré" in texte
+                assert "Jouer « Jouer » (visible) : span < button.btn.principal < div#" not in texte  # id jamais exporté
+                assert "span < button.btn.principal < div.bloc.vert" in texte  # la parenté du bouton
+                assert "nom « Galileo » (visible) : small < div.derniere < div.bloc.vert" in texte
+                assert "SECRET" not in texte and "827" not in texte and "maintenant" not in texte
+            finally:
+                await nav.close()
+
+    asyncio.run(scenario())
+
+
+def test_rapport_ajoute_la_structure_quand_le_navigateur_est_ouvert(ecran_factice, monkeypatch):
+    c, faux = ecran_factice
+    from bogam import lancement
+
+    async def fausse_structure(page, nom):
+        return ["- page principale : 1 élément(s) trouvé(s)"]
+
+    monkeypatch.setattr(lancement, "structure", fausse_structure)
+    r = c.get("/ecran/rapport").text
+    assert "## Structure de la page actuelle" in r and "page principale : 1" in r
+
+
+def test_rapport_reste_disponible_si_le_diagnostic_echoue(ecran_factice, monkeypatch):
+    c, faux = ecran_factice
+    from bogam import lancement
+
+    async def panne(page, nom):
+        raise RuntimeError("panne")
+
+    monkeypatch.setattr(lancement, "structure", panne)
+    r = c.get("/ecran/rapport")
+    assert r.status_code == 200 and "# Rapport technique Bogam" in r.text
+
+
+def test_rapport_sans_navigateur_n_a_pas_de_structure(client):
+    c, _, _ = client
+    assert "Structure de la page actuelle" not in c.get("/ecran/rapport").text

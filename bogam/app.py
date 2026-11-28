@@ -93,9 +93,13 @@ def page_ecran(request: Request):
 
 
 @app.get("/ecran/rapport")
-def rapport_technique():
+async def rapport_technique():
     """Texte à copier dans la tâche : voir `bogam/rapport.py` pour ce qu'il contient (et ne contient pas)."""
-    return PlainTextResponse(ecran.rapport.texte(), headers={"Cache-Control": "no-store"})
+    texte = ecran.rapport.texte()
+    if ecran.actif:
+        with contextlib.suppress(Exception):  # le diagnostic ne doit jamais empêcher d'obtenir le rapport
+            texte += await ecran.structure_lobby()
+    return PlainTextResponse(texte, headers={"Cache-Control": "no-store"})
 
 
 @app.post("/ecran/rapport/effacer")

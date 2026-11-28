@@ -89,6 +89,11 @@ dessous, un encart « Dernière partie » dont le texte est « Galileo – Joueu
 le nom saisi seul **ou suivi d'un tiret** (« Galileo – … »), jamais comme début d'un autre nom
 (« Galileo 2 » n'est pas « Galileo »), puis clique sur le « Jouer » de ce bloc.
 
+**Diagnostic** : le rapport de l'onglet Écran (`/ecran/rapport`), navigateur ouvert, se termine par une
+section « Structure de la page actuelle » : pour chaque élément qui contient « Jouer » ou le nom du
+serveur, la balise, les premières classes, les parents et s'il est visible. Aucun autre texte de la page.
+Sert à adapter le lancement à la vraie page du lobby.
+
 **Pas encore vu** : le code HTML exact de ce bloc, et la page de choix d'un autre compte. Si le
 serveur saisi n'est pas la « dernière partie » affichée, rien n'est cliqué et l'onglet Écran l'indique.
 

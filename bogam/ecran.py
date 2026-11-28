@@ -191,6 +191,12 @@ class Ecran:
             if jeu.hote_valide(hote):
                 self.hote_jeu = hote  # le jeu est ouvert dans le navigateur : on sait où relayer
 
+    async def structure_lobby(self) -> str:
+        """Section du rapport : comment la page actuelle est construite autour de « Jouer » et du serveur réglé."""
+        lignes = ["", "## Structure de la page actuelle (autour de « Jouer » et du serveur réglé)"]
+        lignes += await lancement.structure(self._page, reglages.serveur())
+        return "\n".join(lignes) + "\n"
+
     async def requete(self, methode: str, adresse: str, entetes: dict, corps: bytes):
         """Envoie une requête au serveur de jeu avec la session du navigateur (mêmes cookies)."""
         if self._contexte is None:
