@@ -1049,3 +1049,226 @@ def test_reel_lancement_sur_la_liste_vos_comptes_du_vrai_lobby():
                 await nav.close()
 
     asyncio.run(scenario())
+
+
+# --- Constructions automatiques (GRAZI-75) -------------------------------------------------
+
+
+def _bat(i, nom, niveau, statut="on", bouton=None):
+    return {"id": i, "nom": nom, "niveau": niveau, "statut": statut, "bouton": statut == "on" if bouton is None else bouton}
+
+
+def test_choisir_prend_le_premier_batiment_sous_l_objectif_et_constructible(client):
+    from bogam import construction as c
+
+    bats = [_bat("1", "Mine de métal", 47, "disabled"), _bat("2", "Mine de cristal", 39), _bat("4", "Centrale solaire", 0)]
+    choix, _ = c.choisir(bats, {"1": 50, "2": 40, "4": 5}, ["1", "2", "4"], {"batiments": "libre"}, "batiments")
+    assert choix["id"] == "2"  # la mine de métal n'est pas constructible (ressources) : on passe à la suivante
+
+
+def test_choisir_ne_fait_rien_si_file_occupee_ou_inconnue(client):
+    from bogam import construction as c
+
+    bats = [_bat("2", "Mine de cristal", 39)]
+    for etat in ("occupee", "inconnue"):
+        assert c.choisir(bats, {"2": 40}, ["2"], {"batiments": etat}, "batiments")[0] is None
+    assert c.choisir(bats, {"2": 40}, ["2"], {}, "batiments")[0] is None  # file absente = inconnue
+    # la file « vie » n'est pas celle des bâtiments
+    assert c.choisir(bats, {"2": 40}, ["2"], {"batiments": "occupee", "vie": "libre"}, "vie")[0]["id"] == "2"
+
+
+def test_choisir_objectif_atteint_ou_absent(client):
+    from bogam import construction as c
+
+    bats = [_bat("2", "Mine de cristal", 40), _bat("4", "Centrale solaire", 3)]
+    choix, raison = c.choisir(bats, {"2": 40}, ["2", "4"], {"batiments": "libre"}, "batiments")
+    assert choix is None and "atteints" in raison
+    assert c.choisir(bats, {"9": 10}, ["9"], {"batiments": "libre"}, "batiments")[0] is None  # absent de la page
+
+
+def test_choisir_sans_ressources_attend(client):
+    from bogam import construction as c
+
+    bats = [_bat("2", "Mine de cristal", 39, "disabled")]
+    choix, raison = c.choisir(bats, {"2": 40}, ["2"], {"batiments": "libre"}, "batiments")
+    assert choix is None and "ressources" in raison
+
+
+CATALOGUE_TEST = [{"cp": "111", "nom": "G3-399", "coord": "[3:399:15]", "batiments": [
+    {"id": "1", "nom": "Mine de métal", "page": "supplies", "niveau": 47},
+    {"id": "13106", "nom": "Centre d'assemblage", "page": "lfbuildings", "niveau": 5},
+]}]
+
+
+def test_objectifs_enregistres_et_relus(client):
+    from bogam import construction as c
+
+    c.enregistrer_catalogue(CATALOGUE_TEST)
+    c.enregistrer_objectifs(True, {"niveau-111-1": "50", "niveau-111-13106": " ", "niveau-999-1": "10", "autre": "3"})
+    assert c.objectifs() == {"actif": True, "planetes": {"111": {"1": 50}}}  # vide et inconnus ignorés
+    assert c.planetes_a_gerer() == {"111": {"1": 50}}
+    c.enregistrer_objectifs(False, {"niveau-111-1": "50"})
+    assert c.planetes_a_gerer() == {}  # interrupteur éteint : rien à gérer
+
+
+@pytest.mark.parametrize("mauvais", ["abc", "0", "-3", "201", "5.5", "1e3"])
+def test_objectifs_refuses_n_ecrasent_rien(client, mauvais):
+    from bogam import construction as c
+    from bogam.reglages import ErreurReglages
+
+    c.enregistrer_catalogue(CATALOGUE_TEST)
+    c.enregistrer_objectifs(True, {"niveau-111-1": "50"})
+    with pytest.raises(ErreurReglages):
+        c.enregistrer_objectifs(False, {"niveau-111-1": mauvais})
+    assert c.objectifs() == {"actif": True, "planetes": {"111": {"1": 50}}}
+
+
+def test_page_constructions_sans_lecture_et_avec_catalogue(client):
+    c, _, _ = client
+    page = c.get("/reglages?section=constructions").text
+    assert "Constructions automatiques" in page and "Pas encore lu" not in page.replace("Le jeu doit", "")  # jeu fermé
+    assert "disabled" in page  # le bouton de lecture est désactivé quand le jeu n'est pas ouvert
+    from bogam import construction
+
+    construction.enregistrer_catalogue(CATALOGUE_TEST)
+    page = c.get("/reglages?section=constructions").text
+    assert "G3-399" in page and "Mine de métal" in page and 'name="niveau-111-1"' in page and "Formes de vie" in page
+
+
+def test_enregistrement_constructions_par_la_page(client):
+    c, _, dossier = client
+    from bogam import construction
+
+    construction.enregistrer_catalogue(CATALOGUE_TEST)
+    r = c.post("/reglages/constructions", data={"actif": "1", "niveau-111-1": "55"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/reglages?section=constructions&ok=enregistre"
+    assert construction.objectifs() == {"actif": True, "planetes": {"111": {"1": 55}}}
+    assert 'value="55"' in c.get("/reglages?section=constructions").text
+    refus = c.post("/reglages/constructions", data={"niveau-111-1": "zéro"})
+    assert refus.status_code == 400 and "Rien n'a été enregistré" in refus.text and 'value="zéro"' in refus.text
+    assert construction.objectifs()["planetes"] == {"111": {"1": 55}}
+
+
+def test_lecture_demandee_refusee_si_le_jeu_est_ferme(client):
+    c, _, _ = client
+    r = c.post("/reglages/constructions/lire", follow_redirects=False)
+    assert r.headers["location"] == "/reglages?section=constructions&ok=jeu_ferme"
+    assert "pas ouvert" in c.get(r.headers["location"]).text
+
+
+def test_adresse_page_jeu(client):
+    from bogam import construction as c
+
+    assert c.adresse_page("s1-fr.ogame.gameforge.com", "facilities", "42") == \
+        "https://s1-fr.ogame.gameforge.com/game/index.php?page=ingame&component=facilities&cp=42"
+    assert c.adresse_page("h", "supplies").endswith("component=supplies")
+
+
+PAGE_JEU_TEST = """
+<body>
+<ul id=planetList>
+ <div class="smallplanet" id="planet-111"><a class="planetlink active" href="/game/index.php?page=ingame&component=supplies&cp=111">
+   <span class="planet-name">G3-399</span><span class="planet-koords">[3:399:15]</span></a>
+   <a class="moonlink" href="/game/index.php?page=ingame&component=supplies&cp=222"></a></div>
+ <div class="smallplanet" id="planet-333"><a class="planetlink" href="/game/index.php?page=ingame&component=supplies&cp=333">
+   <span class="planet-name">Colonie</span><span class="planet-koords">[2:179:15]</span></a></div>
+</ul>
+<div id=productionboxbuildingcomponent><table><tr><td class=idle>Aucun bâtiment en construction.</td></tr></table></div>
+<div id=productionboxlfbuildingcomponent><table><tr><td>Centre en cours</td></tr></table></div>
+<div id=technologies><ul class=icons>
+ <li class="technology metalMine" data-technology="1" data-status="disabled" aria-label="Mine de métal"><span class=icon><span class=level data-value=47><span class=stockAmount>47</span></span></span></li>
+ <li class="technology solarSatellite" data-technology="212" data-status="on" aria-label="Satellite solaire"><span class=icon><span class=level data-value=0><span class=stockAmount>0</span></span></span></li>
+ <li class="technology solarPlant" data-technology="4" data-status="on" aria-label="Centrale électrique solaire"><span class=icon>
+   <button class=upgrade onclick="document.title='clic4'"></button><span class=level data-value=0><span class=stockAmount>0</span></span></span></li>
+</ul></div>
+</body>
+"""
+
+
+@pytest.mark.skipif(not os.environ.get("BOGAM_TEST_NAVIGATEUR"), reason="test réel : BOGAM_TEST_NAVIGATEUR=1 (Chromium requis)")
+def test_reel_lecture_de_page_et_planetes():
+    """Vrai Chromium sur une page factice COPIÉE de la structure observée sur le vrai jeu (28/11/2026)."""
+    from playwright.async_api import async_playwright
+    from bogam import construction
+
+    async def scenario():
+        async with async_playwright() as p:
+            nav = await p.chromium.launch(headless=True)
+            try:
+                page = await nav.new_page()
+                await page.set_content(PAGE_JEU_TEST)
+                planetes = await construction.lire_planetes(page)
+                assert planetes == [
+                    {"cp": "111", "nom": "G3-399", "coord": "[3:399:15]"},
+                    {"cp": "333", "nom": "Colonie", "coord": "[2:179:15]"},
+                ]  # la lune (cp=222) n'est pas une planète
+                lu = await construction.lire_page(page)
+                assert lu["files"] == {"batiments": "libre", "vie": "occupee"}
+                assert lu["batiments"][0] == {"id": "1", "nom": "Mine de métal", "niveau": 47, "statut": "disabled", "bouton": False}
+                assert [b["id"] for b in lu["batiments"]] == ["1", "4"]  # le satellite (212) est un vaisseau : écarté
+                assert lu["batiments"][1]["bouton"] is True and lu["batiments"][1]["niveau"] == 0
+                await page.set_content("<body></body>")
+                assert (await construction.lire_page(page))["files"] == {"batiments": "inconnue", "vie": "inconnue"}
+            finally:
+                await nav.close()
+
+    import asyncio
+    asyncio.run(scenario())
+
+
+def test_passage_clique_une_seule_fois_le_bon_bouton(client, monkeypatch):
+    """Faux navigateur (sans Chromium) : vérifie l'enchaînement, pas la structure du vrai jeu."""
+    import asyncio
+    from bogam import construction as c
+
+    c.journal.clear()
+    c.enregistrer_catalogue([{**CATALOGUE_TEST[0], "batiments": [
+        {"id": "2", "nom": "Mine de cristal", "page": "supplies", "niveau": 39},
+        {"id": "14", "nom": "Usine de robots", "page": "facilities", "niveau": 11},
+    ]}])
+    c.enregistrer_objectifs(True, {"niveau-111-2": "40", "niveau-111-14": "12"})
+    clics, visitees = [], []
+    etat = {"clique": False}
+
+    class Bouton:
+        def __init__(self, sel): self.sel = sel
+        async def count(self): return 1
+        async def click(self, timeout=0): clics.append(self.sel); etat["clique"] = True
+
+    class Page:
+        async def goto(self, url, **_): visitees.append(url)
+        def locator(self, sel): return Bouton(sel)
+        async def wait_for_timeout(self, _): pass
+        async def close(self): pass
+
+    async def faux_lire_page(page):
+        occupee = etat["clique"] and ("supplies" in visitees[-1] or "facilities" in visitees[-1])  # file partagée
+        bats = [_bat("14", "Usine de robots", 11)] if "facilities" in visitees[-1] else [_bat("2", "Mine de cristal", 39)]
+        return {"batiments": bats, "files": {"batiments": "occupee" if occupee else "libre", "vie": "inconnue"}}
+
+    class Contexte:
+        async def new_page(self): return Page()
+
+    async def sans_pause(*_, **__): pass
+
+    monkeypatch.setattr(c, "lire_page", faux_lire_page)
+    monkeypatch.setattr(c.humain, "pause", sans_pause)
+    lancees = asyncio.run(c.passage(Contexte(), "s1-fr.ogame.gameforge.com"))
+    assert lancees == 1
+    assert clics == ["li.technology[data-technology='2'] button.upgrade"]  # la mine de cristal, rien d'autre
+    # (la file Ressources+Installations est partagée : après ce clic, les Installations ne sont plus touchées)
+    assert any("construction lancée" in ligne for ligne in c.journal)
+    assert any("component=facilities" in u for u in visitees)  # les Installations sont regardées aussi
+
+
+def test_passage_sans_interrupteur_ne_fait_rien(client):
+    import asyncio
+    from bogam import construction as c
+
+    c.enregistrer_catalogue(CATALOGUE_TEST)
+    c.enregistrer_objectifs(False, {"niveau-111-1": "50"})
+
+    class Contexte:
+        async def new_page(self): raise AssertionError("aucune page ne doit être ouverte")
+
+    assert asyncio.run(c.passage(Contexte(), "h")) == 0

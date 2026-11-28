@@ -21,7 +21,7 @@ from urllib.parse import urlsplit
 
 from playwright.async_api import async_playwright
 
-from . import config, jeu, lancement, reglages
+from . import config, construction, jeu, lancement, reglages
 from .rapport import Enregistreur
 
 LARGEUR, HAUTEUR = 1280, 720
@@ -30,6 +30,8 @@ INTERVALLE_LANCEMENT = 3  # secondes entre deux recherches du serveur dans le lo
 DUREE_LANCEMENT = 600  # on cherche pendant 10 minutes après l'ouverture du navigateur, puis on abandonne
 APRES_CLIC = 8  # secondes d'attente après un clic : la page change (lobby, puis liste « Vos comptes », puis le jeu)
 CLICS_MAX = 4  # au-delà, on s'arrête plutôt que de cliquer sans fin
+INTERVALLE_CONSTRUCTION = 300  # secondes entre deux passages des constructions automatiques
+VEILLE_CONSTRUCTION = 15  # secondes entre deux regards pour savoir s'il y a quelque chose à faire
 BOUTONS = {"left", "right", "middle"}
 MODIFICATEURS = (("ctrl", "Control"), ("alt", "Alt"), ("meta", "Meta"))
 TOUCHES_MODIFICATEURS = {"Shift", "Control", "Alt", "Meta", "AltGraph", "CapsLock", "Dead"}
@@ -55,6 +57,8 @@ class Ecran:
         self._cdp = None
         self._abonnes: set[asyncio.Queue] = set()
         self._taches: set[asyncio.Task] = set()
+        self._lecture_demandee = False  # l'utilisateur a demandé de lire ses planètes (Réglages → Constructions)
+        self._verrou_construction = asyncio.Lock()  # une lecture ou un passage à la fois
 
     @property
     def actif(self) -> bool:
@@ -80,6 +84,7 @@ class Ecran:
                 self._contexte = await self._navigateur.new_context(**options)
                 self._lancer(self._boucle_sauvegarde(self._contexte))
                 self._lancer(self._boucle_lancement(self._contexte))
+                self._lancer(self._boucle_constructions(self._contexte))
                 # Le jeu s'ouvre dans un nouvel onglet : on suit toujours le dernier ouvert.
                 self._contexte.on("page", lambda page: (self._suivre_reseau(page), self._lancer(self._activer(page))))
                 self._contexte.on("response", lambda r: self._lancer(self._noter_reponse(r)))
@@ -171,6 +176,54 @@ class Ecran:
                     f"Le serveur « {nom} » n'a pas été trouvé dans le lobby en {DUREE_LANCEMENT // 60} minutes "
                     "(pas connecté, nom différent, ou liste présentée autrement). Rien n'a été lancé."
                 )
+
+    def demander_lecture(self) -> bool:
+        """Demande la lecture des planètes et bâtiments. Faux si le jeu n'est pas ouvert dans le navigateur."""
+        if not (self.actif and self.hote_jeu):
+            return False
+        self._lecture_demandee = True
+        construction.etat_lecture["texte"] = "Lecture demandée : elle démarre dans quelques secondes."
+        return True
+
+    async def _contexte_jeu(self):
+        """Un second contexte avec la même session : le travail automatique n'utilise pas l'écran de l'utilisateur."""
+        etat = await self._contexte.storage_state()
+        return await self._navigateur.new_context(
+            locale="fr-FR", viewport={"width": LARGEUR, "height": HAUTEUR}, storage_state=etat
+        )
+
+    async def _boucle_constructions(self, contexte) -> None:
+        """Lecture des planètes à la demande, puis constructions automatiques (si l'interrupteur est allumé)."""
+        dernier = -INTERVALLE_CONSTRUCTION
+        while self._contexte is contexte and contexte is not None:
+            await asyncio.sleep(VEILLE_CONSTRUCTION)
+            hote = self.hote_jeu
+            if self._contexte is not contexte or not hote or self._verrou_construction.locked():
+                continue
+            lecture = self._lecture_demandee
+            if not lecture and (time.monotonic() - dernier < INTERVALLE_CONSTRUCTION or not construction.planetes_a_gerer()):
+                continue
+            async with self._verrou_construction:
+                self._lecture_demandee = False
+                secondaire = None
+                try:
+                    secondaire = await self._contexte_jeu()
+                    if lecture:
+                        construction.etat_lecture["en_cours"] = True
+                        n = await construction.lire_tout(secondaire, hote)
+                        construction.etat_lecture["texte"] = f"{n} planète(s) lue(s) dans le jeu."
+                        construction.noter(f"Lecture des planètes : {n} planète(s).")
+                    else:
+                        await construction.passage(secondaire, hote)
+                except Exception as erreur:  # on réessaiera au prochain passage
+                    construction.etat_lecture["texte"] = f"La lecture ou le passage a échoué ({type(erreur).__name__})."
+                    construction.noter(f"Échec ({type(erreur).__name__}) : rien n'a été cassé, nouvel essai plus tard.")
+                finally:
+                    construction.etat_lecture["en_cours"] = False
+                    dernier = time.monotonic()
+                    if secondaire is not None:
+                        with contextlib.suppress(Exception):
+                            await secondaire.close()
 
     async def _nettoyer(self) -> None:
         for file in list(self._abonnes):

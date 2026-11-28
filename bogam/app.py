@@ -8,7 +8,7 @@ from fastapi import FastAPI, Form, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import PlainTextResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from . import config, jeu, lobby, reglages
+from . import config, construction, jeu, lobby, reglages
 from .ecran import decoder, ecran
 
 @contextlib.asynccontextmanager
@@ -151,27 +151,56 @@ async def ecran_flux(websocket: WebSocket):
 # --- Onglet « Réglages » : fichiers JSON modifiables ---------------------------------
 
 
+SECTION_CONSTRUCTIONS = {"id": "constructions", "titre": "Constructions"}
+
+
 def _page_reglages(request: Request, saisies: dict | None = None, erreurs: dict | None = None,
                    message: str = "", code: int = 200, actif: str = ""):
     """`saisies` : ce que l'utilisateur vient de taper (gardé à l'écran si refusé).
     `actif` : section affichée à droite (la première si elle est vide ou inconnue)."""
-    ids = [sec["id"] for sec in reglages.SECTIONS]
+    menu = [*reglages.SECTIONS, SECTION_CONSTRUCTIONS]
+    ids = [sec["id"] for sec in menu]
     actif = actif if actif in ids else ids[0]
-    section_active = next(sec for sec in reglages.SECTIONS if sec["id"] == actif)
-    section_active = {**section_active, "valeurs": (saisies or {}).get(actif) or reglages.valeurs(actif)}
-    return modeles.TemplateResponse(
-        request,
-        "reglages.html",
-        {"onglet": "reglages", "menu": reglages.SECTIONS, "sec": section_active, "actif": actif,
-         "erreurs": erreurs or {}, "message": message},
-        status_code=code,
-    )
+    contexte = {"onglet": "reglages", "menu": menu, "actif": actif, "erreurs": erreurs or {}, "message": message}
+    if actif == "constructions":
+        cat, obj = construction.catalogue(), construction.objectifs()
+        contexte.update(
+            sec=SECTION_CONSTRUCTIONS, cat=cat, obj=obj, saisies=(saisies or {}).get("constructions") or {},
+            journal=construction.journal, lecture=construction.etat_lecture, jeu_ouvert=bool(ecran.actif and ecran.hote_jeu),
+        )
+    else:
+        section_active = next(sec for sec in reglages.SECTIONS if sec["id"] == actif)
+        contexte["sec"] = {**section_active, "valeurs": (saisies or {}).get(actif) or reglages.valeurs(actif)}
+    return modeles.TemplateResponse(request, "reglages.html", contexte, status_code=code)
 
 
 @app.get("/reglages")
 def page_reglages(request: Request, ok: str = "", section: str = ""):
-    texte = {"enregistre": "Réglages enregistrés.", "defaut": "Valeurs par défaut remises."}.get(ok, "")
+    texte = {
+        "enregistre": "Réglages enregistrés.", "defaut": "Valeurs par défaut remises.",
+        "lecture": "Lecture des planètes demandée : elle démarre dans quelques secondes (rechargez la page pour suivre).",
+        "jeu_ferme": "Le jeu n'est pas ouvert dans le navigateur de l'onglet Écran : rien à lire.",
+    }.get(ok, "")
     return _page_reglages(request, message=texte, actif=section)
+
+
+@app.post("/reglages/constructions/lire")
+def lire_les_planetes():
+    if ecran.demander_lecture():
+        return RedirectResponse("/reglages?section=constructions&ok=lecture", status_code=303)
+    return RedirectResponse("/reglages?section=constructions&ok=jeu_ferme", status_code=303)
+
+
+@app.post("/reglages/constructions")
+async def enregistrer_constructions(request: Request):
+    formulaire = await request.form()
+    saisie = {k: str(v) for k, v in formulaire.items() if k.startswith("niveau-")}
+    try:
+        construction.enregistrer_objectifs(formulaire.get("actif") == "1", saisie)
+    except reglages.ErreurReglages as e:
+        return _page_reglages(request, saisies={"constructions": saisie}, erreurs={"constructions": e.messages},
+                              code=400, actif="constructions")
+    return RedirectResponse("/reglages?section=constructions&ok=enregistre", status_code=303)
 
 
 @app.post("/reglages/{section_id}")

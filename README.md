@@ -102,6 +102,28 @@ Sert à adapter le lancement à la vraie page du lobby.
 
 **Pas encore vu** : ce que fait le lobby si le compte n'a pas encore le serveur saisi, ou en cas de captcha.
 
+### Constructions automatiques (Réglages → Constructions)
+
+Bogam peut améliorer tout seul les bâtiments des pages **Ressources**, **Installations** et **Formes de vie**,
+planète par planète (les lunes ne sont pas gérées).
+
+1. Ouvrir le jeu dans le navigateur de l'onglet **Écran** (le serveur doit être lancé).
+2. **Réglages → Constructions → Lire mes planètes dans le jeu** : Bogam lit vos planètes et leurs bâtiments
+   (3 pages par planète, avec des pauses ; cela prend quelques minutes).
+3. Pour chaque planète, saisir le **niveau à atteindre** des bâtiments voulus (case vide : pas d'objectif),
+   allumer l'interrupteur, *Enregistrer*. **Rien n'est construit tant que l'interrupteur est éteint** (état de départ).
+
+Règle : toutes les 5 minutes, pour chaque planète réglée, si la file de construction est libre, Bogam améliore le
+premier bâtiment de la liste dont le niveau est sous l'objectif **et que le jeu autorise tout de suite** (ressources
+suffisantes). Un bâtiment trop cher est sauté jusqu'à ce qu'il soit abordable. Une seule construction à la fois par file
+(Ressources et Installations partagent une file ; les Formes de vie ont la leur). Ce travail se fait dans un second
+navigateur invisible : il ne gêne pas l'écran de l'onglet Écran. Le journal en bas de la page montre ce qui a été fait
+(il est vidé au redémarrage).
+
+**Vu sur le vrai jeu** (lecture seule, 28/11/2026) : structure des pages, files libres, boutons « Développer ».
+**Pas encore vu** : l'aspect d'une file occupée et la réponse du jeu après le clic (une file dont l'état n'est pas
+lisible est traitée comme occupée) ; le premier vrai clic de construction reste donc à constater.
+
 ## Onglet « Jeu » (expérimental)
 
 L'onglet **Jeu** affiche le jeu dans votre propre navigateur, relayé par Bogam

@@ -13,6 +13,52 @@
     {% if message %}<p class="etat connecte">{{ message }}</p>{% endif %}
     {% if erreurs.get("") %}<p class="etat erreur">{{ erreurs[""] | join(" · ") }}</p>{% endif %}
 
+    {% if sec.id == "constructions" %}
+    <section class="carte" id="constructions">
+      <h2>Constructions automatiques</h2>
+      <small>Pour chaque planète, indiquez le niveau à atteindre (case vide : pas d'objectif). Bogam améliore, quand la file de
+        construction est libre, le premier bâtiment de la liste dont le niveau est sous l'objectif et que le jeu autorise
+        tout de suite (ressources suffisantes). Une construction à la fois par file, planètes seulement (pas les lunes).</small>
+      {% if erreurs.get(sec.id) %}
+      <ul class="etat erreur">{% for e in erreurs[sec.id] %}<li>{{ e }}</li>{% endfor %}</ul>
+      <p class="etat erreur">Rien n'a été enregistré.</p>
+      {% endif %}
+
+      <form method="post" action="/reglages/constructions/lire">
+        <button type="submit" {% if not jeu_ouvert %}disabled{% endif %}>Lire mes planètes dans le jeu</button>
+        <small>{% if not jeu_ouvert %}Le jeu doit d'abord être ouvert dans le navigateur de l'onglet Écran.{% elif cat.lu_le %}Dernière lecture : {{ cat.lu_le }}.{% else %}Pas encore lu : cliquez pour récupérer vos planètes et leurs bâtiments.{% endif %}
+          {{ lecture.texte }}</small>
+      </form>
+
+      {% if cat.planetes %}
+      <form method="post" action="/reglages/constructions">
+        <label class="interrupteur"><input type="checkbox" name="actif" value="1" {% if obj.actif %}checked{% endif %}>
+          Constructions automatiques allumées <small>(éteint : Bogam ne construit rien)</small></label>
+        {% for p in cat.planetes %}
+        <details {% if obj.planetes.get(p.cp) %}open{% endif %}>
+          <summary>{{ p.nom }} <small>{{ p.coord }}</small></summary>
+          {% for titre, page in [("Ressources", "supplies"), ("Installations", "facilities"), ("Formes de vie", "lfbuildings")] %}
+          <p class="groupe">{{ titre }}</p>
+          <div class="grille-niveaux">
+            {% for b in p.batiments if b.page == page %}
+            {% set cle = "niveau-" ~ p.cp ~ "-" ~ b.id %}
+            <label for="{{ cle }}">{{ b.nom }} <small>(niveau {{ b.niveau }})</small></label>
+            <input id="{{ cle }}" name="{{ cle }}" type="number" min="1" max="200" inputmode="numeric"
+                   value="{{ saisies.get(cle, obj.planetes.get(p.cp, {}).get(b.id, "")) }}">
+            {% endfor %}
+          </div>
+          {% endfor %}
+        </details>
+        {% endfor %}
+        <button type="submit">Enregistrer</button>
+      </form>
+      {% endif %}
+
+      <h3>Ce que Bogam a fait récemment</h3>
+      {% if journal %}<ul class="journal">{% for ligne in journal %}<li>{{ ligne }}</li>{% endfor %}</ul>
+      {% else %}<small>Rien pour l'instant.</small>{% endif %}
+    </section>
+    {% else %}
     <section class="carte" id="{{ sec.id }}">
       <h2>{{ sec.titre }}</h2>
       <small>{{ sec.intro }}</small>
@@ -35,6 +81,7 @@
         <button class="discret" type="submit">Remettre les valeurs par défaut</button>
       </form>
     </section>
+    {% endif %}
     <small>Les identifiants et la session ne sont pas ici : voir l'onglet Connexion.</small>
   </div>
 </div>
@@ -46,6 +93,14 @@
   .menu-reglages a:hover { color: var(--texte); }
   .menu-reglages a.actif { background: var(--champ); color: var(--accent); font-weight: 600; box-shadow: inset 3px 0 0 var(--accent); }
   .contenu-reglages { max-width: 640px; }
+  .contenu-reglages:has(#constructions) { max-width: 900px; }
+  #constructions details { margin: .8rem 0; border: 1px solid var(--bordure); border-radius: 10px; padding: .5rem .8rem; }
+  #constructions summary { cursor: pointer; font-weight: 600; }
+  #constructions .groupe { margin: .8rem 0 .3rem; font-size: .8rem; text-transform: uppercase; letter-spacing: .1em; color: var(--accent); }
+  .grille-niveaux { display: grid; grid-template-columns: minmax(0, 1fr) 90px; gap: .35rem .8rem; align-items: center; }
+  .grille-niveaux input { width: 90px; }
+  .interrupteur { display: flex; gap: .6rem; align-items: center; margin: .8rem 0; font-weight: 600; }
+  .journal { padding-left: 1.1rem; }
   .contenu-reglages .carte { margin-top: 0; }
   .contenu-reglages > .etat { margin-top: 0; }
   @media (max-width: 700px) {
