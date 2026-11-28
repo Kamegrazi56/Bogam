@@ -1,11 +1,10 @@
 {% extends "base.html" %}
 {% block classe %}large{% endblock %}
 {% block contenu %}
-  <small>Voir le navigateur de Bogam et le piloter à la main</small>
-
-{% if not actif %}
+  {% if not actif %}
   <section class="carte">
-    <h2>Écran</h2>
+    <h2>Écran distant</h2>
+    <p class="sous-titre">Voir le navigateur de Bogam et le piloter à la main.</p>
     {% if erreur %}<p class="etat erreur">{{ erreur }}</p>{% endif %}
     <p>Le navigateur est fermé. Ouvrez-le pour voir la page du lobby Ogame et agir dessus avec la souris et le clavier.</p>
     <form method="post" action="/ecran/demarrer">
@@ -16,20 +15,24 @@
 {% else %}
   <section class="carte">
     <div class="barre">
-      <span id="etat-flux" class="etat en_cours">Connexion à l'écran…</span>
+      <div>
+        <h2>Écran distant</h2>
+        <p class="sous-titre">Pilotez le navigateur de Bogam.</p>
+      </div>
       <form method="post" action="/ecran/arreter">
         <button class="discret" type="submit">Fermer le navigateur</button>
       </form>
     </div>
-    {% if lancement %}<p class="etat en_cours">{{ lancement }}</p>{% endif %}
+    <p class="statuts"><span id="etat-flux" class="etat en_cours">Connexion à l'écran…</span>{% if lancement %} <span class="etat en_cours">· {{ lancement }}</span>{% endif %}</p>
     <canvas id="ecran" tabindex="0" width="1280" height="720"></canvas>
     <small>Cliquez sur l'image pour donner la main au clavier. Le collage (Ctrl+V) est pris en compte.</small>
   </section>
   <style>
-    .barre { display: flex; justify-content: space-between; align-items: center; }
+    .barre { display: flex; justify-content: space-between; align-items: flex-start; gap: .8rem; flex-wrap: wrap; }
     .barre button { margin-top: 0; }
-    #ecran { display: block; width: 100%; height: auto; margin: .8rem 0; background: #000; border-radius: 6px; outline: 2px solid transparent; cursor: default; }
-    #ecran:focus { outline-color: #2f7de1; }
+    .statuts { margin: 1rem 0 .4rem; }
+    #ecran { display: block; width: 100%; height: auto; margin: 0 0 .8rem; background: #070e18; border-radius: 8px; box-shadow: 0 0 0 1px var(--bordure); outline: 2px solid transparent; cursor: default; }
+    #ecran:focus { outline-color: var(--accent); }
   </style>
   <script>
   (function () {

@@ -1,12 +1,13 @@
 {% extends "base.html" %}
 {% block contenu %}
-  <small>Réglages à remplir, pris en compte dès l'enregistrement</small>
+  <h2>Réglages</h2>
+  <p class="sous-titre">À remplir ; pris en compte dès l'enregistrement.</p>
   {% if message %}<p class="etat connecte">{{ message }}</p>{% endif %}
   {% if erreurs.get("") %}<p class="etat erreur">{{ erreurs[""] | join(" · ") }}</p>{% endif %}
 
 {% for sec in sections %}
   <section class="carte" id="{{ sec.id }}">
-    <h2>{{ sec.titre }}</h2>
+    <h3>{{ sec.titre }}</h3>
     <small>{{ sec.intro }}</small>
     {% if erreurs.get(sec.id) %}
     <ul class="etat erreur">{% for e in erreurs[sec.id] %}<li>{{ e }}</li>{% endfor %}</ul>

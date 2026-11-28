@@ -1,10 +1,9 @@
 {% extends "base.html" %}
 {% block classe %}large{% endblock %}
 {% block contenu %}
-  <small>Le jeu dans votre navigateur, relayé par Bogam (expérimental)</small>
-
-  <section class="carte">
+    <section class="carte">
     <h2>Jeu</h2>
+    <p class="sous-titre">Le jeu dans votre navigateur, relayé par Bogam (expérimental).</p>
     {% if pret %}
     <div class="barre-jeu">
       <span class="etat connecte">Univers {{ hote }}</span>
@@ -12,9 +11,9 @@
     </div>
     <iframe id="jeu" title="Jeu" src="/game/index.php?page=ingame&amp;component=overview"></iframe>
     <style>
-      .barre-jeu { display: flex; justify-content: space-between; align-items: center; margin-bottom: .6rem; }
-      .barre-jeu a { color: #8ab4ff; font-size: .9rem; }
-      #jeu { display: block; width: 100%; height: calc(100vh - 14rem); min-height: 520px; border: 0; border-radius: 6px; background: #000; }
+      .barre-jeu { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .4rem; margin: .8rem 0 .6rem; }
+      .barre-jeu a { font-size: .9rem; }
+      #jeu { display: block; width: 100%; height: calc(100vh - 14rem); min-height: 520px; border: 1px solid var(--bordure); border-radius: 8px; background: #070e18; }
     </style>
     {% else %}
     <p class="etat erreur">Le jeu n'est pas prêt.</p>

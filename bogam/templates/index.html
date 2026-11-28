@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block contenu %}
-  <small>Connexion au lobby Ogame (fr_FR)</small>
+  <h2>Connexion</h2>
+  <p class="sous-titre">Accédez à votre lobby Ogame (fr_FR).</p>
 
   <section class="carte">
     <h2>Identifiants</h2>
@@ -18,7 +19,7 @@
   </section>
 
   <section class="carte">
-    <h2>Connexion</h2>
+    <h2>Connexion au lobby</h2>
     <p class="etat {{ statut.etat }}">{{ statut.message }}</p>
     <form method="post" action="/connexion">
       <button type="submit" {{ 'disabled' if en_cours }}>Se connecter au lobby</button>
