@@ -44,15 +44,17 @@ le port 1020 peut voir et piloter ce navigateur.
 
 ## Onglet « Réglages »
 
-L'onglet **Réglages** (`/reglages`) permet de modifier des fichiers JSON enregistrés
-dans `/data/reglages/` : `reglages.json` (général) et `compte_principal.json` (compte).
-Le contenu est vérifié avant l'enregistrement ; s'il est invalide, rien n'est écrasé.
-Une modification est prise en compte tout de suite, sans redémarrage.
+L'onglet **Réglages** (`/reglages`) est un formulaire : on remplit des champs, puis on
+clique sur *Enregistrer* dans la section voulue. Chaque champ a une aide (pastille « ? »).
+Une saisie refusée n'écrase rien et reste affichée avec la raison. *Remettre les valeurs
+par défaut* est disponible pour chaque section. Une modification est prise en compte tout
+de suite, sans redémarrage.
 
-Aujourd'hui, seul `lobby_url` (dans `reglages.json`) a un effet : l'adresse du lobby
-utilisée par la connexion et par l'onglet Écran. Les identifiants et la session restent
-dans leurs fichiers à part (`identifiants.json`, `session.json`) et ne sont pas
-affichés dans cet onglet.
+Les valeurs sont gardées dans `/data/reglages/` (`reglages.json`, `compte_principal.json`),
+sans qu'il soit nécessaire d'ouvrir ces fichiers. Aujourd'hui, seule l'**adresse du lobby**
+(section Général) a un effet : elle sert à la connexion et à l'onglet Écran. Le **nom du
+compte** est seulement enregistré. L'e-mail et le mot de passe restent dans l'onglet
+Connexion (`identifiants.json`, `session.json`) et ne sont pas affichés dans Réglages.
 
 ## Publication de l'image
 

@@ -278,64 +278,89 @@ def test_reel_ecran_clic_et_clavier(tmp_path, monkeypatch):
     asyncio.run(scenario())
 
 
-# --- Réglages JSON ---------------------------------------------------------------------
+# --- Réglages en champs à remplir --------------------------------------------------------
 
 
-def test_reglages_fichiers_par_defaut_crees(client):
-    c, _, dossier = client
+def _json(dossier, nom):
+    import json
+    return json.loads((dossier / "reglages" / nom).read_text(encoding="utf-8"))
+
+
+def test_reglages_page_champs_et_valeurs_par_defaut(client):
+    c, _, _ = client
     page = c.get("/reglages").text
-    assert "reglages.json" in page and "compte_principal.json" in page
-    assert (dossier / "reglages" / "reglages.json").exists()
-    assert (dossier / "reglages" / "compte_principal.json").exists()
+    assert 'name="lobby_url"' in page and 'name="alias"' in page
+    assert "https://lobby.ogame.gameforge.com/fr_FR/" in page and 'value="Principal"' in page
+    assert "<textarea" not in page  # plus d'éditeur JSON
 
 
 def test_reglages_enregistrement_valide(client):
     c, _, dossier = client
-    r = c.post("/reglages", data={"fichier": "reglages.json", "contenu": '{"lobby_url": "https://exemple.test/fr/"}'},
-               follow_redirects=False)
+    r = c.post("/reglages/general", data={"lobby_url": " https://exemple.test/fr/ "}, follow_redirects=False)
     assert r.status_code == 303
-    assert '"https://exemple.test/fr/"' in (dossier / "reglages" / "reglages.json").read_text(encoding="utf-8")
+    assert _json(dossier, "reglages.json")["lobby_url"] == "https://exemple.test/fr/"
     assert stat.S_IMODE(os.stat(dossier / "reglages" / "reglages.json").st_mode) == 0o600
-    assert "Réglages enregistrés." in c.get("/reglages?fichier=reglages.json&ok=1").text
+    page = c.get("/reglages?ok=enregistre").text
+    assert "Réglages enregistrés." in page and 'value="https://exemple.test/fr/"' in page
+    c.post("/reglages/compte", data={"alias": "Mon compte"})
+    assert _json(dossier, "compte_principal.json")["alias"] == "Mon compte"
 
 
-def test_reglages_json_invalide_refuse_sans_ecraser(client):
+def test_reglages_refus_garde_la_saisie_et_n_ecrase_rien(client):
+    c, _, dossier = client
+    c.post("/reglages/general", data={"lobby_url": "https://exemple.test/fr/"})
+    r = c.post("/reglages/general", data={"lobby_url": "javascript:1"})
+    assert r.status_code == 400
+    assert "doit commencer par http://" in r.text and "Rien n'a été enregistré." in r.text
+    assert 'value="javascript:1"' in r.text  # la saisie reste affichée
+    assert _json(dossier, "reglages.json")["lobby_url"] == "https://exemple.test/fr/"
+
+
+def test_reglages_champs_obligatoires_et_longueur(client):
+    c, _, _ = client
+    assert "obligatoire" in c.post("/reglages/general", data={"lobby_url": "  "}).text
+    assert "obligatoire" in c.post("/reglages/compte", data={}).text
+    r = c.post("/reglages/compte", data={"alias": "x" * 41})
+    assert r.status_code == 400 and "40 caractères au plus" in r.text
+
+
+def test_reglages_section_inconnue_et_champs_en_trop(client):
+    c, _, dossier = client
+    assert c.post("/reglages/inconnue", data={}).status_code == 404
+    assert c.post("/reglages/inconnue/defaut").status_code == 404
+    assert not (dossier / "identifiants.json").exists()
+
+
+def test_reglages_garde_les_cles_inconnues_du_fichier(client):
+    import json
     c, _, dossier = client
     c.get("/reglages")
-    avant = (dossier / "reglages" / "reglages.json").read_text(encoding="utf-8")
-    r = c.post("/reglages", data={"fichier": "reglages.json", "contenu": "{pas du json"})
-    assert r.status_code == 400
-    assert "JSON invalide" in r.text and "{pas du json" in r.text  # le texte saisi est conservé
-    assert (dossier / "reglages" / "reglages.json").read_text(encoding="utf-8") == avant
+    (dossier / "reglages" / "reglages.json").write_text('{"lobby_url": "https://a.test/", "autre": 5}', encoding="utf-8")
+    c.post("/reglages/general", data={"lobby_url": "https://b.test/"})
+    assert _json(dossier, "reglages.json") == {"lobby_url": "https://b.test/", "autre": 5}
 
 
-def test_reglages_doit_etre_un_objet_et_url_valide(client):
-    c, _, _ = client
-    assert c.post("/reglages", data={"fichier": "reglages.json", "contenu": "[1]"}).status_code == 400
-    r = c.post("/reglages", data={"fichier": "reglages.json", "contenu": '{"lobby_url": "javascript:1"}'})
-    assert r.status_code == 400 and "lobby_url" in r.text
-
-
-def test_reglages_nom_de_fichier_dangereux_refuse(client):
+def test_reglages_fichier_abime_donne_les_valeurs_par_defaut(client):
     c, _, dossier = client
-    for nom in ("../identifiants.json", "inconnu.json", "a/b.json"):
-        r = c.post("/reglages", data={"fichier": nom, "contenu": "{}"})
-        assert r.status_code == 400
-    assert not (dossier / "identifiants.json").exists()
+    (dossier / "reglages").mkdir()
+    (dossier / "reglages" / "reglages.json").write_text("{abime", encoding="utf-8")
+    from bogam import config, reglages
+    assert reglages.url_lobby() == config.LOBBY_URL
+    assert c.get("/reglages").status_code == 200
 
 
 def test_reglages_defaut_et_url_lobby_a_chaud(client):
     c, _, _ = client
     from bogam import config, reglages
     assert reglages.url_lobby() == config.LOBBY_URL  # pas de fichier : valeur par défaut
-    c.post("/reglages", data={"fichier": "reglages.json", "contenu": '{"lobby_url": "https://exemple.test/fr/"}'})
+    c.post("/reglages/general", data={"lobby_url": "https://exemple.test/fr/"})
     assert reglages.url_lobby() == "https://exemple.test/fr/"  # pris en compte sans redémarrage
-    c.post("/reglages/defaut", data={"fichier": "reglages.json"})
-    assert reglages.url_lobby() == config.LOBBY_URL
+    r = c.post("/reglages/general/defaut", follow_redirects=False)
+    assert r.status_code == 303 and reglages.url_lobby() == config.LOBBY_URL
 
 
 def test_reglages_n_affiche_pas_les_identifiants(client):
     c, _, _ = client
     c.post("/identifiants", data={"email": "a@b.fr", "mot_de_passe": "secret"})
     page = c.get("/reglages").text
-    assert "secret" not in page and "identifiants.json" not in page
+    assert "secret" not in page and "a@b.fr" not in page

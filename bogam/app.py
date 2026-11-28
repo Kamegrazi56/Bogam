@@ -118,46 +118,46 @@ async def ecran_flux(websocket: WebSocket):
 # --- Onglet « Réglages » : fichiers JSON modifiables ---------------------------------
 
 
-def _page_reglages(request: Request, fichier: str, contenu: str | None = None,
-                   erreur: str = "", message: str = "", code: int = 200):
-    fichiers = reglages.noms()
-    if fichier not in fichiers:
-        fichier = reglages.FICHIER_GENERAL
+def _page_reglages(request: Request, saisies: dict | None = None, erreurs: dict | None = None,
+                   message: str = "", code: int = 200):
+    """`saisies` : ce que l'utilisateur vient de taper (gardé à l'écran si refusé)."""
+    sections = [
+        {**sec, "valeurs": (saisies or {}).get(sec["id"]) or reglages.valeurs(sec["id"])}
+        for sec in reglages.SECTIONS
+    ]
     return modeles.TemplateResponse(
         request,
         "reglages.html",
-        {
-            "onglet": "reglages",
-            "fichiers": fichiers,
-            "fichier": fichier,
-            "contenu": reglages.lire_texte(fichier) if contenu is None else contenu,
-            "effets": reglages.EFFETS.get(fichier, []),
-            "defaut_possible": fichier in reglages.DEFAUTS,
-            "erreur": erreur,
-            "message": message,
-        },
+        {"onglet": "reglages", "sections": sections, "erreurs": erreurs or {}, "message": message},
         status_code=code,
     )
 
 
 @app.get("/reglages")
-def page_reglages(request: Request, fichier: str = reglages.FICHIER_GENERAL, ok: int = 0):
-    return _page_reglages(request, fichier, message="Réglages enregistrés." if ok else "")
+def page_reglages(request: Request, ok: str = ""):
+    texte = {"enregistre": "Réglages enregistrés.", "defaut": "Valeurs par défaut remises."}.get(ok, "")
+    return _page_reglages(request, message=texte)
 
 
-@app.post("/reglages")
-def enregistrer_reglages(request: Request, fichier: str = Form(...), contenu: str = Form(...)):
+@app.post("/reglages/{section_id}")
+async def enregistrer_reglages(request: Request, section_id: str):
     try:
-        reglages.enregistrer(fichier, contenu)
-    except reglages.ErreurReglages as e:
-        return _page_reglages(request, fichier, contenu=contenu, erreur=str(e), code=400)
-    return RedirectResponse(f"/reglages?fichier={fichier}&ok=1", status_code=303)
-
-
-@app.post("/reglages/defaut")
-def reglages_par_defaut(request: Request, fichier: str = Form(...)):
+        sec = reglages.section(section_id)
+    except reglages.ErreurReglages:
+        return _page_reglages(request, erreurs={"": ["Section de réglages inconnue."]}, code=404)
+    formulaire = await request.form()
+    saisie = {c["nom"]: str(formulaire.get(c["nom"], "")) for c in sec["champs"]}
     try:
-        reglages.restaurer_defaut(fichier)
+        reglages.enregistrer(section_id, saisie)
     except reglages.ErreurReglages as e:
-        return _page_reglages(request, fichier, erreur=str(e), code=400)
-    return RedirectResponse(f"/reglages?fichier={fichier}&ok=1", status_code=303)
+        return _page_reglages(request, saisies={section_id: saisie}, erreurs={section_id: e.messages}, code=400)
+    return RedirectResponse("/reglages?ok=enregistre", status_code=303)
+
+
+@app.post("/reglages/{section_id}/defaut")
+def reglages_par_defaut(request: Request, section_id: str):
+    try:
+        reglages.restaurer_defaut(section_id)
+    except reglages.ErreurReglages:
+        return _page_reglages(request, erreurs={"": ["Section de réglages inconnue."]}, code=404)
+    return RedirectResponse("/reglages?ok=defaut", status_code=303)
