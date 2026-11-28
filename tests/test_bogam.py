@@ -1237,7 +1237,9 @@ def test_passage_clique_une_seule_fois_le_bon_bouton(client, monkeypatch):
         async def click(self, timeout=0): clics.append(self.sel); etat["clique"] = True
 
     class Page:
-        async def goto(self, url, **_): visitees.append(url)
+        url = ""
+
+        async def goto(self, url, **_): visitees.append(url); self.url = url
         def locator(self, sel): return Bouton(sel)
         async def wait_for_timeout(self, _): pass
         async def close(self): pass
@@ -1338,3 +1340,132 @@ def test_enregistrer_remplace_tout_et_garde_la_saisie_refusee(client):
     refus = c.post("/reglages/constructions", data={"niveau-111-1": "x", "niveau-333-4": "3"})
     assert refus.status_code == 400 and "Rien n'a été enregistré" in refus.text and 'value="x"' in refus.text
     assert construction.objectifs()["planetes"] == {"111": {"1": 51}}
+
+
+# --- Session de jeu perdue : détection et relance automatique (GRAZI-75) --------------------
+
+
+def _ecran_factice(reponse):
+    """Un Ecran dont `requete` renvoie `reponse` (tuple) ou lève l'exception donnée."""
+    from bogam.ecran import Ecran
+
+    e = Ecran()
+
+    async def requete(methode, adresse, entetes, corps):
+        if isinstance(reponse, Exception):
+            raise reponse
+        return reponse
+
+    e.requete = requete
+    return e
+
+
+@pytest.mark.parametrize("reponse,attendu", [
+    ((302, {"location": "https://lobby.ogame.gameforge.com?language=fr"}, b""), True),  # OBSERVÉ : session perdue
+    ((200, {}, b"<html>"), False),
+    ((302, {"location": "/game/index.php?page=ingame&component=overview"}, b""), False),  # redirection interne
+    ((302, {"location": "https://s288-fr.ogame.gameforge.com/game/x"}, b""), False),  # reste sur le serveur de jeu
+    ((502, {}, b""), None),  # erreur du serveur : on ne conclut pas
+    (OSError("réseau"), None),
+])
+def test_session_jeu_perdue_detection(client, reponse, attendu):
+    import asyncio
+
+    assert asyncio.run(_ecran_factice(reponse).session_jeu_perdue("s288-fr.ogame.gameforge.com")) is attendu
+
+
+def _preparer_relance(client, monkeypatch, serveur="Galileo"):
+    import asyncio
+    from bogam import construction, reglages
+
+    reglages.enregistrer("compte", {"alias": "P", "serveur": serveur})
+    construction.journal.clear()
+    appels = []
+
+    class Page:
+        def is_closed(self): return False
+        async def goto(self, url, **_): appels.append(url)
+
+    e = _ecran_factice((200, {}, b""))
+    e._page = Page()
+    e.hote_jeu = "s288-fr.ogame.gameforge.com"
+
+    async def faux_lancement(contexte): appels.append("lancement")
+
+    monkeypatch.setattr(e, "_boucle_lancement", faux_lancement)
+    return asyncio, e, appels
+
+
+def test_relancer_retourne_au_lobby_puis_relance_le_serveur(client, monkeypatch):
+    from bogam import construction
+
+    asyncio, e, appels = _preparer_relance(client, monkeypatch)
+    assert asyncio.run(e.relancer(object())) is True
+    assert appels == ["https://lobby.ogame.gameforge.com/fr_FR/", "lancement"]
+    assert e.hote_jeu is None and "relance automatique n°1" in e.lancement_etat
+    assert any("relance automatique n°1" in ligne for ligne in construction.journal)
+
+
+def test_relancer_s_arrete_apres_trois_relances_en_une_heure(client, monkeypatch):
+    asyncio, e, appels = _preparer_relance(client, monkeypatch)
+    for _ in range(3):
+        assert asyncio.run(e.relancer(object())) is True
+    e.hote_jeu = "s288-fr.ogame.gameforge.com"
+    appels.clear()
+    assert asyncio.run(e.relancer(object())) is False  # 4e : refusée
+    assert appels == [] and e.hote_jeu is None  # rien n'est fait, la surveillance s'arrête
+    assert "déjà relancée 3 fois" in e.lancement_etat
+
+
+def test_session_perdue_pendant_la_lecture_ou_le_passage(client):
+    import asyncio
+    from bogam import construction as c
+
+    c.enregistrer_catalogue(CATALOGUE_TEST)
+    c.enregistrer_objectifs(True, {"niveau-111-1": "50"})
+
+    class Page:
+        url = "https://lobby.ogame.gameforge.com/fr_FR/?language=fr"  # le jeu a renvoyé vers le lobby
+
+        async def goto(self, url, **_): pass
+        async def close(self): pass
+
+    class Contexte:
+        async def new_page(self): return Page()
+
+    with pytest.raises(c.SessionPerdue):
+        asyncio.run(c.passage(Contexte(), "s288-fr.ogame.gameforge.com"))
+    with pytest.raises(c.SessionPerdue):
+        asyncio.run(c.lire_tout(Contexte(), "s288-fr.ogame.gameforge.com"))
+
+
+def test_surveillance_relance_apres_deux_constats_et_pas_sans_serveur(client, monkeypatch):
+    import asyncio
+    from bogam import ecran as module, reglages
+
+    monkeypatch.setattr(module, "SURVEILLANCE", 0.01)
+    monkeypatch.setattr(module, "CONFIRMATION", 0.01)
+
+    async def scenario(serveur, verdicts):
+        reglages.enregistrer("compte", {"alias": "P", "serveur": serveur})
+        e = _ecran_factice((200, {}, b""))
+        contexte = object()
+        e._contexte = contexte
+        e.hote_jeu = "s288-fr.ogame.gameforge.com"
+        vus, relances = list(verdicts), []
+
+        async def perdue(hote): return vus.pop(0) if vus else False
+
+        async def relancer(ctx): relances.append(ctx); e._contexte = None  # arrête la boucle
+
+        e.session_jeu_perdue, e.relancer = perdue, relancer
+        tache = asyncio.ensure_future(e._boucle_surveillance(contexte))
+        await asyncio.sleep(0.3)
+        e._contexte = None
+        await tache
+        return relances
+
+    assert len(asyncio.run(scenario("Galileo", [True, True]))) == 1  # perdue deux fois de suite : relance
+    assert asyncio.run(scenario("Galileo", [True, False])) == []  # un faux positif ne relance pas
+    assert asyncio.run(scenario("Galileo", [None, None, None])) == []  # on ne sait pas : pas de relance
+    assert asyncio.run(scenario("", [True, True])) == []  # sans « Serveur à lancer », aucune relance

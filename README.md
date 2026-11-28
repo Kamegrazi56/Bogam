@@ -78,6 +78,18 @@ Une fois le navigateur ouvert dans l'onglet **Écran**, Bogam regarde toutes les
 du serveur de ce nom (deux clics successifs, voir plus bas). L'état s'affiche au-dessus de l'écran. Rien n'est cliqué si
 le nom n'est pas trouvé, ou si son bloc n'a pas son propre bouton « Jouer ».
 
+**Relance automatique si la session de jeu est perdue** (ex. après un temps d'inactivité). Quand un
+« Serveur à lancer » est réglé et que le jeu a été ouvert, Bogam vérifie chaque minute que le jeu accepte
+encore sa session. **Vu sur le vrai jeu** : session perdue → le serveur de jeu répond par une redirection vers
+le lobby. Après deux constats espacés de 15 secondes (une erreur passagère ne suffit pas), Bogam retourne au
+lobby et refait le lancement (deux clics sur « Jouer »), puis l'onglet Écran l'indique. Au plus **3 relances par
+heure** : au-delà, Bogam s'arrête et le dit, car une autre connexion au jeu (la vôtre, sur un autre appareil)
+est peut-être en train de lui prendre la session ; fermer puis rouvrir le navigateur de l'onglet Écran remet
+le compteur à zéro. La relance ne fonctionne que si le **lobby est toujours connecté** (pas de saisie
+automatique du mot de passe) ; sinon l'onglet Écran demande de se reconnecter. Les constructions automatiques
+notent « session de jeu perdue » dans leur journal et reprennent après la relance.
+**Attention :** relancer le jeu déconnecte toute autre connexion à votre compte (Ogame n'admet qu'une session).
+
 **Après un redémarrage du conteneur** : si un serveur est saisi ET qu'une session connectée a été
 enregistrée (`session.json`), Bogam ouvre tout seul le navigateur au démarrage et lance le
 serveur, sans rien à faire dans l'onglet Écran. Sans serveur saisi ou sans session, il n'ouvre rien.

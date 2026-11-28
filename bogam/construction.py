@@ -27,6 +27,7 @@ import os
 import re
 import time
 from datetime import datetime, timezone
+from urllib.parse import urlsplit
 
 from . import config, humain, reglages
 
@@ -78,6 +79,16 @@ _SCRIPT_PAGE = """
   return {batiments, files};
 }
 """
+
+
+class SessionPerdue(Exception):
+    """Le jeu a renvoyé vers le lobby : la session de jeu n'est plus valide (OBSERVÉ le 28/11/2026)."""
+
+
+def verifier_jeu(page, hote: str) -> None:
+    """Lève SessionPerdue si la page affichée n'est plus sur le serveur de jeu."""
+    if urlsplit(page.url).hostname != hote:
+        raise SessionPerdue()
 
 
 def adresse_page(hote: str, page: str, cp: str = "") -> str:
@@ -264,6 +275,7 @@ async def lire_tout(contexte, hote: str) -> int:
     page = await contexte.new_page()
     try:
         await page.goto(adresse_page(hote, "supplies"), wait_until="domcontentloaded", timeout=45000)
+        verifier_jeu(page, hote)
         planetes = await lire_planetes(page)
         sortie = []
         for i, p in enumerate(planetes, 1):
@@ -272,6 +284,7 @@ async def lire_tout(contexte, hote: str) -> int:
             for nom_page, _, _ in PAGES:
                 await humain.pause(1.0, 2.5)
                 await page.goto(adresse_page(hote, nom_page, p["cp"]), wait_until="domcontentloaded", timeout=45000)
+                verifier_jeu(page, hote)
                 lu = await lire_page(page)
                 batiments += [
                     {"id": b["id"], "nom": b["nom"], "page": nom_page, "niveau": b["niveau"]}
@@ -306,6 +319,7 @@ async def passage(contexte, hote: str) -> int:
             for nom_page in pages_utiles:
                 await humain.pause(1.0, 2.5)
                 await page.goto(adresse_page(hote, nom_page, cp), wait_until="domcontentloaded", timeout=45000)
+                verifier_jeu(page, hote)
                 lu = await lire_page(page)
                 choix, raison = choisir(lu["batiments"], objs, ordre, lu["files"], FILE_DE_PAGE[nom_page])
                 if choix is None:

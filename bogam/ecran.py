@@ -30,6 +30,10 @@ INTERVALLE_LANCEMENT = 3  # secondes entre deux recherches du serveur dans le lo
 DUREE_LANCEMENT = 600  # on cherche pendant 10 minutes après l'ouverture du navigateur, puis on abandonne
 APRES_CLIC = 8  # secondes d'attente après un clic : la page change (lobby, puis liste « Vos comptes », puis le jeu)
 CLICS_MAX = 4  # au-delà, on s'arrête plutôt que de cliquer sans fin
+SURVEILLANCE = 60  # secondes entre deux vérifications que la session de jeu est toujours valide
+CONFIRMATION = 15  # on revérifie avant de conclure à une perte (une erreur passagère ne doit pas déclencher de relance)
+RELANCES_MAX = 3  # relances automatiques par fenêtre ; au-delà, Bogam s'arrête (une autre connexion occupe peut-être le jeu)
+RELANCES_FENETRE = 3600  # secondes
 INTERVALLE_CONSTRUCTION = 300  # secondes entre deux passages des constructions automatiques
 VEILLE_CONSTRUCTION = 15  # secondes entre deux regards pour savoir s'il y a quelque chose à faire
 BOUTONS = {"left", "right", "middle"}
@@ -57,6 +61,7 @@ class Ecran:
         self._cdp = None
         self._abonnes: set[asyncio.Queue] = set()
         self._taches: set[asyncio.Task] = set()
+        self._relances: list[float] = []  # instants (monotonic) des relances automatiques récentes
         self._lecture_demandee = False  # l'utilisateur a demandé de lire ses planètes (Réglages → Constructions)
         self._verrou_construction = asyncio.Lock()  # une lecture ou un passage à la fois
 
@@ -75,6 +80,7 @@ class Ecran:
             self.rapport.effacer()
             self.hote_jeu = None
             self.lancement_etat = ""
+            self._relances = []
             try:
                 self._pw = await async_playwright().start()
                 self._navigateur = await self._pw.chromium.launch(headless=True)
@@ -85,6 +91,7 @@ class Ecran:
                 self._lancer(self._boucle_sauvegarde(self._contexte))
                 self._lancer(self._boucle_lancement(self._contexte))
                 self._lancer(self._boucle_constructions(self._contexte))
+                self._lancer(self._boucle_surveillance(self._contexte))
                 # Le jeu s'ouvre dans un nouvel onglet : on suit toujours le dernier ouvert.
                 self._contexte.on("page", lambda page: (self._suivre_reseau(page), self._lancer(self._activer(page))))
                 self._contexte.on("response", lambda r: self._lancer(self._noter_reponse(r)))
@@ -177,6 +184,67 @@ class Ecran:
                     "(pas connecté, nom différent, ou liste présentée autrement). Rien n'a été lancé."
                 )
 
+    # --- session de jeu : surveillance et relance automatique ---------------------
+
+    async def session_jeu_perdue(self, hote: str) -> bool | None:
+        """True : le jeu renvoie vers le lobby (session perdue). False : session valide. None : on ne sait pas.
+
+        OBSERVÉ (28/11/2026) : session perdue → le serveur de jeu répond « 302 » avec un en-tête `location` vers
+        le lobby (`lobby.ogame.gameforge.com`). Une erreur réseau ou un code 5xx ne prouve rien : None.
+        """
+        try:
+            statut, entetes, _ = await self.requete("GET", construction.adresse_page(hote, "overview"), {}, b"")
+        except Exception:
+            return None
+        if 300 <= statut < 400:
+            lieu = urlsplit(entetes.get("location", "")).hostname or ""
+            return bool(lieu) and not jeu.hote_valide(lieu)
+        return False if statut == 200 else None
+
+    async def _boucle_surveillance(self, contexte) -> None:
+        """Si le jeu était ouvert et que la session est perdue (ex. inactivité), relance le serveur réglé.
+
+        Ne fait rien sans « Serveur à lancer » dans les réglages (même condition que le lancement automatique)."""
+        while self._contexte is contexte and contexte is not None:
+            await asyncio.sleep(SURVEILLANCE)
+            hote = self.hote_jeu
+            if self._contexte is not contexte or not hote or not reglages.serveur():
+                continue
+            if await self.session_jeu_perdue(hote) is not True:
+                continue
+            await asyncio.sleep(CONFIRMATION)
+            if self._contexte is not contexte or await self.session_jeu_perdue(hote) is not True:
+                continue
+            await self.relancer(contexte)
+
+    async def relancer(self, contexte) -> bool:
+        """Retourne au lobby et refait le lancement du serveur. Renvoie False si la relance est refusée (trop fréquente)."""
+        nom = reglages.serveur()
+        maintenant = time.monotonic()
+        self._relances = [t for t in self._relances if maintenant - t < RELANCES_FENETRE]
+        if len(self._relances) >= RELANCES_MAX:
+            self.hote_jeu = None  # plus de surveillance tant que le navigateur n'est pas rouvert
+            self.lancement_etat = (
+                f"Session de jeu perdue, mais Bogam l'a déjà relancée {RELANCES_MAX} fois en {RELANCES_FENETRE // 3600} h : "
+                "il s'arrête pour ne pas se disputer le jeu avec une autre connexion (la vôtre ?). "
+                "Fermez puis rouvrez le navigateur de cet onglet pour recommencer."
+            )
+            construction.noter("Session de jeu perdue : relance refusée (trop de relances en 1 h).")
+            return False
+        self._relances.append(maintenant)
+        self.hote_jeu = None  # le lancement attend que le jeu se rouvre
+        self.lancement_etat = f"Session de jeu perdue : relance automatique n°{len(self._relances)} du serveur « {nom} »."
+        construction.noter(f"Session de jeu perdue : relance automatique n°{len(self._relances)} du serveur « {nom} ».")
+        page = self._page
+        if page is None or page.is_closed():
+            return False
+        try:
+            await page.goto(reglages.url_lobby(), wait_until="commit", timeout=30000)
+        except Exception:
+            pass  # la boucle de lancement réessaie tant que le lobby n'est pas affiché
+        await self._boucle_lancement(contexte)
+        return True
+
     def demander_lecture(self) -> bool:
         """Demande la lecture des planètes et bâtiments. Faux si le jeu n'est pas ouvert dans le navigateur."""
         if not (self.actif and self.hote_jeu):
@@ -215,9 +283,13 @@ class Ecran:
                         construction.noter(f"Lecture des planètes : {n} planète(s).")
                     else:
                         await construction.passage(secondaire, hote)
+                except construction.SessionPerdue:
+                    construction.etat_lecture["texte"] = "Session de jeu perdue : en attente de la relance automatique."
+                    construction.noter("Session de jeu perdue : rien n'a été fait, la relance automatique s'en charge.")
                 except Exception as erreur:  # on réessaiera au prochain passage
+                    motif = (str(erreur).splitlines() or [""])[0][:120]
                     construction.etat_lecture["texte"] = f"La lecture ou le passage a échoué ({type(erreur).__name__})."
-                    construction.noter(f"Échec ({type(erreur).__name__}) : rien n'a été cassé, nouvel essai plus tard.")
+                    construction.noter(f"Échec ({type(erreur).__name__} : {motif}) : rien n'a été cassé, nouvel essai plus tard.")
                 finally:
                     construction.etat_lecture["en_cours"] = False
                     dernier = time.monotonic()
