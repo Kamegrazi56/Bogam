@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block contenu %}
+  <small>{{ "Première visite : choisissez le mot de passe de l'interface" if premiere_fois else "Accès protégé" }}</small>
+  <section class="carte">
+    <h2>{{ "Choisir un mot de passe" if premiere_fois else "Connexion à Bogam" }}</h2>
+    {% if erreur %}<p class="etat erreur">{{ erreur }}</p>{% endif %}
+    <form method="post" action="/acces">
+      <label for="mdp">Mot de passe{{ " (8 caractères au moins)" if premiere_fois }}</label>
+      <input id="mdp" name="mot_de_passe" type="password" required autofocus
+             {% if premiere_fois %}minlength="8" autocomplete="new-password"{% else %}autocomplete="current-password"{% endif %}>
+      {% if premiere_fois %}
+      <label for="confirmation">Mot de passe, encore une fois</label>
+      <input id="confirmation" name="confirmation" type="password" required minlength="8" autocomplete="new-password">
+      {% endif %}
+      <button type="submit">{{ "Enregistrer le mot de passe" if premiere_fois else "Entrer" }}</button>
+    </form>
+    {% if premiere_fois %}<small>Tant qu'aucun mot de passe n'est choisi, la première personne qui ouvre cette page peut le faire.</small>{% endif %}
+  </section>
+{% endblock %}

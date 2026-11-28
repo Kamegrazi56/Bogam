@@ -28,5 +28,23 @@
     </form>
   </section>
 {% endfor %}
+  <section class="carte" id="acces">
+    <h2>Mot de passe de l'interface</h2>
+    <small>Protège tous les onglets de Bogam. Changer le mot de passe déconnecte les autres navigateurs.</small>
+    {% if erreurs.get("acces") %}
+    <ul class="etat erreur">{% for e in erreurs["acces"] %}<li>{{ e }}</li>{% endfor %}</ul>
+    {% endif %}
+    <form method="post" action="/acces/changer">
+      <label for="mdp-actuel">Mot de passe actuel</label>
+      <input id="mdp-actuel" name="actuel" type="password" required autocomplete="current-password">
+      <label for="mdp-nouveau">Nouveau mot de passe (8 caractères au moins)</label>
+      <input id="mdp-nouveau" name="nouveau" type="password" required minlength="8" autocomplete="new-password">
+      <label for="mdp-confirmation">Nouveau mot de passe, encore une fois</label>
+      <input id="mdp-confirmation" name="confirmation" type="password" required minlength="8" autocomplete="new-password">
+      <button type="submit">Changer le mot de passe</button>
+    </form>
+    <small>Mot de passe oublié : supprimer le fichier <code>acces.json</code> dans <code>/data</code>, puis rouvrir la page.</small>
+  </section>
+
   <small>Les identifiants et la session ne sont pas ici : voir l'onglet Connexion.</small>
 {% endblock %}

@@ -6,11 +6,20 @@ from fastapi import FastAPI, Form, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
 
-from . import config, lobby, reglages
+from . import acces, config, lobby, reglages
 from .ecran import decoder, ecran
 
 app = FastAPI(title="Bogam")
 modeles = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+
+
+@app.middleware("http")
+async def exiger_acces(request: Request, suite):
+    """Tout est protégé par le mot de passe, sauf la page d'accès elle-même."""
+    if request.url.path != "/acces" and not acces.session_valide(request.cookies.get(acces.NOM_COOKIE)):
+        return RedirectResponse("/acces", status_code=303)
+    return await suite(request)
+
 
 # État affiché dans la page (en mémoire, pour cette première version).
 statut = {"etat": "inconnu", "message": "Pas encore de tentative de connexion."}
@@ -98,6 +107,9 @@ async def _envoyer_images(websocket: WebSocket, file: asyncio.Queue) -> None:
 
 @app.websocket("/ecran/flux")
 async def ecran_flux(websocket: WebSocket):
+    if not acces.session_valide(websocket.cookies.get(acces.NOM_COOKIE)):
+        await websocket.close(code=1008)  # le middleware HTTP ne couvre pas les WebSocket
+        return
     await websocket.accept()
     if not ecran.actif:
         await websocket.close(code=1008)
@@ -135,7 +147,8 @@ def _page_reglages(request: Request, saisies: dict | None = None, erreurs: dict 
 
 @app.get("/reglages")
 def page_reglages(request: Request, ok: str = ""):
-    texte = {"enregistre": "Réglages enregistrés.", "defaut": "Valeurs par défaut remises."}.get(ok, "")
+    texte = {"enregistre": "Réglages enregistrés.", "defaut": "Valeurs par défaut remises.",
+             "mdp": "Mot de passe changé."}.get(ok, "")
     return _page_reglages(request, message=texte)
 
 
@@ -161,3 +174,79 @@ def reglages_par_defaut(request: Request, section_id: str):
     except reglages.ErreurReglages:
         return _page_reglages(request, erreurs={"": ["Section de réglages inconnue."]}, code=404)
     return RedirectResponse("/reglages?ok=defaut", status_code=303)
+
+
+# --- Accès : mot de passe de l'interface --------------------------------------------------
+
+
+def _page_acces(request: Request, erreur: str = "", code: int = 200):
+    return modeles.TemplateResponse(
+        request,
+        "acces.html",
+        {"onglet": "acces", "premiere_fois": not acces.configure(), "erreur": erreur},
+        status_code=code,
+    )
+
+
+def _ouvrir_session(destination: str = "/") -> RedirectResponse:
+    reponse = RedirectResponse(destination, status_code=303)
+    reponse.set_cookie(acces.NOM_COOKIE, acces.creer_session(), max_age=acces.DUREE_SESSION,
+                       httponly=True, samesite="strict")
+    return reponse
+
+
+def _client(request: Request) -> str:
+    return request.client.host if request.client else "inconnu"
+
+
+@app.get("/acces")
+def page_acces(request: Request):
+    if acces.configure() and acces.session_valide(request.cookies.get(acces.NOM_COOKIE)):
+        return RedirectResponse("/", status_code=303)
+    return _page_acces(request)
+
+
+@app.post("/acces")
+async def valider_acces(request: Request):
+    formulaire = await request.form()
+    mot_de_passe = str(formulaire.get("mot_de_passe", ""))
+    if not acces.configure():  # première visite : on choisit le mot de passe
+        try:
+            acces.definir(mot_de_passe, str(formulaire.get("confirmation", "")))
+        except acces.ErreurAcces as e:
+            return _page_acces(request, str(e), 400)
+        return _ouvrir_session()
+    client = _client(request)
+    attente = acces.attente_restante(client)
+    if attente:
+        return _page_acces(request, f"Trop d'essais. Réessayez dans {attente} secondes.", 429)
+    if not acces.verifier(mot_de_passe):
+        acces.noter_echec(client)
+        return _page_acces(request, "Mot de passe incorrect.", 401)
+    acces.oublier_echecs(client)
+    return _ouvrir_session()
+
+
+@app.post("/acces/deconnexion")
+def deconnexion():
+    reponse = RedirectResponse("/acces", status_code=303)
+    reponse.delete_cookie(acces.NOM_COOKIE)
+    return reponse
+
+
+@app.post("/acces/changer")
+async def changer_mot_de_passe(request: Request):
+    formulaire = await request.form()
+    client = _client(request)
+    attente = acces.attente_restante(client)
+    if attente:
+        return _page_reglages(request, erreurs={"acces": [f"Trop d'essais. Réessayez dans {attente} secondes."]}, code=429)
+    if not acces.verifier(str(formulaire.get("actuel", ""))):
+        acces.noter_echec(client)
+        return _page_reglages(request, erreurs={"acces": ["Le mot de passe actuel est incorrect."]}, code=400)
+    try:
+        acces.definir(str(formulaire.get("nouveau", "")), str(formulaire.get("confirmation", "")))
+    except acces.ErreurAcces as e:
+        return _page_reglages(request, erreurs={"acces": [str(e)]}, code=400)
+    acces.oublier_echecs(client)
+    return _ouvrir_session("/reglages?ok=mdp")  # l'ancienne clé ne vaut plus : on rouvre une session valable

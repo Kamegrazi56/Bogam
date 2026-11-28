@@ -28,6 +28,19 @@ volumes:
 Pour fixer une version précise, remplacer `latest` par `sha-<commit complet>`
 (ex. `ghcr.io/kamegrazi56/bogam:sha-36ddcb1b…`).
 
+## Mot de passe de l'interface
+
+À la **première visite**, Bogam demande de choisir un mot de passe (8 caractères au moins).
+Tant qu'aucun mot de passe n'est choisi, la première personne qui ouvre la page peut le
+faire : ouvrez donc la page juste après le déploiement. Ensuite, tous les onglets (dont
+l'écran du navigateur) demandent ce mot de passe. Le mot de passe est enregistré haché
+(`/data/acces.json`), jamais en clair ; la connexion dure 7 jours ; après 5 essais ratés
+d'une même adresse, il faut attendre 1 minute. Le changer : onglet *Réglages*. Oublié :
+supprimer `acces.json` dans `/data`, puis rouvrir la page.
+
+Limite : la page n'est pas chiffrée (HTTP). Sur un réseau non fiable, placer Bogam derrière
+un accès chiffré (VPN, proxy HTTPS).
+
 ## Onglet « Écran »
 
 L'onglet **Écran** (`/ecran`) affiche en direct le navigateur de Bogam et permet de
@@ -39,8 +52,8 @@ le piloter à la main : clics, molette, clavier et collage (Ctrl+V).
 3. *Fermer le navigateur* libère la mémoire du conteneur.
 
 Si le jeu s'ouvre dans un nouvel onglet, l'écran suit automatiquement ce nouvel onglet.
-Attention : l'interface web n'a pas de mot de passe ; toute personne qui peut ouvrir
-le port 1020 peut voir et piloter ce navigateur.
+Ce navigateur est protégé par le mot de passe de l'interface (voir *Mot de passe de
+l'interface* ci-dessous).
 
 ## Onglet « Réglages »
 
