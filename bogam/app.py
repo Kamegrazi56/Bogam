@@ -155,7 +155,7 @@ SECTION_CONSTRUCTIONS = {"id": "constructions", "titre": "Constructions"}
 
 
 def _page_reglages(request: Request, saisies: dict | None = None, erreurs: dict | None = None,
-                   message: str = "", code: int = 200, actif: str = ""):
+                   message: str = "", code: int = 200, actif: str = "", planete: str = ""):
     """`saisies` : ce que l'utilisateur vient de taper (gardé à l'écran si refusé).
     `actif` : section affichée à droite (la première si elle est vide ou inconnue)."""
     menu = [*reglages.SECTIONS, SECTION_CONSTRUCTIONS]
@@ -164,8 +164,9 @@ def _page_reglages(request: Request, saisies: dict | None = None, erreurs: dict 
     contexte = {"onglet": "reglages", "menu": menu, "actif": actif, "erreurs": erreurs or {}, "message": message}
     if actif == "constructions":
         cat, obj = construction.catalogue(), construction.objectifs()
+        choisie = next((p for p in cat["planetes"] if p["cp"] == planete), None) or (cat["planetes"][0] if cat["planetes"] else None)
         contexte.update(
-            sec=SECTION_CONSTRUCTIONS, cat=cat, obj=obj, saisies=(saisies or {}).get("constructions") or {},
+            sec=SECTION_CONSTRUCTIONS, cat=cat, obj=obj, choisie=choisie, saisies=(saisies or {}).get("constructions") or {},
             journal=construction.journal, lecture=construction.etat_lecture, jeu_ouvert=bool(ecran.actif and ecran.hote_jeu),
         )
     else:
@@ -175,13 +176,13 @@ def _page_reglages(request: Request, saisies: dict | None = None, erreurs: dict 
 
 
 @app.get("/reglages")
-def page_reglages(request: Request, ok: str = "", section: str = ""):
+def page_reglages(request: Request, ok: str = "", section: str = "", planete: str = ""):
     texte = {
         "enregistre": "Réglages enregistrés.", "defaut": "Valeurs par défaut remises.",
         "lecture": "Lecture des planètes demandée : elle démarre dans quelques secondes (rechargez la page pour suivre).",
         "jeu_ferme": "Le jeu n'est pas ouvert dans le navigateur de l'onglet Écran : rien à lire.",
     }.get(ok, "")
-    return _page_reglages(request, message=texte, actif=section)
+    return _page_reglages(request, message=texte, actif=section, planete=planete)
 
 
 @app.post("/reglages/constructions/lire")
@@ -195,12 +196,13 @@ def lire_les_planetes():
 async def enregistrer_constructions(request: Request):
     formulaire = await request.form()
     saisie = {k: str(v) for k, v in formulaire.items() if k.startswith("niveau-")}
+    planete = str(formulaire.get("planete", ""))
     try:
-        construction.enregistrer_objectifs(formulaire.get("actif") == "1", saisie)
+        construction.enregistrer_objectifs(formulaire.get("actif") == "1", saisie, planete=planete or None)
     except reglages.ErreurReglages as e:
         return _page_reglages(request, saisies={"constructions": saisie}, erreurs={"constructions": e.messages},
-                              code=400, actif="constructions")
-    return RedirectResponse("/reglages?section=constructions&ok=enregistre", status_code=303)
+                              code=400, actif="constructions", planete=planete)
+    return RedirectResponse("/reglages?section=constructions" + (f"&planete={planete}" if planete else "") + "&ok=enregistre", status_code=303)
 
 
 @app.post("/reglages/{section_id}")

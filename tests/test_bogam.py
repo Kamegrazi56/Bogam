@@ -1133,6 +1133,7 @@ def test_page_constructions_sans_lecture_et_avec_catalogue(client):
     construction.enregistrer_catalogue(CATALOGUE_TEST)
     page = c.get("/reglages?section=constructions").text
     assert "G3-399" in page and "Mine de métal" in page and 'name="niveau-111-1"' in page and "Formes de vie" in page
+    assert "<table" in page and 'class="plus"' in page and ">+1<" in page  # tableau avec bouton +1
 
 
 def test_enregistrement_constructions_par_la_page(client):
@@ -1272,3 +1273,45 @@ def test_passage_sans_interrupteur_ne_fait_rien(client):
         async def new_page(self): raise AssertionError("aucune page ne doit être ouverte")
 
     assert asyncio.run(c.passage(Contexte(), "h")) == 0
+
+
+CATALOGUE_DEUX = [
+    CATALOGUE_TEST[0],
+    {"cp": "333", "nom": "Colonie", "coord": "[2:179:15]", "batiments": [
+        {"id": "4", "nom": "Centrale électrique solaire", "page": "supplies", "niveau": 0},
+    ]},
+]
+
+
+def test_une_seule_planete_affichee_a_la_fois_et_choix_par_adresse(client):
+    c, _, _ = client
+    from bogam import construction
+
+    construction.enregistrer_catalogue(CATALOGUE_DEUX)
+    premiere = c.get("/reglages?section=constructions").text
+    assert 'name="niveau-111-1"' in premiere and 'name="niveau-333-4"' not in premiere  # la première par défaut
+    autre = c.get("/reglages?section=constructions&planete=333").text
+    assert 'name="niveau-333-4"' in autre and 'name="niveau-111-1"' not in autre
+    assert 'name="planete" value="333"' in autre and 'value="333" selected' in autre
+    inconnue = c.get("/reglages?section=constructions&planete=999").text
+    assert 'name="niveau-111-1"' in inconnue  # planète inconnue : on retombe sur la première
+
+
+def test_enregistrer_une_planete_garde_les_objectifs_des_autres(client):
+    c, _, _ = client
+    from bogam import construction
+
+    construction.enregistrer_catalogue(CATALOGUE_DEUX)
+    construction.enregistrer_objectifs(True, {"niveau-111-1": "50", "niveau-333-4": "2"})
+    r = c.post("/reglages/constructions", data={"actif": "1", "planete": "333", "niveau-333-4": "5"}, follow_redirects=False)
+    assert r.headers["location"] == "/reglages?section=constructions&planete=333&ok=enregistre"
+    assert construction.objectifs()["planetes"] == {"111": {"1": 50}, "333": {"4": 5}}  # 111 intacte
+    # vider une case de la planète affichée supprime son objectif, sans toucher aux autres planètes
+    c.post("/reglages/constructions", data={"actif": "1", "planete": "333", "niveau-333-4": ""})
+    assert construction.objectifs()["planetes"] == {"111": {"1": 50}}
+    # une saisie qui vise une AUTRE planète que celle affichée est ignorée
+    c.post("/reglages/constructions", data={"actif": "1", "planete": "333", "niveau-111-1": "99"})
+    assert construction.objectifs()["planetes"] == {"111": {"1": 50}}
+    refus = c.post("/reglages/constructions", data={"planete": "333", "niveau-333-4": "x"})
+    assert refus.status_code == 400 and 'value="333" selected' in refus.text
+    assert construction.objectifs()["planetes"] == {"111": {"1": 50}}

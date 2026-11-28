@@ -145,9 +145,11 @@ def objectifs() -> dict:
     return {"actif": f.get("actif") is True, "planetes": sortie}
 
 
-def enregistrer_objectifs(actif: bool, saisie: dict) -> None:
+def enregistrer_objectifs(actif: bool, saisie: dict, planete: str | None = None) -> None:
     """`saisie` : {"niveau-<cp>-<id>": "texte"}. Case vide : pas d'objectif. Refuse tout (rien d'écrit) si une valeur est mauvaise.
 
+    Avec `planete` : seuls les objectifs de CETTE planète sont remplacés, ceux des autres sont gardés
+    (la page n'affiche qu'une planète à la fois). Sans `planete` : tout est remplacé.
     Seuls les bâtiments du catalogue (lus dans le jeu) sont acceptés : un objectif ne peut pas viser autre chose.
     """
     connus = {(p["cp"], b["id"]): b for p in catalogue()["planetes"] for b in p.get("batiments", [])}
@@ -159,7 +161,7 @@ def enregistrer_objectifs(actif: bool, saisie: dict) -> None:
         if not m or not texte:
             continue
         cp, bid = m.groups()
-        if (cp, bid) not in connus:
+        if (cp, bid) not in connus or (planete is not None and cp != planete):
             continue
         if not re.fullmatch(r"\d{1,3}", texte) or not 1 <= int(texte) <= NIVEAU_MAX:
             erreurs.append(f"{connus[(cp, bid)]['nom']} : le niveau doit être un nombre de 1 à {NIVEAU_MAX}.")
@@ -167,6 +169,9 @@ def enregistrer_objectifs(actif: bool, saisie: dict) -> None:
         nouveaux.setdefault(cp, {})[bid] = int(texte)
     if erreurs:
         raise reglages.ErreurReglages(erreurs)
+    if planete is not None:
+        gardes = {cp: o for cp, o in objectifs()["planetes"].items() if cp != planete}
+        nouveaux = {**gardes, **nouveaux}
     _ecrire(FICHIER_OBJECTIFS, {"actif": bool(actif), "planetes": nouveaux})
 
 

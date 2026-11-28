@@ -30,28 +30,60 @@
           {{ lecture.texte }}</small>
       </form>
 
-      {% if cat.planetes %}
-      <form method="post" action="/reglages/constructions">
-        <label class="interrupteur"><input type="checkbox" name="actif" value="1" {% if obj.actif %}checked{% endif %}>
-          Constructions automatiques allumées <small>(éteint : Bogam ne construit rien)</small></label>
-        {% for p in cat.planetes %}
-        <details {% if obj.planetes.get(p.cp) %}open{% endif %}>
-          <summary>{{ p.nom }} <small>{{ p.coord }}</small></summary>
-          {% for titre, page in [("Ressources", "supplies"), ("Installations", "facilities"), ("Formes de vie", "lfbuildings")] %}
-          <p class="groupe">{{ titre }}</p>
-          <div class="grille-niveaux">
-            {% for b in p.batiments if b.page == page %}
-            {% set cle = "niveau-" ~ p.cp ~ "-" ~ b.id %}
-            <label for="{{ cle }}">{{ b.nom }} <small>(niveau {{ b.niveau }})</small></label>
-            <input id="{{ cle }}" name="{{ cle }}" type="number" min="1" max="200" inputmode="numeric"
-                   value="{{ saisies.get(cle, obj.planetes.get(p.cp, {}).get(b.id, "")) }}">
-            {% endfor %}
-          </div>
+      {% if choisie %}
+      <label class="choix-planete">Planète
+        <select onchange="location.href='/reglages?section=constructions&amp;planete=' + this.value">
+          {% for p in cat.planetes %}
+          <option value="{{ p.cp }}" {% if p.cp == choisie.cp %}selected{% endif %}>{{ p.nom }} {{ p.coord }}{% if obj.planetes.get(p.cp) %} — {{ obj.planetes[p.cp] | length }} objectif(s){% endif %}</option>
           {% endfor %}
-        </details>
-        {% endfor %}
-        <button type="submit">Enregistrer</button>
+        </select>
+      </label>
+      <form method="post" action="/reglages/constructions">
+        <input type="hidden" name="planete" value="{{ choisie.cp }}">
+        <label class="interrupteur"><input type="checkbox" name="actif" value="1" {% if obj.actif %}checked{% endif %}>
+          Constructions automatiques allumées <small>(éteint : Bogam ne construit rien, sur aucune planète)</small></label>
+        <table class="tableau-niveaux">
+          <thead><tr><th>Bâtiment</th><th class="num">Niveau actuel</th><th class="num">Objectif</th><th></th></tr></thead>
+          {% for titre, page in [("Ressources", "supplies"), ("Installations", "facilities"), ("Formes de vie", "lfbuildings")] %}
+          <tbody>
+            <tr class="groupe"><th colspan="4">{{ titre }}</th></tr>
+            {% for b in choisie.batiments if b.page == page %}
+            {% set cle = "niveau-" ~ choisie.cp ~ "-" ~ b.id %}
+            {% set valeur = saisies.get(cle, obj.planetes.get(choisie.cp, {}).get(b.id, "")) %}
+            <tr {% if valeur and valeur|int > b.niveau %}class="a-construire"{% endif %}>
+              <td><label for="{{ cle }}">{{ b.nom }}</label></td>
+              <td class="num">{{ b.niveau }}</td>
+              <td class="num"><input id="{{ cle }}" name="{{ cle }}" type="number" min="1" max="200" inputmode="numeric"
+                     data-niveau="{{ b.niveau }}" value="{{ valeur }}" placeholder="—"></td>
+              <td class="actions">
+                <button type="button" class="plus" data-cible="{{ cle }}" title="Objectif +1 (à partir du niveau actuel si la case est vide)">+1</button>
+                <button type="button" class="vider discret" data-cible="{{ cle }}" title="Pas d'objectif" aria-label="Effacer l'objectif de {{ b.nom }}">✕</button>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+          {% endfor %}
+        </table>
+        <button type="submit">Enregistrer {{ choisie.nom }}</button>
+        <small>Seule la planète affichée est enregistrée ; les objectifs des autres planètes sont gardés.</small>
       </form>
+      <script>
+        document.querySelectorAll('.tableau-niveaux .plus').forEach(function (b) {
+          b.addEventListener('click', function () {
+            var i = document.getElementById(b.dataset.cible);
+            var actuel = parseInt(i.dataset.niveau, 10) || 0, v = parseInt(i.value, 10);
+            i.value = Math.min(200, (isNaN(v) ? actuel : Math.max(v, actuel)) + 1);
+            i.closest('tr').classList.add('a-construire');
+          });
+        });
+        document.querySelectorAll('.tableau-niveaux .vider').forEach(function (b) {
+          b.addEventListener('click', function () {
+            var i = document.getElementById(b.dataset.cible);
+            i.value = '';
+            i.closest('tr').classList.remove('a-construire');
+          });
+        });
+      </script>
       {% endif %}
 
       <h3>Ce que Bogam a fait récemment</h3>
@@ -94,12 +126,20 @@
   .menu-reglages a.actif { background: var(--champ); color: var(--accent); font-weight: 600; box-shadow: inset 3px 0 0 var(--accent); }
   .contenu-reglages { max-width: 640px; }
   .contenu-reglages:has(#constructions) { max-width: 900px; }
-  #constructions details { margin: .8rem 0; border: 1px solid var(--bordure); border-radius: 10px; padding: .5rem .8rem; }
-  #constructions summary { cursor: pointer; font-weight: 600; }
-  #constructions .groupe { margin: .8rem 0 .3rem; font-size: .8rem; text-transform: uppercase; letter-spacing: .1em; color: var(--accent); }
-  .grille-niveaux { display: grid; grid-template-columns: minmax(0, 1fr) 90px; gap: .35rem .8rem; align-items: center; }
-  .grille-niveaux input { width: 90px; }
-  .interrupteur { display: flex; gap: .6rem; align-items: center; margin: .8rem 0; font-weight: 600; }
+  #constructions .choix-planete { display: flex; gap: .6rem; align-items: center; margin: .8rem 0; font-weight: 600; }
+  .tableau-niveaux { width: 100%; border-collapse: collapse; margin: .6rem 0 1rem; }
+  .tableau-niveaux th, .tableau-niveaux td { padding: .35rem .6rem; border-bottom: 1px solid var(--bordure); text-align: left; }
+  .tableau-niveaux thead th { font-size: .75rem; text-transform: uppercase; letter-spacing: .08em; color: var(--discret); }
+  .tableau-niveaux .num { text-align: right; width: 7.5rem; }
+  .tableau-niveaux .groupe th { padding-top: 1rem; font-size: .8rem; text-transform: uppercase; letter-spacing: .1em; color: var(--accent); border-bottom: 2px solid var(--bordure); }
+  .tableau-niveaux input { width: 5rem; text-align: right; }
+  .tableau-niveaux .actions { white-space: nowrap; width: 6.5rem; text-align: right; }
+  .tableau-niveaux .actions button { padding: .25rem .6rem; margin-left: .25rem; }
+  .tableau-niveaux tr.a-construire td { background: var(--champ); }
+  .interrupteur { display: flex; gap: .6rem; align-items: center; margin: .8rem 0; font-weight: 600; color: var(--texte); }
+  .interrupteur input { width: auto; flex: none; }
+  .interrupteur small { font-weight: 400; color: var(--discret); }
+  #constructions .choix-planete select { padding: .45rem .65rem; border-radius: 8px; border: 1px solid var(--bordure); background: var(--champ); color: var(--texte); font: inherit; max-width: 100%; }
   .journal { padding-left: 1.1rem; }
   .contenu-reglages .carte { margin-top: 0; }
   .contenu-reglages > .etat { margin-top: 0; }

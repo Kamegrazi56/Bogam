@@ -110,8 +110,10 @@ planète par planète (les lunes ne sont pas gérées).
 1. Ouvrir le jeu dans le navigateur de l'onglet **Écran** (le serveur doit être lancé).
 2. **Réglages → Constructions → Lire mes planètes dans le jeu** : Bogam lit vos planètes et leurs bâtiments
    (3 pages par planète, avec des pauses ; cela prend quelques minutes).
-3. Pour chaque planète, saisir le **niveau à atteindre** des bâtiments voulus (case vide : pas d'objectif),
-   allumer l'interrupteur, *Enregistrer*. **Rien n'est construit tant que l'interrupteur est éteint** (état de départ).
+3. Choisir une planète dans la liste : un **tableau** montre ses bâtiments avec leur niveau actuel. Saisir le
+   **niveau à atteindre** (case vide : pas d'objectif) ou cliquer sur **+1** (objectif = niveau actuel + 1 si la case est
+   vide, sinon objectif + 1 ; ✕ efface). Allumer l'interrupteur, *Enregistrer* : seule la planète affichée est
+   enregistrée, les autres gardent leurs objectifs. **Rien n'est construit tant que l'interrupteur est éteint** (état de départ).
 
 Règle : toutes les 5 minutes, pour chaque planète réglée, si la file de construction est libre, Bogam améliore le
 premier bâtiment de la liste dont le niveau est sous l'objectif **et que le jeu autorise tout de suite** (ressources
