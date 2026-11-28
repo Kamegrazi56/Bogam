@@ -109,4 +109,16 @@
   })();
   </script>
 {% endif %}
+
+  <section class="carte">
+    <h2>Rapport technique</h2>
+    <p>Pendant que le navigateur est ouvert, Bogam note les adresses contactées, les en-têtes de sécurité et les noms de cookies. Ce rapport sert à préparer l'affichage du jeu par proxy.</p>
+    <p><strong>Il ne contient aucun mot de passe, aucune valeur de cookie ni de paramètre, et aucun contenu de page.</strong></p>
+    {% if rapport_vide %}
+    <small>Rien d'enregistré pour l'instant : ouvrez le navigateur, connectez-vous au jeu, puis revenez ici.</small>
+    {% else %}
+    <p><a href="/ecran/rapport" target="_blank" rel="noopener">Ouvrir le rapport (texte à copier)</a></p>
+    <form method="post" action="/ecran/rapport/effacer"><button class="discret" type="submit">Effacer le rapport</button></form>
+    {% endif %}
+  </section>
 {% endblock %}

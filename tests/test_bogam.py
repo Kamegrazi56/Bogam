@@ -364,3 +364,68 @@ def test_reglages_n_affiche_pas_les_identifiants(client):
     c.post("/identifiants", data={"email": "a@b.fr", "mot_de_passe": "secret"})
     page = c.get("/reglages").text
     assert "secret" not in page and "a@b.fr" not in page
+
+
+# --- Rapport technique (sans rien de secret) -------------------------------------------------
+
+
+def test_rapport_adresses_sans_valeurs_ni_jetons():
+    from bogam.rapport import nettoyer_adresse
+    a = nettoyer_adresse("https://s1-fr.ogame.gameforge.com/game/index.php?page=ingame&token=ABCSECRET&component=x#frag")
+    assert a == "https://s1-fr.ogame.gameforge.com/game/index.php?component&page&token"
+    assert "ABCSECRET" not in a and "frag" not in a
+    b = nettoyer_adresse("https://x.test/api/users/0123456789abcdef0123456789abcdef/sessions")
+    assert b == "https://x.test/api/users/:id/sessions"
+    assert nettoyer_adresse("data:text/html;base64,SECRET") == "(data:)"
+
+
+def test_rapport_cookies_nom_et_attributs_seulement():
+    from bogam.rapport import cookie_sans_valeur
+    ligne = "PHPSESSID=VALEURSECRETE; Domain=gameforge.com; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=99"
+    texte = cookie_sans_valeur(ligne)
+    assert "VALEURSECRETE" not in texte and "Max-Age" not in texte
+    assert texte == "PHPSESSID ; Domain=gameforge.com ; Path=/ ; Secure ; HttpOnly ; SameSite=Strict"
+
+
+def test_rapport_complet_ne_contient_aucun_secret():
+    from bogam.rapport import Enregistreur
+    r = Enregistreur()
+    assert r.vide
+    r.noter_navigation("https://lobby.test/fr?jeton=SECRET1")
+    r.noter_reponse(
+        "GET", "document", "https://s1.test/game/index.php?page=a&tok=SECRET2", 200,
+        {"X-Frame-Options": "SAMEORIGIN", "Content-Security-Policy": "script-src 'nonce-SECRET3' 'self'",
+         "Set-Cookie": "sid=SECRET4; Path=/; Secure\nautre=SECRET5; SameSite=Lax", "Authorization": "Bearer SECRET6"},
+    )
+    r.noter_reponse("GET", "xhr", "https://s1.test/api/1/2", 302, {"Location": "https://s1.test/ailleurs?k=SECRET7"})
+    r.noter_reponse("GET", "xhr", "https://s1.test/api/3/4", 200, {})
+    r.noter_websocket("wss://chat.test/socket?auth=SECRET8")
+    texte = r.texte()
+    assert not r.vide
+    for secret in ("SECRET1", "SECRET2", "SECRET3", "SECRET4", "SECRET5", "SECRET6", "SECRET7", "SECRET8"):
+        assert secret not in texte
+    assert "SAMEORIGIN" in texte and "sid ; Path=/ ; Secure" in texte and "autre ; SameSite=Lax" in texte
+    assert "wss://chat.test/socket?auth" in texte and "/api/{n}/{n}" in texte and "×2" in texte
+    r.effacer()
+    assert r.vide
+
+
+def test_rapport_route_texte_et_effacement(ecran_factice):
+    c, faux = ecran_factice
+    assert "Rien d'enregistré" in c.get("/ecran").text
+    faux.rapport.noter_reponse("GET", "document", "https://s1.test/game/index.php?t=SECRET", 200, {})
+    page = c.get("/ecran").text
+    assert 'href="/ecran/rapport"' in page and "Effacer le rapport" in page
+    r = c.get("/ecran/rapport")
+    assert r.headers["content-type"].startswith("text/plain") and "SECRET" not in r.text
+    assert "https://s1.test/game/index.php?t" in r.text
+    assert c.post("/ecran/rapport/effacer", follow_redirects=False).status_code == 303
+    assert "Rien d'enregistré" in c.get("/ecran").text
+
+
+def test_rapport_plafond_de_memoire():
+    from bogam.rapport import Enregistreur, MAX_CLES
+    r = Enregistreur()
+    for i in range(MAX_CLES + 200):
+        r.noter_reponse("GET", "xhr", f"https://h.test/chemin-{i}x", 200, {})
+    assert len(r._requetes) == MAX_CLES

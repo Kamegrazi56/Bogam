@@ -16,6 +16,7 @@ import weakref
 from playwright.async_api import async_playwright
 
 from . import config, reglages
+from .rapport import Enregistreur
 
 LARGEUR, HAUTEUR = 1280, 720
 BOUTONS = {"left", "right", "middle"}
@@ -30,6 +31,7 @@ def _entier(valeur, minimum: int, maximum: int) -> int:
 class Ecran:
     def __init__(self) -> None:
         self.erreur = ""
+        self.rapport = Enregistreur()  # ce que le navigateur contacte (sans rien de secret)
         self._verrou = asyncio.Lock()  # démarrer / arrêter
         self._verrou_page = asyncio.Lock()  # changement de page suivie
         self._suivies: weakref.WeakSet = weakref.WeakSet()
@@ -53,6 +55,7 @@ class Ecran:
                 return
             await self._nettoyer()
             self.erreur = ""
+            self.rapport.effacer()
             try:
                 self._pw = await async_playwright().start()
                 self._navigateur = await self._pw.chromium.launch(headless=True)
@@ -61,8 +64,10 @@ class Ecran:
                     options["storage_state"] = str(config.fichier_session())
                 self._contexte = await self._navigateur.new_context(**options)
                 # Le jeu s'ouvre dans un nouvel onglet : on suit toujours le dernier ouvert.
-                self._contexte.on("page", lambda page: self._lancer(self._activer(page)))
+                self._contexte.on("page", lambda page: (self._suivre_reseau(page), self._lancer(self._activer(page))))
+                self._contexte.on("response", lambda r: self._lancer(self._noter_reponse(r)))
                 page = await self._contexte.new_page()
+                self._suivre_reseau(page)
                 await self._activer(page)
                 await page.goto(reglages.url_lobby(), wait_until="commit", timeout=30000)
             except Exception as erreur:  # le message est affiché à l'utilisateur
@@ -91,6 +96,19 @@ class Ecran:
         tache = asyncio.ensure_future(coroutine)
         self._taches.add(tache)
         tache.add_done_callback(self._taches.discard)
+
+    # --- rapport technique ------------------------------------------------------
+
+    def _suivre_reseau(self, page) -> None:
+        page.on("websocket", lambda ws: self.rapport.noter_websocket(ws.url))
+        page.on("framenavigated", lambda frame: self.rapport.noter_navigation(frame.url))
+
+    async def _noter_reponse(self, reponse) -> None:
+        with contextlib.suppress(Exception):  # le rapport ne doit jamais gêner le navigateur
+            requete = reponse.request
+            self.rapport.noter_reponse(
+                requete.method, requete.resource_type, reponse.url, reponse.status, await reponse.all_headers()
+            )
 
     # --- page suivie et flux d'images -------------------------------------------
 

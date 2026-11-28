@@ -38,6 +38,11 @@ le piloter à la main : clics, molette, clavier et collage (Ctrl+V).
 2. Cliquer sur l'image pour donner la main au clavier.
 3. *Fermer le navigateur* libère la mémoire du conteneur.
 
+**Rapport technique :** en bas de l'onglet, un lien ouvre un texte qui résume ce que le
+navigateur a contacté (adresses sans paramètres, en-têtes de sécurité, noms et attributs
+des cookies, WebSocket). Il ne contient jamais de valeur de cookie, de mot de passe, de
+paramètre ni de contenu de page. Il sert à préparer l'affichage du jeu par proxy.
+
 Si le jeu s'ouvre dans un nouvel onglet, l'écran suit automatiquement ce nouvel onglet.
 Attention : l'interface web n'a pas de mot de passe ; toute personne qui peut ouvrir
 le port 1020 peut voir et piloter ce navigateur. Bogam est prévu pour un réseau local :

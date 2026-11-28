@@ -3,7 +3,7 @@ import asyncio
 from pathlib import Path
 
 from fastapi import FastAPI, Form, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import RedirectResponse
+from fastapi.responses import PlainTextResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from . import config, lobby, reglages
@@ -71,8 +71,20 @@ def page_ecran(request: Request):
     return modeles.TemplateResponse(
         request,
         "ecran.html",
-        {"onglet": "ecran", "actif": ecran.actif, "erreur": ecran.erreur},
+        {"onglet": "ecran", "actif": ecran.actif, "erreur": ecran.erreur, "rapport_vide": ecran.rapport.vide},
     )
+
+
+@app.get("/ecran/rapport")
+def rapport_technique():
+    """Texte à copier dans la tâche : voir `bogam/rapport.py` pour ce qu'il contient (et ne contient pas)."""
+    return PlainTextResponse(ecran.rapport.texte(), headers={"Cache-Control": "no-store"})
+
+
+@app.post("/ecran/rapport/effacer")
+def rapport_effacer():
+    ecran.rapport.effacer()
+    return RedirectResponse("/ecran", status_code=303)
 
 
 @app.post("/ecran/demarrer")
