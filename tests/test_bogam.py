@@ -276,3 +276,66 @@ def test_reel_ecran_clic_et_clavier(tmp_path, monkeypatch):
         assert fin  # le flux est bien signalé comme terminé
 
     asyncio.run(scenario())
+
+
+# --- Réglages JSON ---------------------------------------------------------------------
+
+
+def test_reglages_fichiers_par_defaut_crees(client):
+    c, _, dossier = client
+    page = c.get("/reglages").text
+    assert "reglages.json" in page and "compte_principal.json" in page
+    assert (dossier / "reglages" / "reglages.json").exists()
+    assert (dossier / "reglages" / "compte_principal.json").exists()
+
+
+def test_reglages_enregistrement_valide(client):
+    c, _, dossier = client
+    r = c.post("/reglages", data={"fichier": "reglages.json", "contenu": '{"lobby_url": "https://exemple.test/fr/"}'},
+               follow_redirects=False)
+    assert r.status_code == 303
+    assert '"https://exemple.test/fr/"' in (dossier / "reglages" / "reglages.json").read_text(encoding="utf-8")
+    assert stat.S_IMODE(os.stat(dossier / "reglages" / "reglages.json").st_mode) == 0o600
+    assert "Réglages enregistrés." in c.get("/reglages?fichier=reglages.json&ok=1").text
+
+
+def test_reglages_json_invalide_refuse_sans_ecraser(client):
+    c, _, dossier = client
+    c.get("/reglages")
+    avant = (dossier / "reglages" / "reglages.json").read_text(encoding="utf-8")
+    r = c.post("/reglages", data={"fichier": "reglages.json", "contenu": "{pas du json"})
+    assert r.status_code == 400
+    assert "JSON invalide" in r.text and "{pas du json" in r.text  # le texte saisi est conservé
+    assert (dossier / "reglages" / "reglages.json").read_text(encoding="utf-8") == avant
+
+
+def test_reglages_doit_etre_un_objet_et_url_valide(client):
+    c, _, _ = client
+    assert c.post("/reglages", data={"fichier": "reglages.json", "contenu": "[1]"}).status_code == 400
+    r = c.post("/reglages", data={"fichier": "reglages.json", "contenu": '{"lobby_url": "javascript:1"}'})
+    assert r.status_code == 400 and "lobby_url" in r.text
+
+
+def test_reglages_nom_de_fichier_dangereux_refuse(client):
+    c, _, dossier = client
+    for nom in ("../identifiants.json", "inconnu.json", "a/b.json"):
+        r = c.post("/reglages", data={"fichier": nom, "contenu": "{}"})
+        assert r.status_code == 400
+    assert not (dossier / "identifiants.json").exists()
+
+
+def test_reglages_defaut_et_url_lobby_a_chaud(client):
+    c, _, _ = client
+    from bogam import config, reglages
+    assert reglages.url_lobby() == config.LOBBY_URL  # pas de fichier : valeur par défaut
+    c.post("/reglages", data={"fichier": "reglages.json", "contenu": '{"lobby_url": "https://exemple.test/fr/"}'})
+    assert reglages.url_lobby() == "https://exemple.test/fr/"  # pris en compte sans redémarrage
+    c.post("/reglages/defaut", data={"fichier": "reglages.json"})
+    assert reglages.url_lobby() == config.LOBBY_URL
+
+
+def test_reglages_n_affiche_pas_les_identifiants(client):
+    c, _, _ = client
+    c.post("/identifiants", data={"email": "a@b.fr", "mot_de_passe": "secret"})
+    page = c.get("/reglages").text
+    assert "secret" not in page and "identifiants.json" not in page

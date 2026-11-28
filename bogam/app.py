@@ -6,7 +6,7 @@ from fastapi import FastAPI, Form, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
 
-from . import config, lobby
+from . import config, lobby, reglages
 from .ecran import decoder, ecran
 
 app = FastAPI(title="Bogam")
@@ -113,3 +113,51 @@ async def ecran_flux(websocket: WebSocket):
     finally:
         envoi.cancel()
         ecran.desabonner(file)
+
+
+# --- Onglet « Réglages » : fichiers JSON modifiables ---------------------------------
+
+
+def _page_reglages(request: Request, fichier: str, contenu: str | None = None,
+                   erreur: str = "", message: str = "", code: int = 200):
+    fichiers = reglages.noms()
+    if fichier not in fichiers:
+        fichier = reglages.FICHIER_GENERAL
+    return modeles.TemplateResponse(
+        request,
+        "reglages.html",
+        {
+            "onglet": "reglages",
+            "fichiers": fichiers,
+            "fichier": fichier,
+            "contenu": reglages.lire_texte(fichier) if contenu is None else contenu,
+            "effets": reglages.EFFETS.get(fichier, []),
+            "defaut_possible": fichier in reglages.DEFAUTS,
+            "erreur": erreur,
+            "message": message,
+        },
+        status_code=code,
+    )
+
+
+@app.get("/reglages")
+def page_reglages(request: Request, fichier: str = reglages.FICHIER_GENERAL, ok: int = 0):
+    return _page_reglages(request, fichier, message="Réglages enregistrés." if ok else "")
+
+
+@app.post("/reglages")
+def enregistrer_reglages(request: Request, fichier: str = Form(...), contenu: str = Form(...)):
+    try:
+        reglages.enregistrer(fichier, contenu)
+    except reglages.ErreurReglages as e:
+        return _page_reglages(request, fichier, contenu=contenu, erreur=str(e), code=400)
+    return RedirectResponse(f"/reglages?fichier={fichier}&ok=1", status_code=303)
+
+
+@app.post("/reglages/defaut")
+def reglages_par_defaut(request: Request, fichier: str = Form(...)):
+    try:
+        reglages.restaurer_defaut(fichier)
+    except reglages.ErreurReglages as e:
+        return _page_reglages(request, fichier, erreur=str(e), code=400)
+    return RedirectResponse(f"/reglages?fichier={fichier}&ok=1", status_code=303)

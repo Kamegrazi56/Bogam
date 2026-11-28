@@ -15,7 +15,7 @@ import weakref
 
 from playwright.async_api import async_playwright
 
-from . import config
+from . import config, reglages
 
 LARGEUR, HAUTEUR = 1280, 720
 BOUTONS = {"left", "right", "middle"}
@@ -64,7 +64,7 @@ class Ecran:
                 self._contexte.on("page", lambda page: self._lancer(self._activer(page)))
                 page = await self._contexte.new_page()
                 await self._activer(page)
-                await page.goto(config.LOBBY_URL, wait_until="commit", timeout=30000)
+                await page.goto(reglages.url_lobby(), wait_until="commit", timeout=30000)
             except Exception as erreur:  # le message est affiché à l'utilisateur
                 self.erreur = f"Impossible d'ouvrir l'écran : {type(erreur).__name__}."
                 await self._nettoyer()
@@ -134,7 +134,7 @@ class Ecran:
             else:
                 nouvelle = await self._contexte.new_page()
                 await self._activer(nouvelle)
-                await nouvelle.goto(config.LOBBY_URL, wait_until="commit", timeout=30000)
+                await nouvelle.goto(reglages.url_lobby(), wait_until="commit", timeout=30000)
         except Exception:
             pass
 

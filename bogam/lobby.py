@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from playwright.async_api import TimeoutError as DelaiDepasse
 from playwright.async_api import async_playwright
 
-from . import config, humain
+from . import config, humain, reglages
 
 
 @dataclass
@@ -29,7 +29,7 @@ async def se_connecter(email: str, mot_de_passe: str) -> Resultat:
         try:
             contexte = await navigateur.new_context(locale="fr-FR")
             page = await contexte.new_page()
-            await page.goto(config.LOBBY_URL, wait_until="networkidle", timeout=60000)
+            await page.goto(reglages.url_lobby(), wait_until="networkidle", timeout=60000)
             await humain.pause()
 
             bouton_cookies = page.get_by_role("button", name="Accepter les cookies")

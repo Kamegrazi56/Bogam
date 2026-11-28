@@ -19,6 +19,8 @@
     nav a { padding: .4rem .9rem; border-radius: 6px; background: #1a2233; color: #9aa4b8; text-decoration: none; }
     nav a.actif { background: #2f7de1; color: white; }
     main.large { max-width: 1320px; }
+    textarea { width: 100%; box-sizing: border-box; min-height: 16rem; padding: .5rem; border-radius: 6px; border: 1px solid #3a4560; background: #0e1320; color: inherit; font-family: ui-monospace, monospace; }
+    select { padding: .4rem; border-radius: 6px; border: 1px solid #3a4560; background: #0e1320; color: inherit; }
     small { color: #9aa4b8; }
   </style>
 </head>
@@ -28,6 +30,7 @@
   <nav>
     <a href="/" class="{{ 'actif' if onglet == 'connexion' }}">Connexion</a>
     <a href="/ecran" class="{{ 'actif' if onglet == 'ecran' }}">Écran</a>
+    <a href="/reglages" class="{{ 'actif' if onglet == 'reglages' }}">Réglages</a>
   </nav>
 {% block contenu %}{% endblock %}
 </main>

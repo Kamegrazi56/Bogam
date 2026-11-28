@@ -42,6 +42,18 @@ Si le jeu s'ouvre dans un nouvel onglet, l'écran suit automatiquement ce nouvel
 Attention : l'interface web n'a pas de mot de passe ; toute personne qui peut ouvrir
 le port 1020 peut voir et piloter ce navigateur.
 
+## Onglet « Réglages »
+
+L'onglet **Réglages** (`/reglages`) permet de modifier des fichiers JSON enregistrés
+dans `/data/reglages/` : `reglages.json` (général) et `compte_principal.json` (compte).
+Le contenu est vérifié avant l'enregistrement ; s'il est invalide, rien n'est écrasé.
+Une modification est prise en compte tout de suite, sans redémarrage.
+
+Aujourd'hui, seul `lobby_url` (dans `reglages.json`) a un effet : l'adresse du lobby
+utilisée par la connexion et par l'onglet Écran. Les identifiants et la session restent
+dans leurs fichiers à part (`identifiants.json`, `session.json`) et ne sont pas
+affichés dans cet onglet.
+
 ## Publication de l'image
 
 Le workflow `.github/workflows/docker-publish.yml` construit l'image à chaque
