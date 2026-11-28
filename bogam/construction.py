@@ -360,11 +360,18 @@ async def passage(contexte, hote: str) -> int:
                 await bouton.click(timeout=8000)
                 await page.wait_for_timeout(3000)
                 # On recharge la page pour lire l'état réel. OBSERVÉ (28/11/2026) : une amélioration de bas niveau dure
-                # environ 1 seconde ; la file est alors déjà libre mais le niveau a monté (Centrale solaire 2 → 3).
-                await page.reload(wait_until="load", timeout=45000)
-                verif = await lire_page(page)
-                apres = next((b["niveau"] for b in verif["batiments"] if b["id"] == choix["id"]), None)
-                occupee = verif["files"].get(FILE_DE_PAGE[nom_page]) == "occupee"
+                # environ 1 seconde ; la file est alors déjà libre et le niveau a monté (Centrale solaire 2 → 3), MAIS le
+                # jeu n'actualise parfois le niveau qu'à la requête suivante : on relit donc une seconde fois avant de conclure.
+                occupee, apres = False, None
+                for controle in range(2):
+                    await page.reload(wait_until="load", timeout=45000)
+                    verif = await lire_page(page)
+                    apres = next((b["niveau"] for b in verif["batiments"] if b["id"] == choix["id"]), None)
+                    occupee = verif["files"].get(FILE_DE_PAGE[nom_page]) == "occupee"
+                    if occupee or (apres is not None and apres > choix["niveau"]):
+                        break
+                    if controle == 0:
+                        await page.wait_for_timeout(3000)
                 if occupee or (apres is not None and apres > choix["niveau"]):
                     lancees += 1
                     suite = "en cours" if occupee else f"terminée, niveau {apres}"
