@@ -481,3 +481,24 @@ def test_acces_la_page_de_reglages_propose_de_changer_le_mot_de_passe(client):
     page = c.get("/reglages").text
     assert "Mot de passe de l'interface" in page and 'action="/acces/changer"' in page
     assert MDP not in page
+
+
+def test_deconnexion_efface_vraiment_le_cookie(neuf):
+    c, _, _ = neuf
+    c.post("/acces", data={"mot_de_passe": MDP, "confirmation": MDP})
+    assert c.get("/reglages", follow_redirects=False).status_code == 200
+    r = c.post("/acces/deconnexion", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/acces"
+    cookie = r.headers["set-cookie"].lower()
+    assert "bogam_acces=" in cookie and "max-age=0" in cookie  # le navigateur doit l'effacer
+    assert c.cookies.get("bogam_acces") is None
+    assert c.get("/reglages", follow_redirects=False).status_code == 303
+
+
+def test_deconnexion_efface_aussi_un_cookie_perime(neuf):
+    c, _, _ = neuf
+    c.post("/acces", data={"mot_de_passe": MDP, "confirmation": MDP})
+    c.cookies.clear()
+    c.cookies.set("bogam_acces", "perime.ou.faux", domain="testserver", path="/")
+    r = c.post("/acces/deconnexion", follow_redirects=False)
+    assert r.status_code == 303 and "max-age=0" in r.headers["set-cookie"].lower()

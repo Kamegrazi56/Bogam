@@ -13,10 +13,14 @@ app = FastAPI(title="Bogam")
 modeles = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
 
+# La déconnexion reste toujours atteignable : elle efface le cookie, même périmé ou invalide.
+CHEMINS_LIBRES = {"/acces", "/acces/deconnexion"}
+
+
 @app.middleware("http")
 async def exiger_acces(request: Request, suite):
     """Tout est protégé par le mot de passe, sauf la page d'accès elle-même."""
-    if request.url.path != "/acces" and not acces.session_valide(request.cookies.get(acces.NOM_COOKIE)):
+    if request.url.path not in CHEMINS_LIBRES and not acces.session_valide(request.cookies.get(acces.NOM_COOKIE)):
         return RedirectResponse("/acces", status_code=303)
     return await suite(request)
 
@@ -230,7 +234,7 @@ async def valider_acces(request: Request):
 @app.post("/acces/deconnexion")
 def deconnexion():
     reponse = RedirectResponse("/acces", status_code=303)
-    reponse.delete_cookie(acces.NOM_COOKIE)
+    reponse.delete_cookie(acces.NOM_COOKIE, httponly=True, samesite="strict")
     return reponse
 
 
