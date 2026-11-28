@@ -1,13 +1,15 @@
 """Lancement automatique d'un serveur depuis le lobby Ogame.
 
 Principe : quand le navigateur de l'onglet « Écran » est sur le lobby ET connecté, Bogam cherche
-dans la page le texte du nom de serveur saisi dans les réglages, puis clique sur le bouton
-« Jouer » de la même ligne.
+dans la page le nom de serveur saisi dans les réglages, puis clique sur le bouton « Jouer » du même bloc.
 
-Ce qui n'a PAS pu être observé sur le vrai site (pas de compte à disposition) : la structure
-exacte de la liste des comptes après connexion. On ne suppose donc que deux choses : le nom du
-serveur est écrit en toutes lettres dans la page, et un bouton ou lien « Jouer » se trouve dans le
-même bloc que ce nom (et un seul « Jouer » dans ce bloc). Si ce n'est pas le cas, rien n'est cliqué et l'onglet Écran l'indique.
+Ce qui a été OBSERVÉ sur le vrai lobby (capture d'écran de la page /fr_FR/hub, connecté) : un bloc
+avec un grand bouton vert « Jouer » et, juste dessous, un encart « Dernière partie » dont le texte
+est « Galileo – Joueurs : 827 » : le nom est donc suivi d'un tiret et du nombre de joueurs, il n'est
+pas écrit seul. Le bouton « Jouer » lance cette dernière partie.
+Ce qui n'a PAS été observé : le code HTML exact de ce bloc, ni la page de choix d'un autre compte.
+On suppose seulement qu'il y a un seul bouton ou lien « Jouer » (texte exact) dans le même bloc que
+le nom. Si le serveur demandé n'est pas affiché, ou autrement, rien n'est cliqué et l'onglet Écran l'indique.
 """
 import re
 
@@ -21,13 +23,18 @@ _JOUER = f"(.//button[normalize-space()='{MOTS_BOUTON}'] | .//a[normalize-space(
 _BLOC = f"xpath=ancestor::*[count({_JOUER})=1][1]"
 
 
+def motif_nom(nom: str) -> re.Pattern:
+    """Le nom entier (pas le début d'un autre nom), seul ou suivi d'un séparateur : « Galileo », « Galileo – Joueurs : 827 »."""
+    return re.compile(rf"(?<!\w){re.escape(nom)}(?=\s*(?:[–—\-|:(]|$))", re.I)
+
+
 async def lancer(page, nom: str) -> bool:
     """Clique sur « Jouer » à côté de `nom`. Renvoie True si le clic a été fait."""
     nom = nom.strip()
     if not nom or page.is_closed():
         return False
     try:
-        texte = page.get_by_text(re.compile(rf"^\s*{re.escape(nom)}\s*$", re.I)).first
+        texte = page.get_by_text(motif_nom(nom)).first
         if not await texte.count():
             return False
         bouton = (

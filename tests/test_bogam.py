@@ -790,3 +790,50 @@ def test_demarrage_de_l_application_declenche_la_reprise_et_survit_a_un_echec(cl
     with TestClient(appli.app) as avec_cycle_de_vie:  # `with` : exécute le démarrage de l'application
         assert avec_cycle_de_vie.get("/").status_code == 200  # l'interface démarre malgré l'échec
     assert appels == [1]
+
+
+# --- Lancement sur la vraie structure du lobby (GRAZI-70) -------------------------------------
+
+
+def test_motif_nom_accepte_le_texte_reel_du_lobby_et_refuse_les_autres_noms():
+    from bogam.lancement import motif_nom
+    m = motif_nom("Galileo")
+    assert m.search("Galileo – Joueurs : 827") and m.search("galileo") and m.search("Dernière partie Galileo – Joueurs : 827")
+    assert m.search("Galileo - Joueurs : 827") and m.search("  Galileo  ")
+    assert not m.search("Galileo 2 – Joueurs : 12")  # un autre serveur
+    assert not m.search("Galileos – Joueurs : 5") and not m.search("NouveauGalileo – Joueurs : 5")
+    assert not m.search("Andromeda – Joueurs : 827")
+
+
+@pytest.mark.skipif(not os.environ.get("BOGAM_TEST_NAVIGATEUR"), reason="test réel : BOGAM_TEST_NAVIGATEUR=1 (Chromium requis)")
+def test_reel_lancement_sur_la_structure_observee_du_lobby():
+    """Vrai Chromium sur une page qui imite ce qui a été VU sur le lobby (bouton vert « Jouer » + « Dernière partie »)."""
+    from playwright.async_api import async_playwright
+    from bogam import lancement
+
+    def page_lobby(dernier):
+        return (
+            "<body>"
+            "<div class=gauche><a href='#' onclick=\"document.title='MAINTENANT'\">Jouer maintenant !</a></div>"
+            "<div class=bloc><button onclick=\"document.title='JOUER'\">Jouer</button>"
+            f"<div class=derniere><b>Dernière partie</b><small>{dernier}</small></div></div>"
+            "<div class=news>Actualités : Galileo est en fête</div>"
+            "</body>"
+        )
+
+    async def scenario():
+        async with async_playwright() as p:
+            nav = await p.chromium.launch(headless=True)
+            try:
+                page = await nav.new_page()
+                await page.set_content(page_lobby("Galileo – Joueurs : 827"))
+                assert await lancement.lancer(page, "Galileo") is True and await page.title() == "JOUER"
+                await page.set_content(page_lobby("Galileo 2 – Joueurs : 12"))  # autre serveur
+                assert await lancement.lancer(page, "Galileo") is False and await page.title() == ""
+                await page.set_content(page_lobby("Andromeda – Joueurs : 40"))
+                assert await lancement.lancer(page, "Galileo") is False and await page.title() == ""
+                assert await lancement.lancer(page, "Andromeda") is True and await page.title() == "JOUER"
+            finally:
+                await nav.close()
+
+    asyncio.run(scenario())
