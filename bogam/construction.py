@@ -278,6 +278,7 @@ def choisir(batiments: list[dict], objectifs_planete: dict, ordre: list[str], fi
 # --- Journal (en mémoire : ce que Bogam a fait récemment) -------------------------------
 
 journal: list[str] = []
+_derniere_decision: dict[tuple[str, str], str] = {}  # (planète, page) -> dernière raison notée, pour ne pas répéter la même ligne
 etat_lecture = {"texte": "", "en_cours": False}
 
 
@@ -346,7 +347,11 @@ async def passage(contexte, hote: str) -> int:
                 lu = await lire_page(page)
                 choix, raison = choisir(lu["batiments"], objs, ordre, lu["files"], FILE_DE_PAGE[nom_page])
                 if choix is None:
+                    if _derniere_decision.get((cp, nom_page)) != raison:  # une ligne seulement quand la situation change
+                        _derniere_decision[(cp, nom_page)] = raison
+                        noter(f"{planete['nom']} ({TITRE_PAGE[nom_page]}) : rien à construire — {raison}.")
                     continue
+                _derniere_decision.pop((cp, nom_page), None)
                 bouton = page.locator(f"li.technology[data-technology='{choix['id']}'] button.upgrade")
                 if await bouton.count() != 1:
                     noter(f"{planete['nom']} : bouton introuvable pour {choix['nom']}, rien fait.")
@@ -354,13 +359,18 @@ async def passage(contexte, hote: str) -> int:
                 await humain.pause()
                 await bouton.click(timeout=8000)
                 await page.wait_for_timeout(3000)
+                # On recharge la page pour lire l'état réel. OBSERVÉ (28/11/2026) : une amélioration de bas niveau dure
+                # environ 1 seconde ; la file est alors déjà libre mais le niveau a monté (Centrale solaire 2 → 3).
+                await page.reload(wait_until="load", timeout=45000)
                 verif = await lire_page(page)
+                apres = next((b["niveau"] for b in verif["batiments"] if b["id"] == choix["id"]), None)
                 occupee = verif["files"].get(FILE_DE_PAGE[nom_page]) == "occupee"
-                if occupee:
+                if occupee or (apres is not None and apres > choix["niveau"]):
                     lancees += 1
-                    noter(f"{planete['nom']} ({TITRE_PAGE[nom_page]}) : construction lancée — {raison}.")
+                    suite = "en cours" if occupee else f"terminée, niveau {apres}"
+                    noter(f"{planete['nom']} ({TITRE_PAGE[nom_page]}) : construction lancée ({suite}) — {raison}.")
                 else:
-                    noter(f"{planete['nom']} : clic sur {choix['nom']} fait, mais le jeu n'affiche pas de construction en cours.")
+                    noter(f"{planete['nom']} : clic sur {choix['nom']} fait, mais ni construction en cours ni niveau en hausse : à vérifier dans le jeu.")
     finally:
         await page.close()
     return lancees

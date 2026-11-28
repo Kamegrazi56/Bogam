@@ -1240,6 +1240,7 @@ def test_passage_clique_une_seule_fois_le_bon_bouton(client, monkeypatch):
         url = ""
 
         async def goto(self, url, **_): visitees.append(url); self.url = url
+        async def reload(self, **_): pass
         def locator(self, sel): return Bouton(sel)
         async def wait_for_timeout(self, _): pass
         async def close(self): pass
@@ -1500,3 +1501,71 @@ def test_lecture_reessaie_quand_la_page_change_pendant_la_lecture(client):
     with pytest.raises(RuntimeError):  # une autre erreur n'est pas réessayée
         asyncio.run(c.lire_page(page))
     assert page.appels == 1
+
+
+def test_passage_ecrit_pourquoi_il_ne_construit_rien_sans_se_repeter(client, monkeypatch):
+    import asyncio
+    from bogam import construction as c
+
+    c.journal.clear()
+    c._derniere_decision.clear()
+    c.enregistrer_catalogue([{**CATALOGUE_TEST[0], "batiments": [{"id": "2", "nom": "Mine de cristal", "page": "supplies", "niveau": 39}]}])
+    c.enregistrer_objectifs(True, {"niveau-111-2": "40"})
+
+    class Page:
+        url = ""
+        async def goto(self, url, **_): self.url = url
+        def locator(self, sel): raise AssertionError("aucun clic attendu")
+        async def close(self): pass
+
+    class Contexte:
+        async def new_page(self): return Page()
+
+    async def occupee(page):
+        return {"batiments": [_bat("2", "Mine de cristal", 39)], "files": {"batiments": "occupee", "vie": "inconnue"}}
+
+    async def sans_pause(*_, **__): pass
+
+    monkeypatch.setattr(c, "lire_page", occupee)
+    monkeypatch.setattr(c.humain, "pause", sans_pause)
+    for _ in range(3):
+        asyncio.run(c.passage(Contexte(), "s1-fr.ogame.gameforge.com"))
+    lignes = [l for l in c.journal if "rien à construire" in l]
+    assert len(lignes) == 1 and "déjà en cours" in lignes[0]  # trois passages identiques : une seule ligne
+
+
+def test_passage_reconnait_une_construction_instantanee(client, monkeypatch):
+    """OBSERVÉ : une amélioration de bas niveau dure ~1 s ; après le clic la file est déjà libre mais le niveau a monté."""
+    import asyncio
+    from bogam import construction as c
+
+    c.journal.clear()
+    c._derniere_decision.clear()
+    c.enregistrer_catalogue([{**CATALOGUE_TEST[0], "batiments": [{"id": "4", "nom": "Centrale électrique solaire", "page": "supplies", "niveau": 2}]}])
+    c.enregistrer_objectifs(True, {"niveau-111-4": "3"})
+    etat = {"clique": False}
+
+    class Bouton:
+        async def count(self): return 1
+        async def click(self, timeout=0): etat["clique"] = True
+
+    class Page:
+        url = ""
+        async def goto(self, url, **_): self.url = url
+        async def reload(self, **_): pass
+        def locator(self, sel): return Bouton()
+        async def wait_for_timeout(self, _): pass
+        async def close(self): pass
+
+    class Contexte:
+        async def new_page(self): return Page()
+
+    async def lire(page):
+        return {"batiments": [_bat("4", "Centrale électrique solaire", 3 if etat["clique"] else 2)], "files": {"batiments": "libre", "vie": "inconnue"}}
+
+    async def sans_pause(*_, **__): pass
+
+    monkeypatch.setattr(c, "lire_page", lire)
+    monkeypatch.setattr(c.humain, "pause", sans_pause)
+    assert asyncio.run(c.passage(Contexte(), "s1-fr.ogame.gameforge.com")) == 1
+    assert any("construction lancée (terminée, niveau 3)" in l for l in c.journal)

@@ -137,9 +137,11 @@ suffisantes). Un bâtiment trop cher est sauté jusqu'à ce qu'il soit abordable
 navigateur invisible : il ne gêne pas l'écran de l'onglet Écran. Le journal en bas de la page montre ce qui a été fait
 (il est vidé au redémarrage).
 
-**Vu sur le vrai jeu** (lecture seule, 28/11/2026) : structure des pages, files libres, boutons « Développer ».
-**Pas encore vu** : l'aspect d'une file occupée et la réponse du jeu après le clic (une file dont l'état n'est pas
-lisible est traitée comme occupée) ; le premier vrai clic de construction reste donc à constater.
+**Vu sur le vrai jeu** (28/11/2026) : structure des pages, files libres, boutons « Développer », et un vrai clic de
+construction fait par Bogam (Centrale électrique solaire, niveau 2 → 3). Une amélioration de bas niveau dure environ 1
+seconde : après le clic, Bogam recharge la page et compte la construction comme réussie si la file est occupée **ou**
+si le niveau a monté. **Pas encore vu** : l'aspect d'une file occupée (une file dont l'état n'est pas lisible est
+traitée comme occupée). Le journal explique chaque décision (« rien à construire : … ») sans se répéter.
 
 ## Onglet « Jeu » (expérimental)
 
