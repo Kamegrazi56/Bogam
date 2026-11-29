@@ -337,6 +337,21 @@ destination est bien **une lune** aux bonnes coordonnées, la mission, la vitess
 ont quitté la lune. Si ce n'est pas le cas, il se **suspend** jusqu'à ce que la page soit enregistrée de nouveau.
 Si tous les slots de flotte sont pris, la flotte ne peut pas repartir : c'est écrit dans le journal.
 
+**Sécurité contre les attaques (GRAZI-91).** Quand la banque est **à quai** (le dernier passage a vu des vaisseaux des types cochés sur une
+lune du trajet), Bogam regarde **toutes les 20 à 40 secondes** (délai tiré au hasard) si le jeu annonce une attaque. Il lit d'abord le petit
+compteur d'alertes du jeu (`hostile`) ; s'il est à zéro, il ne fait rien d'autre. Sinon il lit la liste des événements (la même que celle
+des flottes en vol) et ne retient que les flottes **ennemies** en **attaque** ou **attaque groupée**, **à l'aller**, qui visent **une lune** du trajet. Si la banque est bien sur cette lune, elle **repart tout de suite** vers une autre lune tirée au hasard (de préférence une
+lune qui n'est pas elle-même attaquée), avec le même envoi et les mêmes vérifications que le passage normal. L'attaque est prioritaire :
+elle n'attend pas les autres travaux automatiques (constructions, expéditions…). L'alerte et le départ sont écrits dans le journal.
+Rien n'est lu quand la banque n'est pas à quai, ni quand l'interrupteur est éteint ; le planning (ou « hors planning ») et le bouton On/Off
+sont respectés. Espionnage, attaque sur une planète, flotte amie ou retour d'une flotte ennemie ne déclenchent rien.
+Limite : la banque est repérée « à quai » par le passage normal (délai réglé dans la carte du haut) ; une banque arrivée entre deux passages
+n'est surveillée qu'à partir du passage suivant, qui la renvoie de toute façon. Si tous les slots de flotte sont pris, elle ne peut pas
+partir : c'est écrit dans le journal.
+Vérifié en vrai (29/11/2026, en lecture seule) : le compteur `hostile` et la liste des événements (mise en page des lignes, mission, heure d'arrivée,
+destination). **Pas observé** : une vraie ligne d'attaque ennemie (aucune n'était en cours) — la lecture suppose la même mise en page que
+les lignes observées avec la classe `hostile`, missions 1 (attaque) et 2 (attaque groupée) ; à valider avec votre banque.
+
 Vérifié en vrai (29/11/2026, en lecture seule) : la page Mouvements de flotte (votre banque : mission Stationner, de lune à lune), la page
 Flotte d'une lune et ses champs, le sélecteur de vitesse (10 pas de 10 % à 100 %, utilisable après le choix de la mission ; la durée affichée change, rien n'a été envoyé). **Pas encore vérifié en vrai** : aucun envoi n'a été fait avec cette fonctionnalité (à valider avec le bot,
 d'abord avec une petite flotte).

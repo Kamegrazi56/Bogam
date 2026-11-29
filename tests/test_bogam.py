@@ -4510,3 +4510,262 @@ def test_banque_preparer_envoi_regle_la_vitesse_apres_la_mission_et_avant_le_cha
     etat["vitesse"] = 3  # le jeu affiche une autre vitesse que celle voulue : refusé avant d'envoyer
     with pytest.raises(bf.EnvoiRefuse, match="60 %"):
         asyncio.run(bf.preparer_envoi(_PageEnvoiBanque(), {"202": 5}, (3, 190, 15), 6))
+
+
+# --- Banque flotte : sécurité, repartir si la lune est attaquée (GRAZI-91) ---------------------------------------------
+
+
+def _ligne_evenement(numero, mission, classe="hostile", retour="false", coord="[2:98:15]", icone="moon", arrivee=1795977457):
+    """Une ligne de la liste des événements, avec la mise en page OBSERVÉE sur la banque (29/11/2026) ; seule la classe « hostile » est supposée."""
+    return f"""<tr class="eventFleet" id="eventRow-{numero}"
+    data-mission-type="{mission}"
+    data-return-flight="{retour}"
+    data-arrival-time="{arrivee}"
+>
+        <td class="countDown">
+        <span id="counter-eventlist-{numero}" class="{classe} textBeefy">Chargement...</span>
+    </td>
+    <td class="arrivalTime">19:37:37 </td>
+    <td class="originFleet"><figure class="planetIcon planet"></figure>Colonie</td>
+    <td class="coordsOrigin"><a href="x" target="_top">[9:9:9]</a></td>
+    <td class="detailsFleet"><span>12</span></td>
+    <td class="destFleet"><figure class="planetIcon {icone} tooltip js_hideTipOnMobile" title="x"></figure>x</td>
+    <td class="destCoords">
+    <a href="x" target="_top">
+        {coord}
+    </a>
+</td>
+</tr>
+"""
+
+
+def _reponse_evenements(*lignes):
+    import json
+    return json.dumps({"content": {"eventlist": '<table id="eventContent"><tbody>' + "".join(lignes) + "</tbody></table>"}, "target": "eventlist"})
+
+
+LUNES_SECURITE = [
+    {"cp": "11", "nom": "Lune de G2-98", "coord": "[2:98:15]"},
+    {"cp": "12", "nom": "Lune de Colonie", "coord": "[2:179:15]"},
+    {"cp": "14", "nom": "Lune de G3-190", "coord": "[3:190:15]"},
+]
+
+
+def test_banque_securite_seule_une_attaque_hostile_sur_une_lune_du_trajet_compte():
+    from bogam import banque_flotte as bf
+
+    def n(*lignes):
+        return [(a["id"], a["mission"], a["lune"]["cp"]) for a in bf.attaques_sur_lunes(_reponse_evenements_html(*lignes), LUNES_SECURITE)]
+
+    def _reponse_evenements_html(*lignes):
+        return "".join(lignes)
+
+    assert n(_ligne_evenement(1, 1)) == [("1", 1, "11")]  # attaque sur la lune de la banque
+    assert n(_ligne_evenement(2, 2, coord="[3:190:15]")) == [("2", 2, "14")]  # attaque groupée sur une autre lune du trajet
+    assert n(_ligne_evenement(3, 6)) == []  # espionnage
+    assert n(_ligne_evenement(4, 1, icone="planet")) == []  # attaque sur la PLANÈTE (mêmes coordonnées que la lune)
+    assert n(_ligne_evenement(5, 1, coord="[7:7:7]")) == []  # une lune qui n'est pas dans le trajet
+    assert n(_ligne_evenement(6, 1, classe="friendly")) == [] and n(_ligne_evenement(7, 1, classe="neutral")) == []  # propre flotte
+    assert n(_ligne_evenement(8, 1, retour="true")) == []  # une flotte ennemie qui rentre n'attaque pas
+    assert n(_ligne_evenement(9, 4, classe="friendly", coord="[3:190:15]")) == []  # la banque elle-même qui arrive
+    assert n("", _ligne_evenement(10, 1, arrivee=2000), _ligne_evenement(11, 2, arrivee=1000)) == [("11", 2, "11"), ("10", 1, "11")]  # la plus proche d'abord
+    assert bf.attaques_sur_lunes("", LUNES_SECURITE) == []
+
+
+def test_banque_securite_lecture_des_reponses_du_jeu():
+    from bogam import banque_flotte as bf
+
+    assert bf.nombre_hostiles('{"components":[],"hostile":0,"neutral":5,"friendly":9}') == 0
+    assert bf.nombre_hostiles('{"hostile":2}') == 2
+    assert bf.nombre_hostiles("<html>connexion</html>") is None and bf.nombre_hostiles('{"hostile":"2"}') is None
+    assert bf.html_evenements(_reponse_evenements(_ligne_evenement(1, 1))).count("eventFleet") == 1
+    assert bf.html_evenements("pas du json") is None and bf.html_evenements('{"content":{}}') is None
+    assert 20 <= bf.delai_surveillance() <= 40
+
+
+class _ReponseJeu:
+    def __init__(self, texte, ok=True): self._t, self.ok = texte, ok
+    async def text(self): return self._t
+
+
+class _ContexteLecture:
+    """Contexte du joueur : `request.get` renvoie le petit compteur puis la liste des événements."""
+
+    def __init__(self, hostiles, evenements, ok=True):
+        import json
+        self.adresses, self._ok = [], ok
+        self._reponses = {"fetchEventBox": json.dumps({"components": [], "hostile": hostiles, "neutral": 5, "friendly": 9}), "catchEvents": evenements}
+        self.request = self
+
+    async def get(self, adresse, **_):
+        self.adresses.append(adresse)
+        cle = "fetchEventBox" if "fetchEventBox" in adresse else "catchEvents"
+        return _ReponseJeu(self._reponses[cle], self._ok)
+
+
+def _surveiller(monkeypatch, contexte_lecture, etats, apres=None, quai=("11",), refus=None):
+    import asyncio
+    from bogam import banque_flotte as bf
+
+    contexte, actions = _preparer_banque(monkeypatch, etats, apres, refus)
+    bf._a_quai.clear(); bf._alertes_vues.clear(); bf._a_quai.update(quai)
+    bf.enregistrer(["11", "12", "14"], ["202", "203"], False, 3, 3)
+    bf._a_quai.update(quai)  # enregistrer remet le suivi à zéro
+
+    async def ouvrir(): return contexte
+
+    contexte.close = lambda: asyncio.sleep(0)
+    return asyncio.run(bf.surveiller(contexte_lecture, "s1-fr.ogame.gameforge.com", ouvrir)), actions, contexte
+
+
+def test_banque_securite_attaque_sur_la_lune_de_la_banque_la_renvoie_tout_de_suite(client, monkeypatch):
+    from bogam import banque_flotte as bf
+
+    lecture = _ContexteLecture(1, _reponse_evenements(_ligne_evenement(77, 1), _ligne_evenement(78, 6)))
+    partis, actions, _ = _surveiller(
+        monkeypatch, lecture, {"11": _lu_banque(), "12": _lu_banque(cp="12", navires={}), "14": _lu_banque(cp="14", navires={})},
+        apres={"11": _lu_banque(navires={"202": 0, "203": 0})})
+    assert partis == 1
+    envois = [a for a in actions if a[0] == "envoyer"]
+    assert len(envois) == 1 and envois[0][:3] == ("envoyer", "11", {"202": 767990, "203": 1406088}) and envois[0][3] in {(2, 179, 15), (3, 190, 15)}
+    assert any("ALERTE" in l and "attaque ennemie sur Lune de G2-98" in l for l in bf.journal)
+    assert any("flotte renvoyée vers" in l and "départ immédiat" in l for l in bf.journal)
+    assert "11" not in bf._a_quai  # plus à quai : la surveillance s'arrête
+    assert any("fetchEventBox" in a for a in lecture.adresses) and any("catchEvents" in a for a in lecture.adresses)
+
+
+def test_banque_securite_ne_renvoie_pas_vers_une_lune_aussi_attaquee_s_il_y_a_le_choix(client, monkeypatch):
+    lecture = _ContexteLecture(2, _reponse_evenements(_ligne_evenement(1, 1), _ligne_evenement(2, 2, coord="[2:179:15]")))
+    partis, actions, _ = _surveiller(
+        monkeypatch, lecture, {"11": _lu_banque(), "12": _lu_banque(cp="12", navires={}), "14": _lu_banque(cp="14", navires={})},
+        apres={"11": _lu_banque(navires={"202": 0, "203": 0})})
+    assert partis == 1 and [a[3] for a in actions if a[0] == "envoyer"] == [(3, 190, 15)]  # la seule lune non attaquée
+
+
+def test_banque_securite_n_envoie_rien_pour_espionnage_planete_ou_autre_lune(client, monkeypatch):
+    from bogam import banque_flotte as bf
+
+    etats = {"11": _lu_banque(), "12": _lu_banque(cp="12", navires={}), "14": _lu_banque(cp="14", navires={})}
+    for lignes in ((_ligne_evenement(1, 6),), (_ligne_evenement(2, 1, icone="planet"),), (_ligne_evenement(3, 1, coord="[3:190:15]"),)):
+        partis, actions, _ = _surveiller(monkeypatch, _ContexteLecture(1, _reponse_evenements(*lignes)), etats, quai=("11",))
+        assert partis == 0 and not [a for a in actions if a[0] == "envoyer"]
+        if "[3:190:15]" not in lignes[0]:
+            assert any("aucune n'est une attaque sur une lune de la banque" in l for l in bf.journal)
+        else:  # attaque sur une AUTRE lune du trajet, où la banque n'est pas : l'alerte est notée, la banque (lune 11) ne bouge pas
+            assert any("ALERTE" in l for l in bf.journal) and "11" in bf._a_quai
+
+
+def test_banque_securite_pas_de_lecture_si_la_banque_n_est_pas_a_quai_ni_si_aucun_hostile(client, monkeypatch):
+    from bogam import banque_flotte as bf
+
+    etats = {"11": _lu_banque(), "12": _lu_banque(cp="12", navires={}), "14": _lu_banque(cp="14", navires={})}
+    lecture = _ContexteLecture(1, _reponse_evenements(_ligne_evenement(1, 1)))
+    partis, actions, _ = _surveiller(monkeypatch, lecture, etats, quai=())
+    assert partis == 0 and lecture.adresses == [] and not actions  # pas à quai : aucune lecture, aucun envoi
+    assert not bf.a_surveiller()
+    lecture = _ContexteLecture(0, _reponse_evenements(_ligne_evenement(1, 1)))
+    partis, actions, _ = _surveiller(monkeypatch, lecture, etats, quai=("11",))
+    assert partis == 0 and len(lecture.adresses) == 1 and "fetchEventBox" in lecture.adresses[0] and not actions  # un seul petit appel
+    assert bf.a_surveiller()
+
+
+def test_banque_securite_la_banque_n_est_plus_sur_la_lune_attaquee_rien_n_est_envoye(client, monkeypatch):
+    from bogam import banque_flotte as bf
+
+    lecture = _ContexteLecture(1, _reponse_evenements(_ligne_evenement(1, 1)))
+    partis, actions, _ = _surveiller(
+        monkeypatch, lecture, {"11": _lu_banque(navires={"202": 0, "203": 0}), "12": _lu_banque(cp="12", navires={}), "14": _lu_banque(cp="14", navires={})})
+    assert partis == 0 and not [a for a in actions if a[0] == "envoyer"] and "11" not in bf._a_quai
+
+
+def test_banque_securite_alerte_si_les_slots_sont_pleins_ou_si_le_depart_est_refuse(client, monkeypatch):
+    from bogam import banque_flotte as bf
+
+    lecture = _ContexteLecture(1, _reponse_evenements(_ligne_evenement(1, 1)))
+    pleins = _lu_banque(flottes=26, maxFlottes=26)
+    partis, actions, _ = _surveiller(monkeypatch, lecture, {"11": pleins, "12": _lu_banque(cp="12", navires={}), "14": _lu_banque(cp="14", navires={})})
+    assert partis == 0 and not actions[1:] and any("ne peut pas partir" in l and "slots" in l for l in bf.journal)
+    partis, actions, _ = _surveiller(
+        monkeypatch, _ContexteLecture(1, _reponse_evenements(_ligne_evenement(1, 1))),
+        {"11": _lu_banque(), "12": _lu_banque(cp="12", navires={}), "14": _lu_banque(cp="14", navires={})}, refus="la vitesse voulue n'a pas été retenue")
+    assert partis == 0 and any("le départ a été refusé" in l for l in bf.journal) and "11" in bf._a_quai
+
+
+def test_banque_securite_reponse_illisible_ou_suspension_n_envoient_rien(client, monkeypatch):
+    from bogam import banque_flotte as bf
+
+    etats = {"11": _lu_banque(), "12": _lu_banque(cp="12", navires={}), "14": _lu_banque(cp="14", navires={})}
+    partis, actions, _ = _surveiller(monkeypatch, _ContexteLecture(1, "{", ok=False), etats)
+    assert partis == 0 and not actions and any("n'a pas pu être lue" in l for l in bf.journal)
+    bf.suspendre("test")
+    assert not bf.a_surveiller()  # suspendue : plus de surveillance ni d'envoi
+    bf.lever_suspension()
+
+
+def test_banque_passage_note_la_banque_a_quai_puis_l_oublie_une_fois_partie(client, monkeypatch):
+    import asyncio
+    from bogam import banque_flotte as bf
+
+    contexte, actions = _preparer_banque(
+        monkeypatch, {"11": _lu_banque(), "12": _lu_banque(cp="12", navires={}), "14": _lu_banque(cp="14", navires={})},
+        apres={"11": _lu_banque(navires={"202": 0, "203": 0})})
+    bf._a_quai.clear()
+    asyncio.run(bf.passage(contexte, "s1-fr.ogame.gameforge.com"))
+    assert bf._a_quai == set()  # elle est partie : plus à quai
+    bf._a_quai.update({"12"})
+    contexte, _ = _preparer_banque(monkeypatch, {"11": _lu_banque(), "12": _lu_banque(cp="12", navires={}), "14": _lu_banque(cp="14", navires={})},
+                                   refus="rien ne part")
+    bf._a_quai.clear(); bf._a_quai.add("12")
+    asyncio.run(bf.passage(contexte, "s1-fr.ogame.gameforge.com"))
+    assert bf._a_quai == {"11"}  # vue sur la lune 11 (départ refusé : toujours à quai), absente de la lune 12
+
+
+def test_banque_securite_la_boucle_respecte_l_interrupteur_le_planning_et_la_presence_a_quai(client, monkeypatch):
+    import asyncio
+    from bogam import banque_flotte as bf, construction as c, ecran as module, fonctionnalites as f, planning
+
+    bf.journal.clear(); bf._a_quai.clear()
+    c.enregistrer_catalogue(CATALOGUE_LUNES)
+    bf.enregistrer(["11", "12", "14"], ["202"], False)
+    appels = []
+
+    async def faux_regard(contexte, hote, ouvrir): appels.append(hote); return 0
+
+    monkeypatch.setattr(bf, "surveiller", faux_regard)
+    monkeypatch.setattr(bf, "delai_surveillance", lambda: 0.01)
+
+    def lancer():
+        async def scenario():
+            e = module.Ecran()
+            contexte = object()
+            e._contexte, e.hote_jeu = contexte, "s288-fr.ogame.gameforge.com"
+            tache = asyncio.ensure_future(e._boucle_securite_banque(contexte))
+            await asyncio.sleep(0.15)
+            e._contexte = None
+            await tache
+        asyncio.run(scenario())
+
+    f.enregistrer("banque_flotte", {"actif": "1", "h_min": "0", "m_min": "5", "h_max": "0", "m_max": "5"})
+    lancer()
+    assert appels == []  # banque pas à quai : aucune surveillance
+    bf._a_quai.add("11")
+    lancer()
+    assert appels and all(h == "s288-fr.ogame.gameforge.com" for h in appels)  # à quai : la surveillance tourne
+    appels.clear()
+    f.enregistrer("banque_flotte", {"actif": "", "h_min": "0", "m_min": "5", "h_max": "0", "m_max": "5"})
+    lancer()
+    assert appels == []  # interrupteur éteint : rien
+    bf._a_quai.clear()
+
+
+def test_banque_securite_la_meme_alerte_n_est_notee_qu_une_fois(client, monkeypatch):
+    from bogam import banque_flotte as bf
+
+    etats = {"11": _lu_banque(navires={"202": 0}), "12": _lu_banque(cp="12", navires={}), "14": _lu_banque(cp="14", navires={})}
+    lecture = _ContexteLecture(1, _reponse_evenements(_ligne_evenement(5, 1)))
+    _surveiller(monkeypatch, lecture, etats, quai=("11",))
+    bf._a_quai.add("11")
+    import asyncio
+    async def ouvrir(): return _ContexteDecouverte()
+    asyncio.run(bf.surveiller(lecture, "s1-fr.ogame.gameforge.com", ouvrir))
+    assert sum("ALERTE : attaque ennemie" in l for l in bf.journal) == 1

@@ -12,7 +12,8 @@ Dix fonctionnalités tournent en arrière-plan, chacune avec sa page dans « Ré
 - `import_export` : Marchands → Import / export : payer l'offre du jour avec la ressource choisie, puis récupérer l'objet ;
 - `ferrailleur` : Marchands → Ferrailleur : ferrailler les vaisseaux qui dépassent le nombre à garder sur chaque planète ;
 - `banque_flotte` : renvoyer de lune en lune la flotte « banque » dès qu'elle arrive (elle ne vole jamais vers une planète) ;
-  elle peut tourner même hors des plages du planning (réglage de sa page).
+  elle peut tourner même hors des plages du planning (réglage de sa page). À quai, elle est surveillée toutes les 20 à 40 s :
+  si sa lune est attaquée, elle repart tout de suite vers une autre lune (pas de réglage dédié : suit l'interrupteur de la banque).
 
 Sur sa page, chaque fonctionnalité a une carte avec :
 - un interrupteur (allumée / éteinte) ;

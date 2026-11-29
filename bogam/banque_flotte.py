@@ -40,10 +40,27 @@ Le pas choisi est lu dans `fleetDispatcher.speedPercent` (1 à 10) et la durée 
 pas mis à jour à l'écran : c'est `speedPercent` qui fait foi. Bogam règle donc la vitesse APRÈS la mission et AVANT le chargement des
 ressources (par prudence : la consommation de deutérium dépend normalement de la vitesse ; non vérifié avec une vraie flotte), et refuse l'envoi si le pas n'a pas été retenu.
 
+Sécurité contre les attaques (GRAZI-91) : tant que la banque est À QUAI (des vaisseaux des types cochés sont sur une lune du trajet),
+Bogam regarde toutes les 20 à 40 secondes si le jeu annonce une attaque sur cette lune. OBSERVÉ (29/11/2026, lecture seule, aucune
+flotte hostile à ce moment-là) : `component=eventlist&action=fetchEventBox&asJson=1` renvoie un petit JSON avec les compteurs
+`hostile`, `neutral` et `friendly` (0 / 5 / 9 ce jour-là) ; `component=eventlist&action=catchEvents&ajax=1` (en-tête
+`X-Requested-With: XMLHttpRequest`) renvoie du JSON dont `content.eventlist` est le HTML de la liste des événements : une ligne
+`tr.eventFleet` par flotte, avec `data-mission-type`, `data-return-flight` (true/false) et `data-arrival-time` (heure UNIX), un
+`td.countDown` dont le `span` porte la classe `friendly` (OBSERVÉ sur la banque : « Propre flotte | Stationner »), `neutral` (expéditions)
+ou `hostile`, puis `td.destFleet` (icône `planetIcon moon` ou `planetIcon planet`) et `td.destCoords` (« [3:190:15] »).
+NON OBSERVÉ (aucune attaque en cours ce jour-là) : l'aspect exact d'une ligne ennemie. Bogam suppose la même mise en page que les
+lignes observées avec la classe `hostile` et les missions Attaquer (1) et Attaque groupée (2) du jeu ; il ne réagit qu'aux lignes
+`hostile`, aller (pas retour), de mission 1 ou 2, vers une lune du trajet. Il n'agit pas sur l'espionnage, ni sur une attaque visant
+une planète. Si une attaque vise la lune où la banque est à quai, la flotte repart tout de suite vers une autre lune au hasard
+(même envoi, mêmes vérifications que le passage normal), en priorité sur tout le reste.
+
 Sécurité : une flotte envoyée ne se rattrape pas (elle est seulement rappelable). Bogam vérifie les vaisseaux, la destination, le type
 de cible (lune), la mission et le bouton « Envoyer » AVANT de cliquer, puis relit le nombre de flottes : s'il n'a pas augmenté, il se
 SUSPEND jusqu'à ce que les réglages soient enregistrés de nouveau ou que Bogam redémarre.
 """
+import asyncio
+import contextlib
+import json
 import random
 import re
 import time
@@ -56,6 +73,9 @@ MISSION = 4  # OBSERVÉ : « Stationner », la mission de la banque du joueur (d
 TYPE_LUNE = 3  # OBSERVÉ : `currentPlanet.type` d'une lune
 JOURNAL_MAX = 30
 PAS_VITESSE = 10  # OBSERVÉ : la vitesse va de 1 à 10 (10 % à 100 %)
+SURVEILLANCE_MIN, SURVEILLANCE_MAX = 20, 40  # secondes entre deux regards sur les attaques (tirées au hasard : pas d'habitude lisible)
+MISSIONS_ATTAQUE = (1, 2)  # Attaquer, Attaque groupée (numéros du jeu ; 4, 15 et 18 vus sur les lignes observées)
+ALERTES_MAX = 200
 TITRE = "Banque flotte"  # nom de la fonctionnalité, aussi utilisé dans le journal commun
 NAVIRES = expeditions.NAVIRES  # vaisseaux que la page Flotte propose (OBSERVÉ le 29/11/2026)
 NOM_NAVIRE = dict(NAVIRES)
@@ -157,6 +177,8 @@ def enregistrer(lunes: list[str], vaisseaux: list[str], hors_planning: bool, vit
     lever_suspension()
     _derniere_decision.clear()
     _venue_de.clear()
+    _a_quai.clear()
+    _alertes_vues.clear()
 
 
 def valeurs_formulaire(saisie: dict | None = None) -> dict:
@@ -182,6 +204,9 @@ def a_lancer() -> bool:
 journal: list[str] = []
 suspension = {"raison": ""}
 _derniere_decision: dict[str, str] = {}  # lune -> dernière raison notée, pour ne pas répéter la même ligne
+_a_quai: set[str] = set()  # lunes où le dernier passage a vu la banque (à quai) : tant qu'il y en a, la surveillance des attaques tourne
+_alertes_vues: list[str] = []  # numéros des lignes d'attaque déjà notées dans le journal (pas deux fois la même alerte)
+verrou = asyncio.Lock()  # un seul envoi de la banque à la fois (passage normal ou départ d'urgence)
 _venue_de: dict[str, str] = {}  # lune d'arrivée -> lune d'où la flotte vient d'être envoyée (en mémoire : oubliée au redémarrage)
 
 
@@ -388,6 +413,54 @@ async def envoyer(page, plan: dict[str, int], coord: tuple[int, int, int], vites
     return lu.get("chargement") or {}
 
 
+def presents(lu: dict | None, cp: str, vaisseaux: list[str]) -> dict[str, int]:
+    """Vaisseaux des types cochés présents sur la lune `cp` d'après la page Flotte lue ({} si la page est illisible ou n'est pas celle de cette lune)."""
+    if not isinstance(lu, dict) or not isinstance(lu.get("navires"), dict) or not isinstance(lu.get("planete"), dict):
+        return {}
+    if str(lu.get("cp")) != str(cp) or lu["planete"].get("type") != TYPE_LUNE:
+        return {}
+    return {i: n for i in vaisseaux if isinstance(n := lu["navires"].get(i), int) and not isinstance(n, bool) and n > 0}
+
+
+async def _renvoyer(page, hote: str, lunes: list[dict], lune: dict, r: dict, lu: dict, plan: dict[str, int], motif: str = "") -> str:
+    """Envoie la flotte `plan` de `lune` vers une autre lune de `lunes` (au hasard), puis vérifie qu'elle est partie.
+    Renvoie « envoyee », « refus » (rien n'est parti, on peut continuer) ou « suspendu » (l'état est incertain : plus rien ne part).
+    `motif` : précision ajoutée à la ligne du journal (par exemple l'attaque qui a déclenché le départ)."""
+    cp, nom = lune["cp"], lune["nom"]
+    suivante = choisir_destination(lunes, cp, _venue_de.get(cp))
+    vitesse = choisir_vitesse(r["vitesse_min"], r["vitesse_max"])
+    coord = coordonnees(suivante["coord"]) if suivante else None
+    if suivante is None or coord is None:
+        _noter_si_change(cp, f"{nom} : la flotte est là mais aucune autre lune n'est connue : rien n'est envoyé.")
+        return "refus"
+    _derniere_decision.pop(cp, None)
+    try:
+        chargement = await envoyer(page, plan, coord, vitesse)
+    except EnvoiRefuse as refus:
+        _noter_si_change(f"refus-{cp}", f"{nom} : la flotte est là mais rien n'est envoyé — {refus}.")
+        return "refus"
+    except construction.SessionPerdue:
+        raise
+    except Exception as erreur:  # le clic a peut-être eu lieu : on ne réessaie pas sans avoir relu les compteurs
+        detail = (str(erreur).splitlines() or [""])[0][:100]
+        suspendre(f"erreur pendant l'envoi depuis {nom} ({type(erreur).__name__} : {detail}).")
+        return "suspendu"
+    _derniere_decision.pop(f"refus-{cp}", None)
+    # Contrôle : le nombre de flottes en vol doit avoir augmenté, et les vaisseaux envoyés ne sont plus sur la lune.
+    await humain.pause(1.0, 2.5)
+    await page.goto(adresse_flotte(hote, cp), wait_until="load", timeout=45000)
+    construction.verifier_jeu(page, hote)
+    apres = await lire_etat(page)
+    if not envoi_constate(lu, apres, plan):
+        suspendre(f"après l'envoi depuis {nom}, les vaisseaux sont encore sur la lune et le nombre de flottes n'a pas augmenté : à vérifier dans le jeu (page Mouvements de flotte).")
+        return "suspendu"
+    _venue_de[suivante["cp"]] = cp
+    _a_quai.discard(cp)
+    noter(f"{nom} : flotte renvoyée vers {suivante['nom']} {suivante['coord']} à {vitesse * 10} % de vitesse "
+          f"({resume_flotte(plan)} ; chargement : {resume_chargement(chargement)}){motif}.")
+    return "envoyee"
+
+
 async def passage(contexte, hote: str) -> int:
     """Un passage : renvoie la flotte de chaque lune où elle est arrivée. Renvoie le nombre de flottes envoyées."""
     r = reglage()
@@ -395,54 +468,182 @@ async def passage(contexte, hote: str) -> int:
     if len(lunes) < 2 or not r["vaisseaux"] or suspension["raison"]:
         return 0
     envoyees = 0
-    page = await contexte.new_page()
-    try:
-        # Échauffement comme pour les constructions : première page du jeu SANS planète choisie.
-        await page.goto(adresse_flotte(hote), wait_until="load", timeout=45000)
-        construction.verifier_jeu(page, hote)
-        for lune in lunes:
-            if suspension["raison"]:
-                break
-            cp, nom = lune["cp"], lune["nom"]
-            await humain.pause(1.0, 2.5)
-            await page.goto(adresse_flotte(hote, cp), wait_until="load", timeout=45000)
+    async with verrou:
+        page = await contexte.new_page()
+        try:
+            # Échauffement comme pour les constructions : première page du jeu SANS planète choisie.
+            await page.goto(adresse_flotte(hote), wait_until="load", timeout=45000)
             construction.verifier_jeu(page, hote)
-            lu = await lire_etat(page)
-            plan, raison = decider(lu, cp, r["vaisseaux"])
-            if not plan:
-                _noter_si_change(cp, f"{nom} : {raison}.")
-                continue
-            suivante = choisir_destination(lunes, cp, _venue_de.get(cp))
-            vitesse = choisir_vitesse(r["vitesse_min"], r["vitesse_max"])
-            coord = coordonnees(suivante["coord"]) if suivante else None
-            if suivante is None or coord is None:
-                _noter_si_change(cp, f"{nom} : la flotte est là mais aucune autre lune n'est connue : rien n'est envoyé.")
-                continue
-            _derniere_decision.pop(cp, None)
-            try:
-                chargement = await envoyer(page, plan, coord, vitesse)
-            except EnvoiRefuse as refus:
-                _noter_si_change(f"refus-{cp}", f"{nom} : la flotte est là mais rien n'est envoyé — {refus}.")
-                continue
-            except construction.SessionPerdue:
-                raise
-            except Exception as erreur:  # le clic a peut-être eu lieu : on ne réessaie pas sans avoir relu les compteurs
-                motif = (str(erreur).splitlines() or [""])[0][:100]
-                suspendre(f"erreur pendant l'envoi depuis {nom} ({type(erreur).__name__} : {motif}).")
-                return envoyees
-            _derniere_decision.pop(f"refus-{cp}", None)
-            # Contrôle : le nombre de flottes en vol doit avoir augmenté, et les vaisseaux envoyés ne sont plus sur la lune.
-            await humain.pause(1.0, 2.5)
-            await page.goto(adresse_flotte(hote, cp), wait_until="load", timeout=45000)
-            construction.verifier_jeu(page, hote)
-            apres = await lire_etat(page)
-            if not envoi_constate(lu, apres, plan):
-                suspendre(f"après l'envoi depuis {nom}, les vaisseaux sont encore sur la lune et le nombre de flottes n'a pas augmenté : à vérifier dans le jeu (page Mouvements de flotte).")
-                return envoyees
-            envoyees += 1
-            _venue_de[suivante["cp"]] = cp
-            noter(f"{nom} : flotte renvoyée vers {suivante['nom']} {suivante['coord']} à {vitesse * 10} % de vitesse "
-                  f"({resume_flotte(plan)} ; chargement : {resume_chargement(chargement)}).")
-    finally:
-        await page.close()
+            for lune in lunes:
+                if suspension["raison"]:
+                    break
+                cp, nom = lune["cp"], lune["nom"]
+                await humain.pause(1.0, 2.5)
+                await page.goto(adresse_flotte(hote, cp), wait_until="load", timeout=45000)
+                construction.verifier_jeu(page, hote)
+                lu = await lire_etat(page)
+                if presents(lu, cp, r["vaisseaux"]):
+                    _a_quai.add(cp)  # la banque est à quai : la surveillance des attaques peut commencer
+                elif isinstance(lu, dict) and str(lu.get("cp")) == cp:
+                    _a_quai.discard(cp)
+                plan, raison = decider(lu, cp, r["vaisseaux"])
+                if not plan:
+                    _noter_si_change(cp, f"{nom} : {raison}.")
+                    continue
+                resultat = await _renvoyer(page, hote, lunes, lune, r, lu, plan)
+                if resultat == "suspendu":
+                    return envoyees
+                envoyees += resultat == "envoyee"
+        finally:
+            await page.close()
     return envoyees
+
+
+# --- Sécurité : repartir tout de suite si la lune est attaquée (GRAZI-91) --------------------------
+
+
+def delai_surveillance() -> float:
+    """Attente avant le prochain regard sur les attaques : 20 à 40 s, tirée au hasard."""
+    return random.uniform(SURVEILLANCE_MIN, SURVEILLANCE_MAX)
+
+
+def a_surveiller() -> bool:
+    """Faut-il regarder les attaques ? Seulement si la banque est à quai sur une lune du trajet et que rien ne la suspend."""
+    r = reglage()
+    return bool(_a_quai.intersection(r["lunes"])) and a_lancer()
+
+
+def nombre_hostiles(texte: str) -> int | None:
+    """Compteur `hostile` de la réponse de `fetchEventBox` (None si la réponse est illisible)."""
+    try:
+        valeur = json.loads(texte).get("hostile")
+    except (ValueError, AttributeError):
+        return None
+    return valeur if isinstance(valeur, int) and not isinstance(valeur, bool) else None
+
+
+def html_evenements(texte: str) -> str | None:
+    """HTML de la liste des événements (réponse de `catchEvents`) ; None si la réponse est illisible."""
+    try:
+        html = json.loads(texte)["content"]["eventlist"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    return html if isinstance(html, str) else None
+
+
+def attaques_sur_lunes(html: str, lunes: list[dict]) -> list[dict]:
+    """Attaques (et attaques groupées) ennemies qui visent une des `lunes` [{cp, nom, coord}], d'après la liste des événements.
+
+    Une ligne compte seulement si : flotte `hostile`, vol aller (pas un retour), mission Attaquer ou Attaque groupée, destination aux
+    coordonnées d'une lune de la liste et pas une planète (même coordonnées : on regarde l'icône de la destination). L'espionnage, les
+    flottes amies ou neutres et les attaques sur une planète sont ignorés. Renvoie [{id, mission, arrivee, lune}] triées par heure d'arrivée."""
+    par_coord = {coordonnees(m["coord"]): m for m in lunes if coordonnees(m["coord"])}
+    trouvees = []
+    for ligne in re.split(r'(?=<tr[^>]*class="eventFleet")', html or "")[1:]:
+        ligne = ligne.split("</tr>", 1)[0] if "</tr>" in ligne else ligne
+        entete = re.match(r"<tr[^>]*>", ligne)
+        entete = entete.group(0) if entete else ""
+        mission = re.search(r'data-mission-type="(\d+)"', entete)
+        retour = re.search(r'data-return-flight="(\w+)"', entete)
+        if not mission or int(mission.group(1)) not in MISSIONS_ATTAQUE or not retour or retour.group(1) != "false":
+            continue
+        decompte = re.search(r'<td class="countDown">.*?class="([^"]*)"', ligne, re.S)
+        if not decompte or "hostile" not in decompte.group(1).split():
+            continue
+        destination = re.search(r'<td class="destCoords">.*?\[(\d+):(\d+):(\d+)\]', ligne, re.S)
+        if not destination:
+            continue
+        lune = par_coord.get(tuple(int(v) for v in destination.groups()))
+        if lune is None:
+            continue
+        icone = re.search(r'<td class="destFleet">.*?planetIcon\s+(\w+)', ligne, re.S)
+        if icone and icone.group(1) == "planet":  # même coordonnées que la lune mais c'est la planète qui est visée
+            continue
+        ident = re.search(r'id="eventRow-(\d+)"', entete)
+        arrivee = re.search(r'data-arrival-time="(\d+)"', entete)
+        trouvees.append({"id": ident.group(1) if ident else "", "mission": int(mission.group(1)),
+                         "arrivee": int(arrivee.group(1)) if arrivee else None, "lune": lune})
+    return sorted(trouvees, key=lambda a: (a["arrivee"] is None, a["arrivee"] or 0))
+
+
+async def _lire_texte(contexte, adresse: str) -> str | None:
+    """Lecture d'une adresse du jeu avec la session du joueur, sans ouvrir de page. None si le jeu ne répond pas correctement."""
+    reponse = await contexte.request.get(adresse, headers={"X-Requested-With": "XMLHttpRequest"}, timeout=15000)
+    return await reponse.text() if reponse.ok else None
+
+
+def _heure(instant: int | None) -> str:
+    return time.strftime("%H:%M:%S", time.localtime(instant)) if instant else "heure inconnue"
+
+
+async def surveiller(contexte, hote: str, ouvrir_contexte) -> int:
+    """Un regard sur les attaques. `contexte` : session du joueur (lectures sans page) ; `ouvrir_contexte` : fonction asynchrone qui
+    ouvre un second contexte pour envoyer la flotte (fermé ensuite par cette fonction). Renvoie le nombre de flottes parties en urgence.
+
+    Rien n'est lu si la banque n'est pas à quai ; rien n'est envoyé si la banque n'est pas (ou plus) sur la lune attaquée."""
+    if not a_surveiller():
+        return 0
+    base = f"https://{hote}/game/index.php?page=ingame&component=eventlist"
+    texte = await _lire_texte(contexte, base + "&action=fetchEventBox&asJson=1")
+    hostiles = nombre_hostiles(texte) if texte else None
+    if hostiles is None:
+        _noter_si_change("surveillance-lecture", "Surveillance des attaques : la liste des alertes du jeu n'a pas pu être lue (nouvel essai dans quelques secondes).")
+        return 0
+    _derniere_decision.pop("surveillance-lecture", None)
+    if hostiles == 0:
+        _derniere_decision.pop("surveillance-hostile", None)
+        return 0
+    html = html_evenements(await _lire_texte(contexte, base + "&action=catchEvents&ajax=1") or "")
+    if html is None:
+        _noter_si_change("surveillance-lecture", "Surveillance des attaques : le jeu annonce une flotte hostile mais la liste des événements n'a pas pu être lue (nouvel essai dans quelques secondes).")
+        return 0
+    r = reglage()
+    lunes = [m for cp in r["lunes"] for m in _lunes_connues() if m["cp"] == cp]
+    attaques = attaques_sur_lunes(html, lunes)
+    if not attaques:
+        _noter_si_change("surveillance-hostile", f"Surveillance des attaques : {hostiles} flotte(s) hostile(s) annoncée(s), aucune n'est une attaque sur une lune de la banque : rien à faire.")
+        return 0
+    for a in attaques:
+        if a["id"] not in _alertes_vues:
+            _alertes_vues.append(a["id"])
+            del _alertes_vues[:-ALERTES_MAX]
+            noter(f"ALERTE : {'attaque groupée' if a['mission'] == 2 else 'attaque'} ennemie sur {a['lune']['nom']} {a['lune']['coord']}, arrivée prévue à {_heure(a['arrivee'])}.")
+    visees = []
+    for a in attaques:  # la plus proche dans le temps d'abord
+        if a["lune"]["cp"] not in visees:
+            visees.append(a["lune"]["cp"])
+    parties = 0
+    secondaire = await ouvrir_contexte()
+    try:
+        async with verrou:
+            page = await secondaire.new_page()
+            try:
+                for cp in visees:
+                    if suspension["raison"]:
+                        break
+                    lune = next(m for m in lunes if m["cp"] == cp)
+                    await page.goto(adresse_flotte(hote, cp), wait_until="load", timeout=45000)
+                    construction.verifier_jeu(page, hote)
+                    lu = await lire_etat(page)
+                    if not presents(lu, cp, r["vaisseaux"]):
+                        if isinstance(lu, dict) and str(lu.get("cp")) == cp:
+                            _a_quai.discard(cp)  # la banque n'est pas (plus) là : rien à protéger
+                        continue
+                    plan, raison = decider(lu, cp, r["vaisseaux"])
+                    if not plan:
+                        noter(f"ALERTE : {lune['nom']} est attaquée et la banque y est, mais elle ne peut pas partir : {raison}.")
+                        continue
+                    # Repartir vers une lune qui n'est pas elle-même attaquée, s'il y a le choix.
+                    sures = [m for m in lunes if m["cp"] == cp or m["cp"] not in visees]
+                    resultat = await _renvoyer(page, hote, sures if len(sures) >= 2 else lunes, lune, r, lu, plan, " — départ immédiat : attaque annoncée")
+                    if resultat == "suspendu":
+                        break
+                    if resultat == "refus":
+                        noter(f"ALERTE : {lune['nom']} est attaquée et la banque y est, mais le départ a été refusé : voir le journal ci-dessus.")
+                    parties += resultat == "envoyee"
+            finally:
+                await page.close()
+    finally:
+        with contextlib.suppress(Exception):
+            await secondaire.close()
+    return parties

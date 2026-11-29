@@ -99,6 +99,7 @@ class Ecran:
                 self._lancer(self._boucle_import_export(self._contexte))
                 self._lancer(self._boucle_ferrailleur(self._contexte))
                 self._lancer(self._boucle_banque_flotte(self._contexte))
+                self._lancer(self._boucle_securite_banque(self._contexte))
                 self._lancer(self._boucle_surveillance(self._contexte))
                 # Le jeu s'ouvre dans un nouvel onglet : on suit toujours le dernier ouvert.
                 self._contexte.on("page", lambda page: (self._suivre_reseau(page), self._lancer(self._activer(page))))
@@ -602,6 +603,28 @@ class Ecran:
                     if secondaire is not None:
                         with contextlib.suppress(Exception):
                             await secondaire.close()
+
+    async def _boucle_securite_banque(self, contexte) -> None:
+        """Sécurité de la banque (GRAZI-91) : tant qu'elle est à quai, regarder toutes les 20 à 40 s si sa lune est attaquée et, si oui, la renvoyer tout de suite.
+
+        Ne prend PAS le verrou des constructions : l'attaque est prioritaire sur tout le reste (seul l'envoi de la banque est
+        protégé, par le verrou de `banque_flotte`). Rien n'est lu tant que la banque n'est pas à quai."""
+        while self._contexte is contexte and contexte is not None:
+            await asyncio.sleep(banque_flotte.delai_surveillance())
+            hote = self.hote_jeu
+            if (self._contexte is not contexte or not hote or not fonctionnalites.actif("banque_flotte")
+                    or not planning.autorise(fonctionnalites.hors_planning("banque_flotte")) or not banque_flotte.a_surveiller()):
+                continue
+            try:
+                parties = await banque_flotte.surveiller(contexte, hote, self._contexte_jeu)
+                if parties:
+                    fonctionnalites.noter_passage("banque_flotte", f"{parties} flotte(s) partie(s) en urgence (attaque annoncée)")
+                banque_flotte._derniere_decision.pop("surveillance-erreur", None)
+            except construction.SessionPerdue:
+                banque_flotte._noter_si_change("surveillance-erreur", "Session de jeu perdue pendant la surveillance des attaques : la relance automatique s'en charge.")
+            except Exception as erreur:  # on regardera de nouveau dans quelques secondes
+                motif = (str(erreur).splitlines() or [""])[0][:120]
+                banque_flotte._noter_si_change("surveillance-erreur", f"Surveillance des attaques : échec ({type(erreur).__name__} : {motif}), nouvel essai dans quelques secondes.")
 
     async def _boucle_recherche_vie(self, contexte) -> None:
         """Lecture des recherches de formes de vie à la demande, puis lancement automatique (si l'interrupteur est allumé).
