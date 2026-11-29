@@ -88,6 +88,8 @@ PAS_VITESSE = 10  # OBSERVÉ : la vitesse va de 1 à 10 (10 % à 100 %)
 SURVEILLANCE_MIN, SURVEILLANCE_MAX = 20, 40  # secondes entre deux regards sur les attaques (tirées au hasard : pas d'habitude lisible)
 MISSIONS_ATTAQUE = (1, 2)  # Attaquer, Attaque groupée (numéros du jeu ; 4, 15 et 18 vus sur les lignes observées)
 ALERTES_MAX = 200
+REGROUPEMENT_DEFAUT = {"actif": False, "seuil": 10, "reste": 1, "ecart": 10, "quai_max": 60}  # seuil et reste en millions, écart et quai_max en minutes
+REGROUPEMENT_MAX = {"seuil": 1_000_000, "reste": 1_000_000, "ecart": 720, "quai_max": 1440}  # au-delà : probablement une faute de frappe
 DUREE_HEURES_MAX = 24 * 60  # 60 jours : au-delà, la saisie est refusée (probablement une faute de frappe)
 TITRE = "Banque flotte"  # nom de la fonctionnalité, aussi utilisé dans le journal commun
 NAVIRES = expeditions.NAVIRES  # vaisseaux que la page Flotte propose (OBSERVÉ le 29/11/2026)
@@ -168,14 +170,28 @@ def reglage() -> dict:
     durees_ok = all(isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= DUREE_HEURES_MAX for v in (d_min, d_max)) and d_min <= d_max
     d_min, d_max = (d_min, d_max) if durees_ok else (None, None)
     return {"lunes": lunes, "vaisseaux": vaisseaux, "hors_planning": f.get("hors_planning") is True, "vitesse_min": mini, "vitesse_max": maxi,
-            "duree_min": d_min, "duree_max": d_max}
+            "duree_min": d_min, "duree_max": d_max, "regroupement": regroupement_lu(f.get("regroupement"))}
+
+
+def _entier_valide(valeur, maximum: int) -> bool:
+    return isinstance(valeur, int) and not isinstance(valeur, bool) and 1 <= valeur <= maximum
+
+
+def regroupement_lu(brut) -> dict:
+    """Réglages du regroupement des ressources (GRAZI-93) : {actif, seuil (millions), reste (millions), ecart (minutes), quai_max (minutes)}.
+    Une valeur invalide du fichier est remplacée par sa valeur par défaut."""
+    brut = brut if isinstance(brut, dict) else {}
+    lu = {cle: (brut.get(cle) if _entier_valide(brut.get(cle), REGROUPEMENT_MAX[cle]) else REGROUPEMENT_DEFAUT[cle]) for cle in REGROUPEMENT_MAX}
+    lu["actif"] = brut.get("actif") is True
+    return lu
 
 
 def enregistrer(lunes: list[str], vaisseaux: list[str], hors_planning: bool, vitesse_min: int = 1, vitesse_max: int = PAS_VITESSE,
-                duree_min: int | None = None, duree_max: int | None = None) -> None:
+                duree_min: int | None = None, duree_max: int | None = None, regroupement: dict | None = None) -> None:
     """`lunes` : identifiants des lunes cochées ; `vaisseaux` : types de vaisseaux cochés ; `hors_planning` : agir même hors des
     plages du planning ; `vitesse_min` / `vitesse_max` : pas de vitesse (1 à 10 = 10 % à 100 %), tirée au hasard entre les deux ;
-    `duree_min` / `duree_max` : durée de vol voulue, en heures (les deux ou aucune). Refuse tout (rien d'écrit) si une valeur est mauvaise. Enregistrer lève aussi la suspension de sécurité.
+    `duree_min` / `duree_max` : durée de vol voulue, en heures (les deux ou aucune) ;
+    `regroupement` : réglages du regroupement des ressources (voir `regroupement_lu` ; None = on garde ceux du fichier). Refuse tout (rien d'écrit) si une valeur est mauvaise. Enregistrer lève aussi la suspension de sécurité.
 
     Aucune lune cochée = rien n'est réglé (la fonctionnalité n'a alors rien à faire). Sinon il en faut au moins deux (la flotte
     doit voler d'une lune à une autre) et au moins un type de vaisseau."""
@@ -203,9 +219,16 @@ def enregistrer(lunes: list[str], vaisseaux: list[str], hors_planning: bool, vit
             erreurs.append(f"La durée de vol doit être un nombre entier d'heures, de 1 h à {DUREE_HEURES_MAX // 24} jours.")
         elif duree_min > duree_max:
             erreurs.append("La durée minimum ne peut pas dépasser la durée maximum.")
+    if regroupement is not None:
+        noms = {"seuil": "Le seuil par planète", "reste": "Le reste avant de relancer la banque", "ecart": "L'écart d'arrivée", "quai_max": "Le temps maximum à quai"}
+        for cle, nom in noms.items():
+            if not _entier_valide(regroupement.get(cle), REGROUPEMENT_MAX[cle]):
+                erreurs.append(f"Regroupement : {nom.lower()} doit être un nombre entier de 1 à {REGROUPEMENT_MAX[cle]}.")
     if erreurs:
         raise reglages.ErreurReglages(erreurs)
     donnees = reglages._lire_fichier(FICHIER)  # on garde les clés qui ne sont pas dans la page
+    if regroupement is not None:
+        donnees["regroupement"] = {"actif": regroupement.get("actif") is True, **{cle: regroupement[cle] for cle in REGROUPEMENT_MAX}}
     donnees.update(
         lunes=[cp for cp in connues if cp in choisies],  # ordre de la liste des planètes
         vaisseaux=[i for i, _ in NAVIRES if i in types],
@@ -213,6 +236,8 @@ def enregistrer(lunes: list[str], vaisseaux: list[str], hors_planning: bool, vit
     )
     reglages._ecrire_fichier(FICHIER, donnees)
     lever_suspension()
+    from . import regroupement  # import tardif : ce module dépend de celui-ci
+    regroupement.lever_suspension()
     _derniere_decision.clear()
     _venue_de.clear()
     _a_quai.clear()
@@ -228,6 +253,7 @@ def valeurs_formulaire(saisie: dict | None = None) -> dict:
         "lunes": list(saisie["lunes"]), "vaisseaux": list(saisie["vaisseaux"]), "hors_planning": bool(saisie["hors_planning"]),
         "vitesse_min": saisie["vitesse_min"], "vitesse_max": saisie["vitesse_max"],
         "duree_min": saisie.get("duree_min"), "duree_max": saisie.get("duree_max"),
+        "regroupement": regroupement_lu(saisie.get("regroupement")),
     }
 
 
@@ -622,6 +648,11 @@ async def passage(contexte, hote: str) -> int:
                 plan, raison = decider(lu, cp, r["vaisseaux"])
                 if not plan:
                     _noter_si_change(cp, f"{nom} : {raison}.")
+                    continue
+                from . import regroupement  # import tardif : ce module dépend de celui-ci
+                retenue = regroupement.retient(cp, r)  # GRAZI-93 : la banque attend à quai que les ressources soient montées
+                if retenue:
+                    _noter_si_change(cp, f"{nom} : la flotte est là, elle attend — {retenue}.")
                     continue
                 resultat = await _renvoyer(page, hote, lunes, lune, r, lu, plan)
                 if resultat == "suspendu":

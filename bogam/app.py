@@ -8,7 +8,7 @@ from fastapi import FastAPI, Form, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import PlainTextResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from . import banque_flotte, config, construction, decouverte_vie, expeditions, ferrailleur, fonctionnalites, import_export, jeu, lobby, planning, recherche, recherche_vie, reglages
+from . import banque_flotte, config, construction, decouverte_vie, expeditions, ferrailleur, fonctionnalites, import_export, jeu, lobby, planning, recherche, recherche_vie, regroupement, reglages
 from . import journal as journal_commun
 from .ecran import decoder, ecran
 
@@ -248,7 +248,7 @@ def _page_reglages(request: Request, saisies: dict | None = None, erreurs: dict 
         saisie = (saisies or {}).get("banque_flotte")
         contexte.update(  # ce qui vient d'être tapé est gardé si c'était refusé
             lunes_connues=banque_flotte.lunes_connues(), navires=banque_flotte.NAVIRES, bf=banque_flotte.valeurs_formulaire(saisie),
-            journal_bf=banque_flotte.journal, suspension_bf=banque_flotte.suspension["raison"],
+            journal_bf=banque_flotte.journal, suspension_bf=banque_flotte.suspension["raison"], suspension_reg=regroupement.suspension["raison"],
         )
     elif actif == "planning":
         saisie = (saisies or {}).get("planning")
@@ -405,6 +405,14 @@ def _pas_vitesse(valeur, defaut: int):
     return int(texte) // 10 if texte.isascii() and texte.isdigit() and int(texte) % 10 == 0 else -1
 
 
+def _entier_ou_refus(valeur, defaut: int):
+    """« 10 » → 10 ; champ absent → la valeur par défaut ; autre chose → -1 (refusé à l'enregistrement)."""
+    if valeur is None:
+        return defaut
+    texte = str(valeur).strip()
+    return int(texte) if texte.isascii() and texte.isdigit() else -1
+
+
 def _duree_heures(valeur, unite):
     """Durée saisie → heures : « 6 » + « h » → 6, « 3 » + « j » → 72 ; vide → None ; autre chose → -1 (refusé à l'enregistrement)."""
     texte = str(valeur if valeur is not None else "").strip()
@@ -425,10 +433,12 @@ async def enregistrer_banque_flotte(request: Request):
         "vitesse_min": _pas_vitesse(formulaire.get("vitesse_min"), 1), "vitesse_max": _pas_vitesse(formulaire.get("vitesse_max"), banque_flotte.PAS_VITESSE),
         "duree_min": _duree_heures(formulaire.get("duree_min"), formulaire.get("duree_min_unite", "h")),
         "duree_max": _duree_heures(formulaire.get("duree_max"), formulaire.get("duree_max_unite", "h")),
+        "regroupement": {"actif": formulaire.get("regroupement_actif") == "1",
+                         **{cle: _entier_ou_refus(formulaire.get(f"regroupement_{cle}"), banque_flotte.REGROUPEMENT_DEFAUT[cle]) for cle in banque_flotte.REGROUPEMENT_MAX}},
     }
     try:
         banque_flotte.enregistrer(saisie["lunes"], saisie["vaisseaux"], saisie["hors_planning"], saisie["vitesse_min"], saisie["vitesse_max"],
-                                  saisie["duree_min"], saisie["duree_max"])
+                                  saisie["duree_min"], saisie["duree_max"], saisie["regroupement"])
     except reglages.ErreurReglages as e:
         return _page_reglages(request, saisies={"banque_flotte": saisie}, erreurs={"banque_flotte": e.messages},
                               code=400, actif="banque_flotte")

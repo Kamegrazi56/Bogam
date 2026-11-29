@@ -4213,7 +4213,8 @@ def test_banque_reglages_validation_et_ordre(client):
 
     c.enregistrer_catalogue(CATALOGUE_LUNES)
     assert [m["cp"] for m in bf.lunes_connues()] == ["11", "12", "14"]  # la planète sans lune n'a pas de lune
-    assert bf.reglage() == {"lunes": [], "vaisseaux": [], "hors_planning": False, "vitesse_min": 1, "vitesse_max": 10, "duree_min": None, "duree_max": None} and not bf.a_lancer()
+    assert bf.reglage() == {"lunes": [], "vaisseaux": [], "hors_planning": False, "vitesse_min": 1, "vitesse_max": 10, "duree_min": None, "duree_max": None,
+                             "regroupement": {"actif": False, "seuil": 10, "reste": 1, "ecart": 10, "quai_max": 60}} and not bf.a_lancer()
     for mauvais in (["11"], ["11", "99"]):
         with pytest.raises(reglages.ErreurReglages):
             bf.enregistrer(mauvais, ["202"], False)
@@ -4226,9 +4227,11 @@ def test_banque_reglages_validation_et_ordre(client):
         with pytest.raises(reglages.ErreurReglages):
             bf.enregistrer(["11", "12"], ["202"], False, *mauvaise)  # vitesse hors de 10-100 % ou minimum > maximum
     bf.enregistrer(["14", "11"], ["203", "202"], True, 2, 8)
-    assert bf.reglage() == {"lunes": ["11", "14"], "vaisseaux": ["202", "203"], "hors_planning": True, "vitesse_min": 2, "vitesse_max": 8, "duree_min": None, "duree_max": None} and bf.a_lancer()
+    assert bf.reglage() == {"lunes": ["11", "14"], "vaisseaux": ["202", "203"], "hors_planning": True, "vitesse_min": 2, "vitesse_max": 8, "duree_min": None, "duree_max": None,
+                             "regroupement": bf.REGROUPEMENT_DEFAUT} and bf.a_lancer()
     bf.enregistrer([], [], False)  # tout décocher est permis
-    assert bf.reglage() == {"lunes": [], "vaisseaux": [], "hors_planning": False, "vitesse_min": 1, "vitesse_max": 10, "duree_min": None, "duree_max": None}
+    assert bf.reglage() == {"lunes": [], "vaisseaux": [], "hors_planning": False, "vitesse_min": 1, "vitesse_max": 10, "duree_min": None, "duree_max": None,
+                             "regroupement": bf.REGROUPEMENT_DEFAUT}
 
 
 class _PageBanque(_PageDecouverte):
@@ -4371,7 +4374,8 @@ def test_banque_page_et_enregistrement_par_la_page(client):
     assert 'name="vitesse_min"' in page.text and 'name="vitesse_max"' in page.text and "tirée au hasard" in page.text
     ok = cl.post("/reglages/banque_flotte", data={"lune": ["11", "14"], "navire": ["203", "202"], "hors_planning": "1", "vitesse_min": "30", "vitesse_max": "80"},
                  follow_redirects=False)
-    assert ok.status_code == 303 and bf.reglage() == {"lunes": ["11", "14"], "vaisseaux": ["202", "203"], "hors_planning": True, "vitesse_min": 3, "vitesse_max": 8, "duree_min": None, "duree_max": None}
+    assert ok.status_code == 303 and bf.reglage() == {"lunes": ["11", "14"], "vaisseaux": ["202", "203"], "hors_planning": True, "vitesse_min": 3, "vitesse_max": 8, "duree_min": None, "duree_max": None,
+                                                                                                       "regroupement": bf.REGROUPEMENT_DEFAUT}
     assert '<option value="30" selected>' in cl.get("/reglages?section=banque_flotte").text
     cochee = cl.get("/reglages?section=banque_flotte").text
     assert 'name="lune" value="11" checked' in cochee and 'name="hors_planning" value="1" checked' in cochee
@@ -4942,3 +4946,324 @@ def test_banque_securite_la_meme_alerte_n_est_notee_qu_une_fois(client, monkeypa
     async def ouvrir(): return _ContexteDecouverte()
     asyncio.run(bf.surveiller(lecture, "s1-fr.ogame.gameforge.com", ouvrir))
     assert sum("ALERTE : attaque ennemie" in l for l in bf.journal) == 1
+
+
+# --- Banque flotte : regroupement des ressources (GRAZI-93) -------------------------------------------------------------
+
+REG = {"actif": True, "seuil": 10, "reste": 1, "ecart": 10, "quai_max": 60}
+
+
+def _lu_planete(cp, ressources=(0, 0, 0), navires=None, **remplace):
+    """Page Flotte d'une PLANÈTE (même mise en page que celle d'une lune, type 1) avec ses ressources."""
+    lu = {"cp": cp, "planete": {"galaxy": 3, "system": 190, "position": 15, "type": 1, "name": "P"}, "flottes": 14, "maxFlottes": 26, "vacances": False,
+          "navires": navires if navires is not None else {"202": 100, "203": 50, "210": 3},
+          "ressources": {"metal": ressources[0], "crystal": ressources[1], "deuterium": ressources[2]}}
+    lu.update(remplace)
+    return lu
+
+
+def test_regroupement_decider_depart_au_plus_proche_de_l_arrivee_de_la_banque():
+    from bogam import regroupement as rg
+
+    durees = {pas: round(36 * H / pas) for pas in range(1, 11)}  # 36 h à 10 % … 3 h 36 min à 100 %
+    verdict, pas, attente, _ = rg.decider_depart(durees, 10 * H, 600)
+    assert (verdict, pas) == ("attendre", 4) and attente == pytest.approx(H)  # le pas 4 dure 9 h : on attend 1 h pour arriver pile
+    assert rg.decider_depart(durees, 9 * H + 30, 600)[:2] == ("envoyer", 4)  # le départ idéal est dans la minute : on part
+    assert rg.decider_depart(durees, 40 * H, 600)[:2] == ("attendre", 1)  # le plus lent suffit : on attend avant de partir
+    assert rg.decider_depart(durees, 3 * H + 36 * 60 - 120, 600)[:2] == ("envoyer", 10)  # trop tard de 2 min, dans l'écart : pleine vitesse
+    verdict, pas, _, raison = rg.decider_depart(durees, H, 600)  # trop tard de 2 h 36 min : on n'envoie pas
+    assert verdict == "abandon" and pas is None and "après la banque" in raison
+    assert rg.decider_depart({}, H, 600)[0] == "abandon" and rg.decider_depart({1: "x", 2: None, 3: 0}, H, 600)[0] == "abandon"
+
+
+def test_regroupement_conforme_refuse_au_moindre_doute():
+    import time
+    from bogam import regroupement as rg
+
+    base = {"navires": {"202": 5}, "cible": {"galaxy": 3, "system": 190, "position": 15, "type": 1}, "mission": 3, "vitesse": 4, "duree": 600,
+            "chargement": {"metal": 1, "crystal": 0, "deuterium": 0}, "envoi_possible": True}
+    coord = (3, 190, 15)
+    assert rg.conforme(base, {"202": 5}, coord, 1, 4) == ""
+    for changement, motif in (({"navires": {"202": 4}}, "vaisseaux"), ({"cible": {**base["cible"], "type": 3}}, "type"), ({"cible": {**base["cible"], "system": 1}}, "destination"),
+                              ({"mission": 4}, "Transporter"), ({"vitesse": 5}, "vitesse"), ({"chargement": {"metal": 0, "crystal": 0, "deuterium": 0}}, "rien"),
+                              ({"duree": None}, "durée"), ({"envoi_possible": False}, "bouton")):
+        assert motif in rg.conforme({**base, **changement}, {"202": 5}, coord, 1, 4)
+    assert rg.conforme(None, {"202": 5}, coord, 1, 4) != ""
+    assert rg.conforme(base, {"202": 5}, coord, 1, 4, (time.time() + 600, 300)) == ""  # arrive pile
+    assert "après la banque" in rg.conforme(base, {"202": 5}, coord, 1, 4, (time.time() + 100, 300))  # arrive 500 s trop tard
+    assert rg.conforme(base, {"202": 5}, coord, 1, 4, (time.time() + 5000, 300)) == ""  # trop tôt n'est pas refusé (la phase 2 attend)
+
+
+def test_regroupement_lectures_pures(client):
+    from bogam import banque_flotte as bf, construction as c, regroupement as rg
+
+    c.enregistrer_catalogue(CATALOGUE_LUNES)
+    assert rg.planete_de_lune("14") == {"cp": "4", "nom": "G3-190", "coord": "[3:190:15]"} and rg.planete_de_lune("99") is None
+    assert [p["cp"] for p in rg.autres_planetes("4")] == ["1", "2", "3"]
+    assert rg.total_ressources(_lu_planete("1", (5, 6, 7))) == 18 and rg.total_ressources(_lu_planete("1", (5, None, 7))) is None and rg.total_ressources(None) is None
+    assert rg.transporteurs(_lu_planete("1")) == {"202": 100, "203": 50} and rg.transporteurs(_lu_planete("1", navires={"210": 3})) == {}
+    assert rg.verifier_page(_lu_planete("1"), "1", True) == ""
+    assert "pas une planète" in rg.verifier_page(_lu_banque(cp="11"), "11", True) and "pas une lune" in rg.verifier_page(_lu_planete("1"), "1", False)
+    assert "pas celle demandée" in rg.verifier_page(_lu_planete("2"), "1", True) and "vacances" in rg.verifier_page(_lu_planete("1", vacances=True), "1", True)
+    assert "slots" in rg.verifier_page(_lu_planete("1", flottes=26), "1", True) and rg.verifier_page(None, "1", True) != ""
+
+
+def test_regroupement_reglages_validation_et_page(client):
+    from bogam import banque_flotte as bf, construction as c, reglages
+
+    cl, _, _ = client
+    c.enregistrer_catalogue(CATALOGUE_LUNES)
+    for cle in ("seuil", "reste", "ecart", "quai_max"):
+        for mauvaise in (0, -1, None, True, 10**9):
+            with pytest.raises(reglages.ErreurReglages):
+                bf.enregistrer(["11", "12"], ["202"], False, regroupement={**REG, cle: mauvaise})
+    assert bf.reglage()["regroupement"]["actif"] is False  # rien n'a été écrit
+    bf.enregistrer(["11", "12"], ["202"], False, regroupement={**REG, "seuil": 25, "quai_max": 90})
+    assert bf.reglage()["regroupement"] == {"actif": True, "seuil": 25, "reste": 1, "ecart": 10, "quai_max": 90}
+    bf.enregistrer(["11", "12"], ["202"], False)  # sans regroupement : celui du fichier est gardé
+    assert bf.reglage()["regroupement"]["seuil"] == 25
+    reglages._ecrire_fichier(bf.FICHIER, {**reglages._lire_fichier(bf.FICHIER), "regroupement": {"actif": "oui", "seuil": -3, "reste": "x", "ecart": 99999, "quai_max": 5}})
+    assert bf.reglage()["regroupement"] == {"actif": False, "seuil": 10, "reste": 1, "ecart": 10, "quai_max": 5}  # valeurs abîmées : défauts
+    page = cl.get("/reglages?section=banque_flotte").text
+    for champ in ("regroupement_actif", "regroupement_seuil", "regroupement_reste", "regroupement_ecart", "regroupement_quai_max"):
+        assert f'name="{champ}"' in page
+    base = {"lune": ["11", "14"], "navire": ["202"]}
+    ok = cl.post("/reglages/banque_flotte", data={**base, "regroupement_actif": "1", "regroupement_seuil": "30", "regroupement_reste": "2",
+                                                  "regroupement_ecart": "5", "regroupement_quai_max": "45"}, follow_redirects=False)
+    assert ok.status_code == 303 and bf.reglage()["regroupement"] == {"actif": True, "seuil": 30, "reste": 2, "ecart": 5, "quai_max": 45}
+    page = cl.get("/reglages?section=banque_flotte").text
+    assert 'name="regroupement_seuil" min="1" step="1" value="30"' in page and 'name="regroupement_actif" value="1" checked' in page
+    for mauvais in ({"regroupement_seuil": "abc"}, {"regroupement_reste": "0"}, {"regroupement_ecart": ""}, {"regroupement_quai_max": "-5"}):
+        refus = cl.post("/reglages/banque_flotte", data={**base, **mauvais})
+        assert refus.status_code == 400 and "Regroupement" in refus.text and "Rien n'a été enregistré" in refus.text
+    assert bf.reglage()["regroupement"]["seuil"] == 30
+
+
+def _preparer_regroupement(monkeypatch, planetes, apres=None, refus=None):
+    """`planetes` : {cp de la planète: lecture de sa page Flotte} ; une planète d'où l'on a envoyé est relue avec `apres`.
+    `envoyer` (qui clique dans le vrai code) est remplacé : elle appelle `choisir` avec les durées du jeu, comme `preparer`."""
+    from bogam import banque_flotte as bf, construction as c, regroupement as rg
+
+    bf.journal.clear(); bf._derniere_decision.clear(); bf.lever_suspension(); rg.lever_suspension()
+    for dico in (rg._suivi, rg._quai, rg._attendu, rg._verifie, bf._vols):
+        dico.clear()
+    bf._a_quai.clear()
+    c.enregistrer_catalogue(CATALOGUE_LUNES)
+    bf.enregistrer(["11", "12", "14"], ["202", "203"], False, regroupement=REG)
+    contexte = _ContexteDecouverte()
+    actions, envoyees = [], set()
+    durees = {pas: round(36 * H / pas) for pas in range(1, 11)}  # planète → planète : 36 h à 10 %
+
+    async def lire(page):
+        cp = page.adresses[-1].split("cp=")[-1]
+        actions.append(("lire", cp))
+        return (apres or {}).get(cp, planetes[cp]) if cp in envoyees else planetes[cp]
+
+    async def envoyer(page, plan, coord, type_cible, choisir, arrivee=None):
+        cp = page.adresses[-1].split("cp=")[-1]
+        if refus:
+            raise bf.EnvoiRefuse(refus)
+        pas = choisir(durees if coord != (3, 190, 15) or type_cible != 3 else {10: 40})  # vers la lune de la même planète : 40 s
+        actions.append(("envoyer", cp, dict(plan), coord, type_cible, pas))
+        envoyees.add(cp)
+        return {"chargement": {"metal": 5 * 10**7, "crystal": 0, "deuterium": 0}, "vitesse": pas, "duree": durees[pas] if type_cible != 3 else 40}
+
+    async def sans_pause(*_, **__): pass
+
+    monkeypatch.setattr(rg, "lire_etat", lire)
+    monkeypatch.setattr(rg, "envoyer", envoyer)
+    monkeypatch.setattr(rg.humain, "pause", sans_pause)
+    return contexte, actions
+
+
+PLANETES_REG = {"1": _lu_planete("1", (6 * 10**7, 0, 0)), "2": _lu_planete("2", (10**6, 0, 0)), "3": _lu_planete("3", (9 * 10**7, 0, 0), navires={"210": 3}),
+                "4": _lu_planete("4", (3 * 10**7, 0, 0))}
+
+
+def test_regroupement_phase_1_attend_le_bon_moment_puis_envoie_vers_la_planete_d_arrivee(client, monkeypatch):
+    import asyncio
+    import time
+    from bogam import banque_flotte as bf, regroupement as rg
+
+    contexte, actions = _preparer_regroupement(monkeypatch, PLANETES_REG, apres={"1": _lu_planete("1", (10, 0, 0), flottes=15)})
+    arrivee = int(time.time()) + 10 * H  # la banque arrive dans 10 h vers la lune 14 (planète 4)
+    bf._vols["14"] = {"depuis": "11", "duree": 20 * H, "arrivee": arrivee, "vitesse": 3}
+    assert rg.a_faire() and {t[3]["cp"] for t in rg.taches(bf.reglage())} == {"1", "2", "3"}  # jamais la planète d'arrivée (4)
+    assert asyncio.run(rg.passage(contexte, "s1-fr.ogame.gameforge.com")) == (0, False)
+    suivi = rg._suivi["14"]["planetes"]
+    assert suivi["1"]["etat"] == "attente" and 3000 < suivi["1"]["reveil"] - time.time() < 3700  # départ dans ~1 h (pas 4 = 9 h de vol)
+    assert suivi["2"]["etat"] == "sous_seuil" and suivi["3"]["etat"] == "abandon"  # 1 M < seuil de 10 M ; aucun transporteur
+    assert not [a for a in actions if a[0] == "envoyer"] or all(a[0] != "envoyer" or a[1] != "1" for a in actions)
+    assert any("départ prévu vers" in l and "40 %" in l for l in bf.journal) and any("aucun petit ni grand transporteur" in l for l in bf.journal)
+    assert not rg.a_faire()  # rien à regarder avant l'heure de départ
+    # L'heure approche (il reste 9 h 00 min 30 s avant la banque) : les transporteurs partent, au pas 4, vers la planète d'arrivée.
+    bf._vols["14"]["arrivee"] = rg._suivi["14"]["arrivee"] = int(time.time()) + 9 * H + 30
+    suivi["1"]["reveil"] = 0
+    assert asyncio.run(rg.passage(contexte, "s1-fr.ogame.gameforge.com")) == (1, False)
+    envoi = [a for a in actions if a[0] == "envoyer"]
+    assert envoi == [("envoyer", "1", {"202": 100, "203": 50}, (3, 190, 15), 1, 4)]  # type de cible = celui de la planète de départ (1), pas 3 (lune)
+    assert suivi["1"]["etat"] == "envoye" and abs(rg._attendu["4"] - (time.time() + 9 * H)) < 5
+    assert any("Regroupement : G2-98 → G3-190 [3:190:15]" in l and "métal 50 000 000" in l and "arrivée prévue" in l for l in bf.journal)
+    assert not rg.a_faire() and not rg.suspension["raison"]
+    assert asyncio.run(rg.passage(contexte, "s1-fr.ogame.gameforge.com")) == (0, False) and len([a for a in actions if a[0] == "envoyer"]) == 1  # un seul envoi par vol
+
+
+def test_regroupement_phase_1_trop_tard_refus_et_etats_incertains(client, monkeypatch):
+    import asyncio
+    import time
+    from bogam import banque_flotte as bf, regroupement as rg
+
+    contexte, actions = _preparer_regroupement(monkeypatch, {**PLANETES_REG, "2": _lu_planete("2", (6 * 10**7, 0, 0)), "3": _lu_planete("3", (6 * 10**7, 0, 0))})
+    bf._vols["14"] = {"depuis": "11", "duree": H, "arrivee": int(time.time()) + H, "vitesse": 3}  # la banque arrive dans 1 h : 3 h 36 min au mieux
+    assert asyncio.run(rg.passage(contexte, "s1-fr.ogame.gameforge.com")) == (0, False)
+    assert {e["etat"] for e in rg._suivi["14"]["planetes"].values()} == {"abandon"} and not [a for a in actions if a[0] == "envoyer"]
+    assert any("après la banque" in l for l in bf.journal) and not rg.a_faire()
+    # Le jeu refuse l'envoi (vérification avant clic) : rien n'est parti, nouvel essai plus tard, pas de suspension.
+    contexte, actions = _preparer_regroupement(monkeypatch, PLANETES_REG, refus="le bouton « Envoyer la flotte » n'est pas actif")
+    bf._vols["14"] = {"depuis": "11", "duree": H, "arrivee": int(time.time()) + 20 * H, "vitesse": 3}
+    assert asyncio.run(rg.passage(contexte, "s1-fr.ogame.gameforge.com")) == (0, False)
+    assert rg._suivi["14"]["planetes"]["1"]["etat"] == "a_traiter" and not rg.suspension["raison"]
+    assert any("rien n'est envoyé — le bouton" in l for l in bf.journal)
+    # Les transporteurs sont encore là après l'envoi : état incertain, le regroupement se suspend (pas la banque).
+    contexte, actions = _preparer_regroupement(monkeypatch, PLANETES_REG, apres={"1": PLANETES_REG["1"]})
+    bf._vols["14"] = {"depuis": "11", "duree": H, "arrivee": int(time.time()) + 18 * H + 30, "vitesse": 3}
+    asyncio.run(rg.passage(contexte, "s1-fr.ogame.gameforge.com"))
+    assert "encore sur la planète" in rg.suspension["raison"] and not bf.suspension["raison"] and rg.taches(bf.reglage()) == []
+    bf.enregistrer(["11", "12", "14"], ["202", "203"], False, regroupement=REG)
+    assert not rg.suspension["raison"]  # enregistrer les réglages lève la suspension du regroupement
+
+
+def test_regroupement_eteint_ne_fait_rien(client, monkeypatch):
+    import asyncio
+    import time
+    from bogam import banque_flotte as bf, regroupement as rg
+
+    contexte, actions = _preparer_regroupement(monkeypatch, PLANETES_REG)
+    bf.enregistrer(["11", "12", "14"], ["202", "203"], False, regroupement={**REG, "actif": False})
+    bf._vols["14"] = {"depuis": "11", "duree": H, "arrivee": int(time.time()) + 20 * H, "vitesse": 3}
+    bf._a_quai.add("14")
+    assert rg.taches(bf.reglage()) == [] and not rg.a_faire() and rg.retient("14", bf.reglage()) == ""
+    assert asyncio.run(rg.passage(contexte, "s1-fr.ogame.gameforge.com")) == (0, False) and not actions
+
+
+def test_regroupement_retient_la_banque_a_quai_jusqu_au_temps_maximum(client, monkeypatch):
+    import time
+    from bogam import banque_flotte as bf, regroupement as rg
+
+    _preparer_regroupement(monkeypatch, PLANETES_REG)
+    bf._a_quai.add("14")
+    assert "regroupement des ressources en cours" in rg.retient("14", bf.reglage()) and "14" in rg._quai
+    assert rg.retient("14", bf.reglage()) == rg.retient("14", bf.reglage())  # texte stable : une seule ligne de journal
+    rg._quai["14"]["depuis"] = time.time() - 61 * 60  # plus d'une heure à quai
+    assert rg.retient("14", bf.reglage()) == "" and rg._quai["14"]["libre"] and any("temps maximum à quai atteint" in l for l in bf.journal)
+    bf._a_quai.discard("14")
+    bf._a_quai.add("11")
+    rg.retient("11", bf.reglage())
+    assert "14" not in rg._quai  # la banque est repartie de la lune 14 : son suivi est oublié
+    c_planete_inconnue = bf.reglage()
+    assert rg.retient("12", c_planete_inconnue) != ""  # lune 12 connue (planète 2) : retenue
+    rg.suspendre("test")
+    assert rg.retient("11", bf.reglage()) == ""  # regroupement suspendu : la banque n'est jamais retenue
+
+
+def test_regroupement_phase_2_monte_les_ressources_puis_libere_la_banque(client, monkeypatch):
+    import asyncio
+    import time
+    from bogam import banque_flotte as bf, regroupement as rg
+
+    gros = _lu_planete("4", (6 * 10**8, 0, 0))
+    contexte, actions = _preparer_regroupement(monkeypatch, {**PLANETES_REG, "4": gros}, apres={"4": _lu_planete("4", (5 * 10**8, 0, 0), navires={"210": 3}, flottes=15)})
+    bf._a_quai.add("14")
+    assert rg.retient("14", bf.reglage()) != ""
+    assert asyncio.run(rg.passage(contexte, "s1-fr.ogame.gameforge.com")) == (1, False)
+    envoi = [a for a in actions if a[0] == "envoyer"]
+    assert envoi == [("envoyer", "4", {"202": 100, "203": 50}, (3, 190, 15), 3, 10)]  # planète → lune de la même planète, à 100 %
+    entree = rg._quai["14"]
+    assert entree["envois"] == 1 and time.time() < entree["arrivee_max"] <= time.time() + 41 and entree["retour"] > entree["arrivee_max"]
+    assert any("(banque à quai)" in l and "envoi n° 1" in l for l in bf.journal)
+    # Ressources montées (il reste 0,5 M < 1 M) mais le dernier envoi n'est pas encore arrivé : la banque attend encore.
+    rg._quai["14"]["reveil"] = 0
+    planetes_vides = {**PLANETES_REG, "4": _lu_planete("4", (5 * 10**5, 0, 0), navires={"210": 3})}
+    contexte, actions = _preparer_regroupement(monkeypatch, planetes_vides)
+    bf._a_quai.add("14")
+    rg.retient("14", bf.reglage())
+    rg._quai["14"].update(arrivee_max=time.time() + 30, envois=1)
+    assert asyncio.run(rg.passage(contexte, "s1-fr.ogame.gameforge.com")) == (0, False) and not rg._quai["14"]["libre"]
+    assert any("n'est pas encore arrivé sur la lune" in l for l in bf.journal)
+    rg._quai["14"].update(arrivee_max=time.time() - 60, reveil=0)  # arrivé : la banque peut repartir
+    assert asyncio.run(rg.passage(contexte, "s1-fr.ogame.gameforge.com")) == (0, True)
+    assert rg._quai["14"]["libre"] and rg.retient("14", bf.reglage()) == "" and any("moins que 1 millions" in l for l in bf.journal)
+    assert not rg.taches(bf.reglage())  # une fois libre, plus rien à faire sur cette lune
+
+
+def test_regroupement_phase_2_sans_transporteur_ou_ressources_en_route(client, monkeypatch):
+    import asyncio
+    import time
+    from bogam import banque_flotte as bf, regroupement as rg
+
+    sans = {**PLANETES_REG, "4": _lu_planete("4", (6 * 10**8, 0, 0), navires={"210": 3})}
+    contexte, actions = _preparer_regroupement(monkeypatch, sans)
+    bf._a_quai.add("14")
+    rg.retient("14", bf.reglage())
+    rg._attendu["4"] = time.time() + 120  # des ressources de la phase 1 arrivent encore sur la planète : on n'ouvre même pas la page
+    assert asyncio.run(rg.passage(contexte, "s1-fr.ogame.gameforge.com")) == (0, False) and not actions
+    assert any("arrivent encore sur G3-190" in l for l in bf.journal)
+    rg._attendu["4"] = 0
+    rg._quai["14"].update(reveil=0, retour=time.time() + 100)  # des transporteurs reviennent : on attend
+    assert asyncio.run(rg.passage(contexte, "s1-fr.ogame.gameforge.com")) == (0, False) and not rg._quai["14"]["libre"]
+    rg._quai["14"].update(reveil=0, retour=0)  # plus aucun transporteur nulle part : la banque repart avec ce qu'elle a
+    assert asyncio.run(rg.passage(contexte, "s1-fr.ogame.gameforge.com")) == (0, True) and rg._quai["14"]["libre"]
+    assert any("plus aucun transporteur" in l for l in bf.journal) and not [a for a in actions if a[0] == "envoyer"]
+    # Planète illisible : on ne retient jamais la banque sur un doute.
+    contexte, _ = _preparer_regroupement(monkeypatch, {**PLANETES_REG, "4": _lu_planete("4", (None, 0, 0))})
+    bf._a_quai.add("14")
+    rg.retient("14", bf.reglage())
+    assert asyncio.run(rg.passage(contexte, "s1-fr.ogame.gameforge.com")) == (0, True)
+
+
+def test_regroupement_la_banque_ne_repart_pas_tant_qu_elle_est_retenue(client, monkeypatch):
+    import asyncio
+    from bogam import banque_flotte as bf, regroupement as rg
+
+    lu14 = _lu_banque(cp="14", navires={"202": 10, "203": 20})
+    contexte, actions = _preparer_banque(
+        monkeypatch, {"11": _lu_banque(navires={"202": 0}), "12": _lu_banque(cp="12", navires={"202": 0}), "14": lu14},
+        apres={"14": _lu_banque(cp="14", navires={"202": 0, "203": 0})})
+    for dico in (rg._quai, rg._suivi, rg._attendu):
+        dico.clear()
+    bf.enregistrer(["11", "12", "14"], ["202", "203"], False, regroupement=REG)
+    assert asyncio.run(bf.passage(contexte, "s1-fr.ogame.gameforge.com")) == 0  # arrivée à quai : retenue
+    assert not [a for a in actions if a[0] == "envoyer"] and "14" in bf._a_quai
+    assert any("elle attend — regroupement des ressources en cours" in l for l in bf.journal)
+    asyncio.run(bf.passage(contexte, "s1-fr.ogame.gameforge.com"))
+    assert sum("elle attend" in l for l in bf.journal) == 1 and not [a for a in actions if a[0] == "envoyer"]
+    rg._quai["14"]["libre"] = True  # le regroupement a fini : la banque repart comme d'habitude
+    assert asyncio.run(bf.passage(contexte, "s1-fr.ogame.gameforge.com")) == 1
+    assert [a[1] for a in actions if a[0] == "envoyer"] == ["14"] and "14" not in bf._a_quai
+    # Regroupement éteint : la banque repart tout de suite comme avant.
+    contexte, actions = _preparer_banque(
+        monkeypatch, {"11": _lu_banque(navires={"202": 0}), "12": _lu_banque(cp="12", navires={"202": 0}), "14": lu14},
+        apres={"14": _lu_banque(cp="14", navires={"202": 0, "203": 0})})
+    bf.enregistrer(["11", "12", "14"], ["202", "203"], False, regroupement={**REG, "actif": False})
+    assert asyncio.run(bf.passage(contexte, "s1-fr.ogame.gameforge.com")) == 1
+
+
+def test_regroupement_cherche_la_banque_arrivee_et_le_depart_d_urgence_ne_l_attend_pas(client, monkeypatch):
+    import inspect
+    import time
+    from bogam import banque_flotte as bf, regroupement as rg
+
+    _preparer_regroupement(monkeypatch, PLANETES_REG)
+    maintenant = time.time()
+    bf._vols["14"] = {"depuis": "11", "duree": H, "arrivee": int(maintenant) - 120, "vitesse": 3}
+    assert rg.arrivees_a_verifier(bf.reglage(), maintenant) == ["14"] and rg.a_faire()
+    rg.noter_verification(["14"])
+    assert rg.arrivees_a_verifier(bf.reglage()) == []  # pas plus d'une recherche par minute
+    assert rg.arrivees_a_verifier(bf.reglage(), maintenant + 120) == ["14"]
+    bf._a_quai.add("14")
+    assert rg.arrivees_a_verifier(bf.reglage(), maintenant + 120) == []  # déjà vue à quai
+    bf._a_quai.clear()
+    bf._vols["14"]["arrivee"] = int(maintenant) + 600
+    assert rg.arrivees_a_verifier(bf.reglage()) == []  # pas encore arrivée
+    # L'attaque est prioritaire : ni le départ d'urgence ni la surveillance ne passent par le regroupement.
+    assert "regroupement" not in inspect.getsource(bf.surveiller) and "retient" not in inspect.getsource(bf._renvoyer)

@@ -21,7 +21,7 @@ from urllib.parse import urlsplit
 
 from playwright.async_api import async_playwright
 
-from . import banque_flotte, config, construction, decouverte_vie, expeditions, ferrailleur, fonctionnalites, import_export, jeu, lancement, planning, recherche, recherche_vie, reglages
+from . import banque_flotte, config, construction, decouverte_vie, expeditions, ferrailleur, fonctionnalites, import_export, jeu, lancement, planning, recherche, recherche_vie, regroupement, reglages
 from . import journal as journal_commun
 from .rapport import Enregistreur
 
@@ -100,6 +100,7 @@ class Ecran:
                 self._lancer(self._boucle_ferrailleur(self._contexte))
                 self._lancer(self._boucle_banque_flotte(self._contexte))
                 self._lancer(self._boucle_securite_banque(self._contexte))
+                self._lancer(self._boucle_regroupement(self._contexte))
                 self._lancer(self._boucle_surveillance(self._contexte))
                 # Le jeu s'ouvre dans un nouvel onglet : on suit toujours le dernier ouvert.
                 self._contexte.on("page", lambda page: (self._suivre_reseau(page), self._lancer(self._activer(page))))
@@ -600,6 +601,45 @@ class Ecran:
                     attente = min(attente, RETOUR_APRES_ECHEC) if echec else attente
                     prochain = time.monotonic() + attente
                     fonctionnalites.planifier("banque_flotte", attente)
+                    if secondaire is not None:
+                        with contextlib.suppress(Exception):
+                            await secondaire.close()
+
+    async def _boucle_regroupement(self, contexte) -> None:
+        """Regroupement des ressources vers la banque (GRAZI-93) : envois des transporteurs des planètes, au bon moment, puis à quai.
+
+        Suit l'interrupteur et le planning de la banque. Partage le verrou des constructions (jamais deux travaux automatiques en même
+        temps sur la même session) ; ne bloque jamais le départ d'urgence de la banque (voir `regroupement`). Dès que la banque peut
+        repartir (ou qu'elle devrait être arrivée et n'est pas encore vue), un passage de la banque suit tout de suite."""
+        while self._contexte is contexte and contexte is not None:
+            await asyncio.sleep(VEILLE_CONSTRUCTION)
+            hote = self.hote_jeu
+            if (self._contexte is not contexte or not hote or self._verrou_construction.locked() or not fonctionnalites.actif("banque_flotte")
+                    or not planning.autorise(fonctionnalites.hors_planning("banque_flotte")) or not regroupement.a_faire()):
+                continue
+            async with self._verrou_construction:
+                secondaire = None
+                try:
+                    secondaire = await self._contexte_jeu()
+                    r = banque_flotte.reglage()
+                    cherchees = regroupement.arrivees_a_verifier(r)
+                    envois, liberee = await regroupement.passage(secondaire, hote)
+                    if envois:
+                        fonctionnalites.noter_passage("banque_flotte", f"regroupement : {envois} envoi(s) de transporteurs")
+                    if liberee or cherchees:
+                        regroupement.noter_verification(cherchees)
+                        envoyees = await banque_flotte.passage(secondaire, hote)
+                        if envoyees:
+                            fonctionnalites.noter_passage("banque_flotte", f"{envoyees} flotte(s) renvoyée(s)")
+                except construction.SessionPerdue:
+                    banque_flotte._noter_si_change("regroupement-erreur", "Regroupement : session de jeu perdue, la relance automatique s'en charge.")
+                except Exception as erreur:  # on regardera de nouveau au prochain passage
+                    motif = (str(erreur).splitlines() or [""])[0][:120]
+                    banque_flotte._noter_si_change("regroupement-erreur", f"Regroupement : échec ({type(erreur).__name__} : {motif}), nouvel essai plus tard.")
+                    await asyncio.sleep(RETOUR_APRES_ECHEC)
+                else:
+                    banque_flotte._derniere_decision.pop("regroupement-erreur", None)
+                finally:
                     if secondaire is not None:
                         with contextlib.suppress(Exception):
                             await secondaire.close()

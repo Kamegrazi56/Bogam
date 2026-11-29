@@ -345,6 +345,39 @@
           <input type="number" name="duree_max" min="1" step="1" value="{% if dx is not none %}{% if dx >= 24 and dx % 24 == 0 %}{{ dx // 24 }}{% else %}{{ dx }}{% endif %}{% endif %}" aria-label="Durée maximum">
           <select name="duree_max_unite" aria-label="Unité de la durée maximum"><option value="h">heures</option><option value="j" {% if dx is not none and dx >= 24 and dx % 24 == 0 %}selected{% endif %}>jours</option></select>
         </div>
+        <h3>Regroupement des ressources</h3>
+        {% if suspension_reg %}<p class="etat erreur">Regroupement suspendu : {{ suspension_reg }} Enregistrez ce formulaire pour le relancer (la banque continue).</p>{% endif %}
+        {% set rg = bf.regroupement %}
+        <small>Pour mettre dans la banque les ressources des planètes non dépensées. <strong>1.</strong> Pendant que la banque vole, chaque autre planète qui a plus de
+          « seuil » millions de ressources envoie ses ressources vers <strong>la planète de la lune d'arrivée</strong> avec ses petits et grands transporteurs
+          (mission Transporter), en partant au moment qui les fait arriver au plus près de la banque (la vitesse se règle par pas de 10 % : l'écart n'est jamais
+          exactement nul). <strong>2.</strong> Une fois la banque à quai, les transporteurs de cette planète montent les ressources sur la lune ; la banque attend
+          qu'il reste moins de « reste » millions sur la planète (et que le dernier envoi soit arrivé), ou le temps maximum à quai, puis repart et charge tout.
+          Une attaque sur la lune reste prioritaire : la banque repart tout de suite, même si tout n'est pas monté. Pendant le regroupement, les ressources sont
+          exposées (sur la planète, puis à quai) : c'est un risque accepté. Un seul envoi par planète et par vol à l'aller ; seuls les transporteurs présents sur
+          la planète servent (vérifiez qu'il y en a).</small>
+        <label class="case"><input type="checkbox" name="regroupement_actif" value="1" {% if rg.actif %}checked{% endif %}>
+          <span>Activer le regroupement des ressources</span></label>
+        <div class="relance">
+          <span>Envoyer seulement s'il y a plus de</span>
+          <input type="number" name="regroupement_seuil" min="1" step="1" value="{{ rg.seuil }}" aria-label="Seuil par planète, en millions">
+          <span>millions de ressources sur la planète</span>
+        </div>
+        <div class="relance">
+          <span>Relancer la banque quand il reste moins de</span>
+          <input type="number" name="regroupement_reste" min="1" step="1" value="{{ rg.reste }}" aria-label="Reste avant de relancer la banque, en millions">
+          <span>millions sur la planète</span>
+        </div>
+        <div class="relance">
+          <span>Écart maximal entre l'arrivée des ressources et celle de la banque :</span>
+          <input type="number" name="regroupement_ecart" min="1" step="1" value="{{ rg.ecart }}" aria-label="Écart d'arrivée maximal, en minutes">
+          <span>minutes</span>
+        </div>
+        <div class="relance">
+          <span>Temps maximum à quai :</span>
+          <input type="number" name="regroupement_quai_max" min="1" step="1" value="{{ rg.quai_max }}" aria-label="Temps maximum à quai, en minutes">
+          <span>minutes (puis la banque repart, même si tout n'est pas monté)</span>
+        </div>
         <h3>Planning</h3>
         <label class="case"><input type="checkbox" name="hors_planning" value="1" {% if bf.hors_planning %}checked{% endif %}>
           <span>Agir aussi en dehors des plages du <a href="/reglages?section=planning">planning</a></span></label>

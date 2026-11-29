@@ -362,6 +362,25 @@ les lignes observées avec la classe `hostile`, missions 1 (attaque) et 2 (attaq
 Vérifié en vrai (29/11/2026, en lecture seule) : la page Mouvements de flotte (votre banque : mission Stationner, de lune à lune), la page
 Flotte d'une lune et ses champs, le sélecteur de vitesse (10 pas de 10 % à 100 %, utilisable après le choix de la mission ; la durée affichée change, rien n'a été envoyé). Durée (GRAZI-92, lecture seule) : `fleetDispatcher.getDuration()` (secondes), `fleetDispatcher.fleetHelper.calcDuration(distance, vitesse maximale, pas, mission)` et l'affichage `#duration` (« 73:02:05 h », heures non coupées à 24). **Pas encore vérifié en vrai** : aucun envoi n'a été fait avec cette fonctionnalité (à valider avec le bot,
 d'abord avec une petite flotte).
+**Regroupement des ressources (GRAZI-93, facultatif, éteint par défaut).** Pour mettre dans la banque les ressources des planètes non dépensées.
+Réglages (Réglages → Banque flotte) : activer ; **seuil** (millions de ressources sur une planète pour qu'elle envoie) ; **reste** (millions : la banque repart
+quand il en reste moins sur la planète d'arrivée) ; **écart maximal** (minutes) entre l'arrivée des ressources et celle de la banque ; **temps maximum à quai** (minutes).
+- **Phase 1, banque en vol** (heure d'arrivée connue, gardée en mémoire à l'envoi) : chaque *autre* planète au-dessus du seuil envoie tout ce que ses petits et grands
+  transporteurs peuvent porter (mission **Transporter**) vers la **planète de la lune d'arrivée**. Bogam demande au jeu la durée de chaque pas de vitesse, prend le plus lent qui
+  arrive avant la banque et **attend l'heure de départ** ; si même à pleine vitesse le retard dépasse l'écart permis, rien n'est envoyé pour ce vol. Un seul envoi par planète et par vol.
+- **Phase 2, banque à quai** : le passage de la banque l'enregistre et la **retient** (le journal le dit) ; les transporteurs de la planète montent les ressources sur la lune
+  (mission Transporter, 100 %), par envois successifs ; la banque repart quand il reste moins que le « reste » sur la planète **et** que le dernier envoi est arrivé, ou au temps maximum
+  à quai, ou s'il n'y a plus de transporteur, ou si la planète est illisible (jamais de retenue sur un doute).
+- L'**attaque reste prioritaire** : le départ d'urgence ne passe jamais par le regroupement et ne l'attend pas ; les ressources sont exposées pendant le regroupement (risque accepté).
+- Une boucle dédiée regarde toutes les 15 s s'il y a quelque chose à faire (elle cherche aussi la banque à l'heure de son arrivée prévue, sans attendre le passage normal) ;
+  elle suit l'interrupteur et le planning de la banque, partage le verrou des autres travaux automatiques, et ne prend le verrou de la banque que le temps d'une tâche.
+- Chaque envoi est vérifié AVANT le clic (mission proposée par le jeu, destination et type de cible, vaisseaux, vitesse, chargement non vide, arrivée dans l'écart) puis contrôlé APRÈS
+  (les transporteurs ont quitté la planète) ; en cas de doute après un clic, **le regroupement se suspend** (pas la banque) jusqu'à l'enregistrement des réglages.
+- **Pas observé** (le jeu n'était pas ouvert pendant le développement, aucun envoi réel) : la page Flotte d'une **planète** avec une vraie flotte, le numéro de la mission Transporter (3, comme
+  dans le jeu ; le bouton `#button3` doit être actif avant tout clic), la valeur du type « planète » de la destination (reprise de `currentPlanet.type` de la planète de départ), le message du jeu
+  après l'envoi. À valider avec le joueur, d'abord avec une petite quantité et peu de transporteurs.
+Limites : l'heure d'arrivée de la banque est perdue au redémarrage (pas de phase 1 pour le vol en cours à ce moment-là) ; la capacité des transporteurs limite chaque envoi ; les durées d'un
+vol planète → lune sont très courtes, mais plusieurs envois sont nécessaires si la planète a beaucoup plus de ressources que les transporteurs ne peuvent en porter.
 Les réglages sont dans `/data/reglages/banque_flotte.json`.
 
 ## Onglet « Jeu » (expérimental)
