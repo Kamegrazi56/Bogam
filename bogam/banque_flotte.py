@@ -25,15 +25,26 @@ Ce qui a été OBSERVÉ sur le vrai jeu (univers Galileo, 29/11/2026, en lecture
 PAS OBSERVÉ (aucun envoi réel n'a été fait pour cette fonctionnalité) : l'aspect exact de l'étape 2 avec une vraie flotte, le
 message du jeu après l'envoi. Bogam vérifie donc chaque étape AVANT de cliquer sur « Envoyer » et refuse sinon.
 
-Règle de Bogam : à chaque passage, pour chaque lune choisie (dans l'ordre des réglages), il lit les vaisseaux présents. S'il y a au
-moins un vaisseau d'un type coché, il envoie TOUS les vaisseaux de ces types, avec tout le métal, le cristal et le deutérium que le
-jeu permet de charger, en mission Stationner vers la lune SUIVANTE de la liste (la dernière renvoie vers la première). La
-destination est toujours une lune de la liste, jamais une planète. Les vaisseaux d'un type non coché restent sur place.
+Règle de Bogam : à chaque passage, pour chaque lune choisie, il lit les vaisseaux présents. S'il y a au moins un vaisseau d'un type
+coché, il envoie TOUS les vaisseaux de ces types, avec tout le métal, le cristal et le deutérium que le jeu permet de charger, en
+mission Stationner vers une AUTRE lune de la liste, tirée au hasard : jamais la lune où la flotte se trouve, et si possible pas celle
+d'où elle vient (il y a plusieurs flottes possibles : chaque lune est traitée à part). La vitesse est elle aussi tirée au hasard, entre
+le minimum et le maximum réglés, pour que les durées de vol varient (plus la vitesse est basse, plus le vol est long).
+La destination est toujours une lune de la liste, jamais une planète. Les vaisseaux d'un type non coché restent sur place.
+
+Demandé ensuite par le joueur (GRAZI-90, 29/11/2026) : « Ma banque est ma flotte qui est en vol, une seule ou plusieurs. Le trajet doit
+varier et faire varier les durées de vol. »
+OBSERVÉ (29/11/2026, rien envoyé) : la vitesse se règle à l'étape 2, dans `#speedPercentage` (10 pas : `.step[data-step=1..10]`, de
+10 % à 100 %), SEULEMENT une fois une mission choisie (avant, un cadre « Vous ne pouvez pas commencer cette mission » recouvre la zone).
+Le pas choisi est lu dans `fleetDispatcher.speedPercent` (1 à 10) et la durée affichée change (`#duration`). Le champ caché `#speed` n'est
+pas mis à jour à l'écran : c'est `speedPercent` qui fait foi. Bogam règle donc la vitesse APRÈS la mission et AVANT le chargement des
+ressources (par prudence : la consommation de deutérium dépend normalement de la vitesse ; non vérifié avec une vraie flotte), et refuse l'envoi si le pas n'a pas été retenu.
 
 Sécurité : une flotte envoyée ne se rattrape pas (elle est seulement rappelable). Bogam vérifie les vaisseaux, la destination, le type
 de cible (lune), la mission et le bouton « Envoyer » AVANT de cliquer, puis relit le nombre de flottes : s'il n'a pas augmenté, il se
 SUSPEND jusqu'à ce que les réglages soient enregistrés de nouveau ou que Bogam redémarre.
 """
+import random
 import re
 import time
 
@@ -44,6 +55,7 @@ FICHIER = "banque_flotte.json"
 MISSION = 4  # OBSERVÉ : « Stationner », la mission de la banque du joueur (data-mission-type="4")
 TYPE_LUNE = 3  # OBSERVÉ : `currentPlanet.type` d'une lune
 JOURNAL_MAX = 30
+PAS_VITESSE = 10  # OBSERVÉ : la vitesse va de 1 à 10 (10 % à 100 %)
 TITRE = "Banque flotte"  # nom de la fonctionnalité, aussi utilisé dans le journal commun
 NAVIRES = expeditions.NAVIRES  # vaisseaux que la page Flotte propose (OBSERVÉ le 29/11/2026)
 NOM_NAVIRE = dict(NAVIRES)
@@ -72,6 +84,7 @@ _SCRIPT_ENVOI = """
     cible: cible ? {galaxy: cible.galaxy, system: cible.system, position: cible.position, type: cible.type} : null,
     depart: p ? {galaxy: p.galaxy, system: p.system, position: p.position, type: p.type} : null,
     mission: d ? d.mission : null,
+    vitesse: d ? d.speedPercent : null,
     mission_possible: actif('button%(mission)d'),
     envoi_possible: actif('sendFleet'),
     chargement: d ? {metal: d.cargoMetal, crystal: d.cargoCrystal, deuterium: d.cargoDeuterium} : null,
@@ -96,19 +109,22 @@ def lunes_connues() -> list[dict]:
 
 
 def reglage() -> dict:
-    """{"lunes": [cp, ...], "vaisseaux": [id, ...], "hors_planning": bool} — les valeurs invalides du fichier sont ignorées.
-    L'ordre de `lunes` est l'ordre du trajet."""
+    """{"lunes": [cp, ...], "vaisseaux": [id, ...], "hors_planning": bool, "vitesse_min": 1..10, "vitesse_max": 1..10} — les valeurs
+    invalides du fichier sont ignorées (vitesse : en pas de 10 %, par défaut de 10 % à 100 %)."""
     f = reglages._lire_fichier(FICHIER)
     brutes = f.get("lunes") if isinstance(f.get("lunes"), list) else []
     lunes = list(dict.fromkeys(str(cp) for cp in brutes if isinstance(cp, (str, int)) and not isinstance(cp, bool) and str(cp).isdigit()))
     brut_v = f.get("vaisseaux") if isinstance(f.get("vaisseaux"), list) else []
     vaisseaux = [i for i, _ in NAVIRES if i in {str(v) for v in brut_v}]
-    return {"lunes": lunes, "vaisseaux": vaisseaux, "hors_planning": f.get("hors_planning") is True}
+    mini, maxi = f.get("vitesse_min"), f.get("vitesse_max")
+    valides = all(isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= PAS_VITESSE for v in (mini, maxi)) and mini <= maxi
+    mini, maxi = (mini, maxi) if valides else (1, PAS_VITESSE)
+    return {"lunes": lunes, "vaisseaux": vaisseaux, "hors_planning": f.get("hors_planning") is True, "vitesse_min": mini, "vitesse_max": maxi}
 
 
-def enregistrer(lunes: list[str], vaisseaux: list[str], hors_planning: bool) -> None:
+def enregistrer(lunes: list[str], vaisseaux: list[str], hors_planning: bool, vitesse_min: int = 1, vitesse_max: int = PAS_VITESSE) -> None:
     """`lunes` : identifiants des lunes cochées ; `vaisseaux` : types de vaisseaux cochés ; `hors_planning` : agir même hors des
-    plages du planning. Refuse tout (rien d'écrit) si une valeur est mauvaise. Enregistrer lève aussi la suspension de sécurité.
+    plages du planning ; `vitesse_min` / `vitesse_max` : pas de vitesse (1 à 10 = 10 % à 100 %), tirée au hasard entre les deux. Refuse tout (rien d'écrit) si une valeur est mauvaise. Enregistrer lève aussi la suspension de sécurité.
 
     Aucune lune cochée = rien n'est réglé (la fonctionnalité n'a alors rien à faire). Sinon il en faut au moins deux (la flotte
     doit voler d'une lune à une autre) et au moins un type de vaisseau."""
@@ -124,17 +140,23 @@ def enregistrer(lunes: list[str], vaisseaux: list[str], hors_planning: bool) -> 
         erreurs.append("Type de vaisseau inconnu.")
     if len(choisies) >= 2 and not types:
         erreurs.append("Cochez au moins un type de vaisseau : celui de votre flotte banque.")
+    bornes_ok = all(isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= PAS_VITESSE for v in (vitesse_min, vitesse_max))
+    if not bornes_ok:
+        erreurs.append("La vitesse doit aller de 10 % à 100 %.")
+    elif vitesse_min > vitesse_max:
+        erreurs.append("La vitesse minimum ne peut pas dépasser la vitesse maximum.")
     if erreurs:
         raise reglages.ErreurReglages(erreurs)
     donnees = reglages._lire_fichier(FICHIER)  # on garde les clés qui ne sont pas dans la page
     donnees.update(
         lunes=[cp for cp in connues if cp in choisies],  # ordre de la liste des planètes
         vaisseaux=[i for i, _ in NAVIRES if i in types],
-        hors_planning=bool(hors_planning),
+        hors_planning=bool(hors_planning), vitesse_min=vitesse_min, vitesse_max=vitesse_max,
     )
     reglages._ecrire_fichier(FICHIER, donnees)
     lever_suspension()
     _derniere_decision.clear()
+    _venue_de.clear()
 
 
 def valeurs_formulaire(saisie: dict | None = None) -> dict:
@@ -142,7 +164,10 @@ def valeurs_formulaire(saisie: dict | None = None) -> dict:
     r = reglage()
     if saisie is None:
         return r
-    return {"lunes": list(saisie["lunes"]), "vaisseaux": list(saisie["vaisseaux"]), "hors_planning": bool(saisie["hors_planning"])}
+    return {
+        "lunes": list(saisie["lunes"]), "vaisseaux": list(saisie["vaisseaux"]), "hors_planning": bool(saisie["hors_planning"]),
+        "vitesse_min": saisie["vitesse_min"], "vitesse_max": saisie["vitesse_max"],
+    }
 
 
 def a_lancer() -> bool:
@@ -157,6 +182,7 @@ def a_lancer() -> bool:
 journal: list[str] = []
 suspension = {"raison": ""}
 _derniere_decision: dict[str, str] = {}  # lune -> dernière raison notée, pour ne pas répéter la même ligne
+_venue_de: dict[str, str] = {}  # lune d'arrivée -> lune d'où la flotte vient d'être envoyée (en mémoire : oubliée au redémarrage)
 
 
 def noter(texte: str) -> None:
@@ -189,14 +215,19 @@ def coordonnees(texte: str) -> tuple[int, int, int] | None:
     return (int(m.group(1)), int(m.group(2)), int(m.group(3))) if m else None
 
 
-def destination(lunes: list[dict], cp: str) -> dict | None:
-    """La lune suivante dans la liste (la dernière renvoie vers la première), ou None s'il n'y a pas d'autre lune.
-    `lunes` : [{cp, nom, coord}] dans l'ordre du trajet."""
-    ordre = [m["cp"] for m in lunes]
-    if cp not in ordre or len(ordre) < 2:
+def choisir_destination(lunes: list[dict], cp: str, venue_de: str | None = None, tirer=random.choice) -> dict | None:
+    """Une AUTRE lune de la liste, tirée au hasard : jamais `cp` (la lune où se trouve la flotte) et, s'il y a le choix, pas
+    `venue_de` (la lune d'où elle vient). None s'il n'y a pas d'autre lune. `lunes` : [{cp, nom, coord}]."""
+    autres = [m for m in lunes if m["cp"] != cp]
+    if cp not in {m["cp"] for m in lunes} or not autres:
         return None
-    suivante = lunes[(ordre.index(cp) + 1) % len(ordre)]
-    return suivante if suivante["cp"] != cp else None
+    sans_retour = [m for m in autres if m["cp"] != venue_de]
+    return tirer(sans_retour or autres)
+
+
+def choisir_vitesse(vitesse_min: int, vitesse_max: int, tirer=random.randint) -> int:
+    """Pas de vitesse (1 à 10 = 10 % à 100 %) tiré au hasard entre le minimum et le maximum réglés."""
+    return tirer(vitesse_min, vitesse_max)
 
 
 def decider(lu: dict | None, cp: str, vaisseaux: list[str]) -> tuple[dict[str, int], str]:
@@ -237,9 +268,9 @@ def resume_chargement(chargement: dict | None) -> str:
     return ", ".join(f"{libelle} {_nombre(int(chargement.get(cle) or 0))}" for cle, libelle, _ in RESSOURCES)
 
 
-def envoi_conforme(lu: dict | None, plan: dict[str, int], coord: tuple[int, int, int]) -> str:
+def envoi_conforme(lu: dict | None, plan: dict[str, int], coord: tuple[int, int, int], vitesse: int | None = None) -> str:
     """Vérification AVANT « Envoyer » : renvoie le motif du refus, ou « » si tout est conforme (vaisseaux, destination = une
-    LUNE aux coordonnées voulues, mission Stationner retenue, bouton d'envoi actif)."""
+    LUNE aux coordonnées voulues, mission Stationner retenue, vitesse voulue retenue, bouton d'envoi actif)."""
     if not isinstance(lu, dict):
         return "l'état de l'envoi n'a pas pu être lu"
     if lu.get("navires") != plan:
@@ -251,6 +282,8 @@ def envoi_conforme(lu: dict | None, plan: dict[str, int], coord: tuple[int, int,
         return "la destination n'est pas une lune : rien n'est envoyé"
     if lu.get("mission") != MISSION:
         return "la mission Stationner n'a pas été retenue"
+    if vitesse is not None and lu.get("vitesse") != vitesse:
+        return f"la vitesse voulue ({vitesse * 10} %) n'a pas été retenue par le jeu"
     if not lu.get("envoi_possible"):
         return "le bouton « Envoyer la flotte » n'est pas actif (le jeu refuse cet envoi)"
     return ""
@@ -281,7 +314,7 @@ class EnvoiRefuse(Exception):
     """Une vérification a échoué AVANT le clic sur « Envoyer » : rien n'est parti."""
 
 
-async def preparer_envoi(page, plan: dict[str, int], coord: tuple[int, int, int]) -> dict:
+async def preparer_envoi(page, plan: dict[str, int], coord: tuple[int, int, int], vitesse: int | None = None) -> dict:
     """Étapes 1 et 2 jusqu'au bouton « Envoyer » (non cliqué). Renvoie le dernier état lu ; lève EnvoiRefuse si une vérification échoue."""
     for ident, nombre in plan.items():
         selecteur = f"#shipsChosen li.technology[data-technology='{ident}'] input"
@@ -321,21 +354,30 @@ async def preparer_envoi(page, plan: dict[str, int], coord: tuple[int, int, int]
         await page.wait_for_function("() => window.fleetDispatcher && window.fleetDispatcher.mission === %d" % MISSION, timeout=8000)
     except Exception:
         raise EnvoiRefuse("la mission Stationner n'a pas été retenue")
+    if vitesse is not None:  # OBSERVÉ : la vitesse ne se règle qu'une fois la mission choisie, et avant le chargement (consommation)
+        pas = page.locator(f"#speedPercentage .step[data-step='{vitesse}']")
+        if await pas.count() != 1:
+            raise EnvoiRefuse("le réglage de vitesse est introuvable")
+        await pas.click(timeout=8000)
+        try:
+            await page.wait_for_function("(v) => window.fleetDispatcher && window.fleetDispatcher.speedPercent === v", arg=vitesse, timeout=8000)
+        except Exception:
+            raise EnvoiRefuse(f"la vitesse {vitesse * 10} % n'a pas été retenue")
     for _, _, nom in RESSOURCES:  # tout ce que le jeu permet de charger : c'est le but de la banque
         bouton = page.locator(f"#selectMax{nom}")
         if await bouton.count() == 1:
             await bouton.click(timeout=8000)
             await page.wait_for_timeout(300)
     lu = await construction._evaluer(page, _SCRIPT_ENVOI)
-    motif = envoi_conforme(lu, plan, coord)
+    motif = envoi_conforme(lu, plan, coord, vitesse)
     if motif:
         raise EnvoiRefuse(motif)
     return lu
 
 
-async def envoyer(page, plan: dict[str, int], coord: tuple[int, int, int]) -> dict:
+async def envoyer(page, plan: dict[str, int], coord: tuple[int, int, int], vitesse: int | None = None) -> dict:
     """Prépare puis envoie UNE flotte. Après le clic, le jeu recharge la page. Renvoie le chargement envoyé."""
-    lu = await preparer_envoi(page, plan, coord)
+    lu = await preparer_envoi(page, plan, coord, vitesse)
     await humain.pause()
     await page.locator("#sendFleet").click(timeout=8000)
     await page.wait_for_timeout(4000)
@@ -370,14 +412,15 @@ async def passage(contexte, hote: str) -> int:
             if not plan:
                 _noter_si_change(cp, f"{nom} : {raison}.")
                 continue
-            suivante = destination(lunes, cp)
+            suivante = choisir_destination(lunes, cp, _venue_de.get(cp))
+            vitesse = choisir_vitesse(r["vitesse_min"], r["vitesse_max"])
             coord = coordonnees(suivante["coord"]) if suivante else None
             if suivante is None or coord is None:
-                _noter_si_change(cp, f"{nom} : la flotte est là mais la lune suivante est inconnue : rien n'est envoyé.")
+                _noter_si_change(cp, f"{nom} : la flotte est là mais aucune autre lune n'est connue : rien n'est envoyé.")
                 continue
             _derniere_decision.pop(cp, None)
             try:
-                chargement = await envoyer(page, plan, coord)
+                chargement = await envoyer(page, plan, coord, vitesse)
             except EnvoiRefuse as refus:
                 _noter_si_change(f"refus-{cp}", f"{nom} : la flotte est là mais rien n'est envoyé — {refus}.")
                 continue
@@ -397,7 +440,9 @@ async def passage(contexte, hote: str) -> int:
                 suspendre(f"après l'envoi depuis {nom}, les vaisseaux sont encore sur la lune et le nombre de flottes n'a pas augmenté : à vérifier dans le jeu (page Mouvements de flotte).")
                 return envoyees
             envoyees += 1
-            noter(f"{nom} : flotte renvoyée vers {suivante['nom']} {suivante['coord']} ({resume_flotte(plan)} ; chargement : {resume_chargement(chargement)}).")
+            _venue_de[suivante["cp"]] = cp
+            noter(f"{nom} : flotte renvoyée vers {suivante['nom']} {suivante['coord']} à {vitesse * 10} % de vitesse "
+                  f"({resume_flotte(plan)} ; chargement : {resume_chargement(chargement)}).")
     finally:
         await page.close()
     return envoyees

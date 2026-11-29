@@ -123,7 +123,7 @@ FONCTIONNALITES = [
         "id": "banque_flotte",
         "rubrique": "Flotte",
         "titre": "Banque flotte",
-        "intro": "Protéger vos ressources en gardant la flotte « banque » en vol : dès qu'elle arrive sur une des lunes choisies, la renvoyer vers la lune suivante.",
+        "intro": "Protéger vos ressources en gardant la flotte « banque » en vol : dès qu'elle arrive sur une des lunes choisies, la renvoyer vers une autre lune, choisie au hasard, à une vitesse au hasard.",
         "aide": "Éteinte : aucune flotte n'est renvoyée.",
         "avec_delai": True,
         "defaut": {"actif": False, "delai_min": 300, "delai_max": 300},

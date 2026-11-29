@@ -399,6 +399,12 @@ async def enregistrer_ferrailleur(request: Request):
     return RedirectResponse("/reglages?section=ferrailleur&ok=enregistre", status_code=303)
 
 
+def _pas_vitesse(valeur, defaut: int):
+    """« 30 » (pour cent) → 3 ; une valeur qui n'est pas un pas de 10 % est gardée telle quelle (non entière) pour être refusée à l'enregistrement."""
+    texte = str(valeur if valeur is not None else defaut * 10).strip()
+    return int(texte) // 10 if texte.isascii() and texte.isdigit() and int(texte) % 10 == 0 else -1
+
+
 @app.post("/reglages/banque_flotte")
 async def enregistrer_banque_flotte(request: Request):
     """Enregistre les lunes du trajet, les types de vaisseaux de la banque et « même hors planning » (l'interrupteur et le délai sont dans la carte du haut)."""
@@ -406,9 +412,10 @@ async def enregistrer_banque_flotte(request: Request):
     saisie = {
         "lunes": [str(v) for v in formulaire.getlist("lune")], "vaisseaux": [str(v) for v in formulaire.getlist("navire")],
         "hors_planning": formulaire.get("hors_planning") == "1",
+        "vitesse_min": _pas_vitesse(formulaire.get("vitesse_min"), 1), "vitesse_max": _pas_vitesse(formulaire.get("vitesse_max"), banque_flotte.PAS_VITESSE),
     }
     try:
-        banque_flotte.enregistrer(saisie["lunes"], saisie["vaisseaux"], saisie["hors_planning"])
+        banque_flotte.enregistrer(saisie["lunes"], saisie["vaisseaux"], saisie["hors_planning"], saisie["vitesse_min"], saisie["vitesse_max"])
     except reglages.ErreurReglages as e:
         return _page_reglages(request, saisies={"banque_flotte": saisie}, erreurs={"banque_flotte": e.messages},
                               code=400, actif="banque_flotte")

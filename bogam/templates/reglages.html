@@ -293,8 +293,10 @@
       <small>La « banque » est votre grosse flotte qui vole de lune à lune pour protéger vos ressources : tant qu'elle vole de lune à lune,
         un autre joueur ne peut ni la voir ni voir son chargement. Bogam regarde les lunes choisies ci-dessous : dès que des vaisseaux des types cochés sont
         arrivés sur l'une d'elles, il les renvoie (mission « Stationner », avec tout le métal, le cristal et le deutérium que le jeu permet de charger) vers
-        la lune <strong>suivante de la liste</strong> ; la dernière renvoie vers la première. La destination est toujours une lune, jamais une planète.
-        Les vaisseaux d'un type non coché restent sur place. Une flotte envoyée peut être rappelée, mais ne se rattrape pas autrement : vérifiez vos choix.</small>
+        <strong>une autre lune de la liste, tirée au hasard</strong> (jamais celle où ils sont, et si possible pas celle d'où ils viennent), à une
+        <strong>vitesse tirée au hasard</strong> pour que les durées de vol varient. La destination est toujours une lune, jamais une planète.
+        Chaque lune est traitée à part : plusieurs flottes sont possibles. Les vaisseaux d'un type non coché restent sur place.
+        Une flotte envoyée peut être rappelée, mais ne se rattrape pas autrement : vérifiez vos choix.</small>
       {% if suspension_bf %}<p class="etat erreur">Suspendue : {{ suspension_bf }} Enregistrez ce formulaire pour relancer.</p>{% endif %}
       {% if erreurs.get(sec.id) %}
       <ul class="etat erreur">{% for e in erreurs[sec.id] %}<li>{{ e }}</li>{% endfor %}</ul>
@@ -303,7 +305,7 @@
       <form method="post" action="/reglages/banque_flotte">
         <h3>Lunes du trajet</h3>
         {% if lunes_connues %}
-        <small>Cochez au moins deux lunes. L'ordre est celui de la liste.</small>
+        <small>Cochez au moins deux lunes : la flotte part toujours vers une autre lune de cette liste.</small>
         <div class="liste-planetes">
           {% for m in lunes_connues %}
           <label class="case"><input type="checkbox" name="lune" value="{{ m.cp }}" {% if m.cp in bf.lunes %}checked{% endif %}>
@@ -321,6 +323,14 @@
           <label class="case"><input type="checkbox" name="navire" value="{{ ident }}" {% if ident in bf.vaisseaux %}checked{% endif %}>
             <span>{{ nom }}</span></label>
           {% endfor %}
+        </div>
+        <h3>Vitesse et durée de vol</h3>
+        <small>À chaque envoi, Bogam tire une vitesse au hasard entre ces deux valeurs. Plus la vitesse est basse, plus le vol est long.</small>
+        <div class="relance">
+          <span>Vitesse de</span>
+          <select name="vitesse_min" aria-label="Vitesse minimum">{% for i in range(1, 11) %}<option value="{{ i * 10 }}" {% if bf.vitesse_min == i %}selected{% endif %}>{{ i * 10 }} %</option>{% endfor %}</select>
+          <span>à</span>
+          <select name="vitesse_max" aria-label="Vitesse maximum">{% for i in range(1, 11) %}<option value="{{ i * 10 }}" {% if bf.vitesse_max == i %}selected{% endif %}>{{ i * 10 }} %</option>{% endfor %}</select>
         </div>
         <h3>Planning</h3>
         <label class="case"><input type="checkbox" name="hors_planning" value="1" {% if bf.hors_planning %}checked{% endif %}>

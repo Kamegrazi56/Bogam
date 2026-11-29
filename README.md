@@ -317,26 +317,28 @@ Les réglages sont dans `/data/reglages/ferrailleur.json`.
 
 La « banque » est votre grosse flotte qui vole de **lune à lune** pour protéger vos ressources : tant qu'elle vole de lune à lune,
 un autre joueur ne peut ni la voir ni voir son chargement. Dès qu'elle arrive sur une lune, elle est à quai et donc exposée :
-Bogam la **renvoie aussitôt** vers la lune suivante. Elle ne vole **jamais vers une planète** (une planète peut être phalangée).
+Bogam la **renvoie aussitôt** vers une **autre lune choisie au hasard**, à une **vitesse choisie au hasard** (le trajet et les durées de vol varient). Elle ne vole **jamais vers une planète** (une planète peut être phalangée).
 
 À régler dans la page :
 - l'**interrupteur** et le **délai aléatoire** entre deux passages (carte en haut ; éteinte et 5 min par défaut : plus le délai est court,
   moins la flotte reste à quai) ;
-- les **lunes du trajet** (au moins deux, l'ordre est celui de la liste ; la dernière renvoie vers la première). Les lunes sont lues avec
+- les **lunes du trajet** (au moins deux : la flotte part toujours vers une autre lune de la liste, jamais celle où elle est et, si possible, pas celle d'où elle vient). Les lunes sont lues avec
   vos planètes : si la liste est vide, cliquez sur « Lire mes planètes dans le jeu » (page Constructions) ;
 - les **types de vaisseaux** de la banque : Bogam envoie **tous** ceux de ces types présents sur la lune ; les autres restent sur place ;
+- la **vitesse** : de 10 % à 100 % (par défaut toute la plage). À chaque envoi, Bogam tire une vitesse au hasard entre vos deux valeurs ; plus elle est basse, plus le vol est long.
+  La vitesse n'est réglable dans le jeu qu'une fois la mission choisie : Bogam la règle à ce moment-là et refuse l'envoi si le jeu ne l'a pas retenue ;
 - **« Agir aussi en dehors des plages du planning »** : décoché (par défaut), la banque suit le planning comme les autres fonctionnalités ;
   coché, elle continue même hors des plages. Le bouton On/Off du bandeau l'arrête toujours.
 
 À chaque passage, Bogam ouvre la page Flotte de chaque lune du trajet. Si des vaisseaux des types cochés y sont, il les envoie avec la
-mission **Stationner** (celle de votre banque actuelle, observée sur la page Mouvements de flotte), vers la lune suivante, avec tout le
+mission **Stationner** (celle de votre banque actuelle, observée sur la page Mouvements de flotte), vers une autre lune tirée au hasard, avec tout le
 métal, le cristal et le deutérium que le jeu permet de charger. Avant de cliquer sur « Envoyer », il vérifie les vaisseaux, que la
-destination est bien **une lune** aux bonnes coordonnées, la mission et le bouton d'envoi ; après l'envoi, il vérifie que les vaisseaux
+destination est bien **une lune** aux bonnes coordonnées, la mission, la vitesse retenue et le bouton d'envoi ; après l'envoi, il vérifie que les vaisseaux
 ont quitté la lune. Si ce n'est pas le cas, il se **suspend** jusqu'à ce que la page soit enregistrée de nouveau.
 Si tous les slots de flotte sont pris, la flotte ne peut pas repartir : c'est écrit dans le journal.
 
 Vérifié en vrai (29/11/2026, en lecture seule) : la page Mouvements de flotte (votre banque : mission Stationner, de lune à lune), la page
-Flotte d'une lune et ses champs. **Pas encore vérifié en vrai** : aucun envoi n'a été fait avec cette fonctionnalité (à valider avec le bot,
+Flotte d'une lune et ses champs, le sélecteur de vitesse (10 pas de 10 % à 100 %, utilisable après le choix de la mission ; la durée affichée change, rien n'a été envoyé). **Pas encore vérifié en vrai** : aucun envoi n'a été fait avec cette fonctionnalité (à valider avec le bot,
 d'abord avec une petite flotte).
 Les réglages sont dans `/data/reglages/banque_flotte.json`.
 
