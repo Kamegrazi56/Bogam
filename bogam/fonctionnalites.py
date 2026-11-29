@@ -8,7 +8,7 @@ Sept fonctionnalités tournent en arrière-plan, chacune avec sa page dans « R�
 - `expeditions` : envoi automatique de flottes en expédition pour remplir les slots libres ;
 - `recherche` : lancement automatique des recherches (une file commune à toutes les planètes) jusqu'au niveau voulu ;
 - `recherche_vie` : lancement automatique des recherches de formes de vie, une file indépendante par planète ;
-- `decouverte_vie` : envoi de vaisseaux d'exploration (mission « Rechercher des formes de vie ») depuis la vue Galaxie.
+- `decouverte_vie` : découverte (gain d'artefacts) : un vaisseau d'exploration par position, en parcourant la galaxie système par système.
 
 Sur sa page, chaque fonctionnalité a une carte avec :
 - un interrupteur (allumée / éteinte) ;
@@ -92,7 +92,7 @@ FONCTIONNALITES = [
         "id": "decouverte_vie",
         "rubrique": "Flotte",
         "titre": "Découverte formes de vie",
-        "intro": "Envoyer des vaisseaux d'exploration depuis les planètes choisies, dans leur système, pour trouver de nouvelles formes de vie.",
+        "intro": "Gagner des artefacts : depuis la planète choisie, parcourir la galaxie système par système et envoyer un vaisseau d'exploration sur chaque position que le jeu propose.",
         "aide": "Éteinte : aucun vaisseau d'exploration n'est envoyé.",
         "avec_delai": True,
         "defaut": {"actif": False, "delai_min": 1800, "delai_max": 1800},

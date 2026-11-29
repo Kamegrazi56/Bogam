@@ -228,9 +228,9 @@ def _page_reglages(request: Request, saisies: dict | None = None, erreurs: dict 
     elif actif == "decouverte_vie":
         saisie = (saisies or {}).get("decouverte_vie")
         contexte.update(  # ce qui vient d'être tapé est gardé si c'était refusé
-            planetes_connues=decouverte_vie.planetes_connues(), max_par_planete=decouverte_vie.MAX_PAR_PLANETE,
-            par_defaut=decouverte_vie.PAR_DEFAUT, dv=decouverte_vie.valeurs_formulaire(saisie["max"] if saisie else None, saisie["planetes"] if saisie else None),
-            journal_dv=decouverte_vie.journal,
+            planetes_connues=decouverte_vie.planetes_connues(), max_slots=decouverte_vie.MAX_SLOTS,
+            slots_par_defaut=decouverte_vie.SLOTS_PAR_DEFAUT, systemes_par_boucle=decouverte_vie.MAX_SYSTEMES_PAR_PASSAGE,
+            dv=decouverte_vie.valeurs_formulaire(saisie), journal_dv=decouverte_vie.journal,
         )
     elif actif == "planning":
         saisie = (saisies or {}).get("planning")
@@ -341,15 +341,14 @@ async def enregistrer_expeditions(request: Request):
 
 @app.post("/reglages/decouverte_vie")
 async def enregistrer_decouverte_vie(request: Request):
-    """Enregistre les planètes de départ et le maximum de vaisseaux par passage (interrupteur et délai : carte du haut)."""
+    """Enregistre la planète de départ et le maximum de slots par boucle (interrupteur et délai : carte du haut)."""
     formulaire = await request.form()
-    maxima = {k: str(v) for k, v in formulaire.items() if k.startswith("max-")}
-    planetes = [str(v) for v in formulaire.getlist("planete")]
+    saisie = {"planete": str(formulaire.get("planete", "")), "max_slots": str(formulaire.get("max_slots", ""))}
     try:
-        decouverte_vie.enregistrer(maxima, planetes)
+        decouverte_vie.enregistrer(saisie)
     except reglages.ErreurReglages as e:
-        return _page_reglages(request, saisies={"decouverte_vie": {"max": maxima, "planetes": planetes}},
-                              erreurs={"decouverte_vie": e.messages}, code=400, actif="decouverte_vie")
+        return _page_reglages(request, saisies={"decouverte_vie": saisie}, erreurs={"decouverte_vie": e.messages},
+                              code=400, actif="decouverte_vie")
     return RedirectResponse("/reglages?section=decouverte_vie&ok=enregistre", status_code=303)
 
 

@@ -177,31 +177,36 @@
     </section>
     {% elif sec.id == "decouverte_vie" %}
     <section class="carte" id="decouverte_vie">
-      <small>Bogam envoie des vaisseaux d'exploration (mission « Rechercher des formes de vie » du jeu) depuis chaque planète cochée.
-        Pour chacune, il ouvre la vue Galaxie sur le système de la planète et clique sur le lien de découverte des positions
-        libres, dans l'ordre de 1 à 15, sans dépasser le maximum réglé. Les positions de vos propres planètes sont ignorées,
-        ainsi que celles où un vaisseau est déjà en route. Chaque vaisseau envoyé occupe un slot de flotte. Planètes seulement (pas les lunes).</small>
+      <small>Cette fonction fait gagner des artefacts : le jeu envoie un seul vaisseau d'exploration par position (le nombre de vaisseaux
+        ne se choisit pas). Bogam part du système de la planète choisie, dans sa galaxie, et parcourt les systèmes un par un : dans chacun,
+        il envoie un vaisseau sur chaque position que le jeu propose, dans l'ordre de 1 à 15. Les positions déjà découvertes (le jeu les
+        bloque pendant plusieurs jours), celles où un vaisseau est déjà en route et vos propres planètes sont sautées. Chaque envoi occupe un
+        slot de flotte. À chaque boucle, Bogam s'arrête dès que le maximum de slots réglé est atteint, quand il n'y a plus de slot libre
+        sur le compte, ou après {{ systemes_par_boucle }} systèmes parcourus ; la boucle suivante reprend au système où il s'est arrêté.
+        Planète seulement (pas les lunes).</small>
       {% if erreurs.get(sec.id) %}
       <ul class="etat erreur">{% for e in erreurs[sec.id] %}<li>{{ e }}</li>{% endfor %}</ul>
       <p class="etat erreur">Rien n'a été enregistré.</p>
       {% endif %}
       <form method="post" action="/reglages/decouverte_vie">
-        <h3>Planètes de départ</h3>
         {% if planetes_connues %}
-        <div class="liste-planetes">
-          {% for p in planetes_connues %}
-          <label class="case"><input type="checkbox" name="planete" value="{{ p.cp }}" {% if p.cp in dv.planetes %}checked{% endif %}>
-            <span>{{ p.nom }} <small>{{ p.coord }}</small></span></label>
-          {% endfor %}
-        </div>
-        <h3>Nombre maximum de vaisseaux par passage</h3>
-        <small>Nombre de vaisseaux d'exploration que Bogam envoie au plus depuis cette planète à chaque passage (1 à {{ max_par_planete }}).
-          Case vide : {{ par_defaut }}. Sans effet sur une planète non cochée.</small>
+        <h3>Planète de départ</h3>
+        <small>Les vaisseaux partent de cette planète et le parcours commence dans son système. Changer de planète remet le parcours à zéro.</small>
         <div class="grille-navires">
-          {% for p in planetes_connues %}
-          <label for="max-{{ p.cp }}">{{ p.nom }} <small>{{ p.coord }}</small></label>
-          <input id="max-{{ p.cp }}" name="max-{{ p.cp }}" type="text" inputmode="numeric" autocomplete="off" value="{{ dv.max[p.cp] }}">
-          {% endfor %}
+          <label for="planete">Planète</label>
+          <select id="planete" name="planete">
+            <option value="" {% if not dv.planete %}selected{% endif %}>— aucune (rien n'est envoyé) —</option>
+            {% for p in planetes_connues %}
+            <option value="{{ p.cp }}" {% if p.cp == dv.planete %}selected{% endif %}>{{ p.nom }} {{ p.coord }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <h3>Nombre maximum de slots par boucle</h3>
+        <small>Nombre d'envois (un slot de flotte chacun) que Bogam fait au plus à chaque boucle, de 1 à {{ max_slots }}. Case vide : {{ slots_par_defaut }}.
+          Bogam ne dépasse jamais les slots libres du compte : gardez ce nombre assez bas pour laisser des slots aux expéditions.</small>
+        <div class="grille-navires">
+          <label for="max_slots">Slots maximum par boucle</label>
+          <input id="max_slots" name="max_slots" type="text" inputmode="numeric" autocomplete="off" value="{{ dv.max_slots }}">
         </div>
         {% else %}
         <small>Aucune planète connue : cliquez d'abord sur « Lire mes planètes dans le jeu » dans la page <a href="/reglages?section=constructions">Constructions</a>.</small>

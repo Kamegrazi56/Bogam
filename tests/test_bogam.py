@@ -3068,140 +3068,219 @@ def test_recherche_vie_la_boucle_respecte_l_interrupteur_le_delai_et_la_lecture(
     fonctionnalites.reinitialiser_suivi()
 
 
-# --- Découverte des formes de vie (GRAZI-85) ------------------------------------------------------------
+# --- Découverte des formes de vie / artefacts (GRAZI-85) ----------------------------------------------
 
 
-def _systeme(libres=(), moi="KameGrazi", galaxie=2, systeme=179, avertissement=False, **extra):
+def _systeme(libres=(), moi="KameGrazi", galaxie=2, systeme=179, avertissement=False, utilises=9, maxi=26, **extra):
     """Une lecture de la vue Galaxie : 15 positions ; `libres` ont un lien de découverte ; la 15 est à moi."""
     lignes = []
     for p in range(1, 16):
-        lignes.append({"position": p, "lien": p in libres or p == 15, "joueur": moi if p == 15 else "", "raison": "" if p in libres or p == 15 else "Un vaisseau d'exploration est déjà en route pour cette planète."})
-    return {"galaxie": galaxie, "systeme": systeme, "moi": moi, "avertissement": avertissement, "lignes": lignes, **extra}
+        lignes.append({"position": p, "lien": p in libres or p == 15, "joueur": moi if p == 15 else "",
+                       "raison": "" if p in libres or p == 15 else "Un vaisseau d'exploration est déjà en route pour cette planète."})
+    return {"galaxie": galaxie, "systeme": systeme, "moi": moi, "avertissement": avertissement, "systemes_max": 499,
+            "slots_utilises": utilises, "slots_max": maxi, "lignes": lignes, **extra}
 
 
-def test_decouverte_vie_choisit_les_positions_libres_dans_l_ordre_sans_mes_planetes(client):
+def test_decouverte_vie_lit_les_positions_proposees_dans_l_ordre_sans_mes_planetes(client):
     from bogam import decouverte_vie as d
 
-    lu = _systeme(libres=(1, 2, 3, 9))
-    assert d.choisir(lu, "[2:179:15]", 2) == ([1, 2], "")
-    assert d.choisir(lu, "[2:179:15]", 15) == ([1, 2, 3, 9], "")  # la position 15 (ma planète) n'est jamais visée
-    positions, raison = d.choisir(_systeme(libres=()), "[2:179:15]", 3)
-    assert positions == [] and "aucune position disponible" in raison and "déjà en route" in raison
+    assert d.lire_positions(_systeme(libres=(9, 1, 3)), 2, 179) == ([1, 3, 9], "")  # la position 15 (ma planète) n'est jamais visée
+    assert d.lire_positions(_systeme(libres=()), 2, 179) == ([], "")  # tout est bloqué ou en route : on passera au système suivant
+
+
+def test_decouverte_vie_ne_decide_rien_si_la_page_est_illisible_ou_incoherente(client):
+    from bogam import decouverte_vie as d
+
+    assert d.lire_positions(None, 2, 179)[0] is None and "n'a pas pu être lue" in d.lire_positions({"lignes": []}, 2, 179)[1]
+    positions, raison = d.lire_positions(_systeme(libres=(1,), systeme=98), 2, 179)
+    assert positions is None and "au lieu de 2:179" in raison
+    positions, raison = d.lire_positions(_systeme(libres=(1,), avertissement=True), 2, 179)
+    assert positions is None and "confirmation" in raison
     vide = {"galaxie": 2, "systeme": 179, "moi": "KameGrazi", "avertissement": False,  # lignes présentes mais cellules encore vides
             "lignes": [{"position": p, "lien": False, "joueur": "", "raison": ""} for p in range(1, 16)]}
-    positions, raison = d.choisir(vide, "[2:179:15]", 3)
-    assert positions == [] and "ne propose aucune découverte" in raison and "aucune position disponible" not in raison
+    positions, raison = d.lire_positions(vide, 2, 179)
+    assert positions is None and "ne propose aucune découverte" in raison
 
 
-def test_decouverte_vie_ne_fait_rien_si_la_page_est_illisible_ou_sur_un_autre_systeme(client):
+def test_decouverte_vie_slots_libres_et_systeme_suivant(client):
     from bogam import decouverte_vie as d
 
-    assert d.choisir(None, "[2:179:15]", 1)[0] == [] and "n'a pas pu être lue" in d.choisir({"lignes": []}, "[2:179:15]", 1)[1]
-    positions, raison = d.choisir(_systeme(libres=(1,), systeme=98), "[2:179:15]", 1)
-    assert positions == [] and "ne montre pas le système" in raison
-    assert d.choisir(_systeme(libres=(1,)), "", 1)[0] == []  # coordonnées de la planète inconnues
-    positions, raison = d.choisir(_systeme(libres=(1,), avertissement=True), "[2:179:15]", 1)
-    assert positions == [] and "confirmation" in raison
+    assert d.slots_libres(_systeme(utilises=9, maxi=26)) == 17 and d.slots_libres(_systeme(utilises=30, maxi=26)) == 0
+    assert d.slots_libres({"slots_utilises": None, "slots_max": 26}) is None and d.slots_libres(None) is None
+    assert d.suivant(179, 499) == 180 and d.suivant(499, 499) == 1  # après le dernier système : retour au premier
 
 
-def test_decouverte_vie_reglages_enregistres_relus_et_valeurs_invalides_refusees(client):
+def test_decouverte_vie_reglages_une_planete_un_maximum_valeurs_invalides_refusees(client):
     from bogam import construction as c, decouverte_vie as d, reglages
 
     c.enregistrer_catalogue([{"cp": "1", "nom": "G2-98", "coord": "[2:98:15]"}, {"cp": "2", "nom": "Colonie", "coord": "[2:179:15]"}])
-    assert d.reglage() == {"planetes": [], "max_par_planete": {}} and not d.a_lancer()
-    d.enregistrer({"max-2": "4"}, ["2", "1"])
-    assert d.reglage() == {"planetes": ["1", "2"], "max_par_planete": {"2": 4}} and d.a_lancer()  # ordre de la liste des planètes
-    assert d.valeurs_formulaire()["max"] == {"1": "", "2": "4"}
-    for mauvais in ("0", "16", "beaucoup", "-1"):
+    assert d.reglage() == {"planete": "", "max_slots": 1} and not d.a_lancer()
+    d.enregistrer({"planete": "2", "max_slots": "4"})
+    assert d.reglage() == {"planete": "2", "max_slots": 4} and d.a_lancer()
+    d.enregistrer({"planete": "2", "max_slots": ""})
+    assert d.reglage()["max_slots"] == 1  # case vide : 1
+    d.enregistrer({"planete": "2", "max_slots": "4"})
+    for mauvais in ({"planete": "2", "max_slots": "0"}, {"planete": "2", "max_slots": "100"}, {"planete": "2", "max_slots": "beaucoup"},
+                    {"planete": "99", "max_slots": "3"}):
         try:
-            d.enregistrer({"max-2": mauvais}, ["2"])
+            d.enregistrer(mauvais)
             assert False, mauvais
         except reglages.ErreurReglages:
             pass
-    try:
-        d.enregistrer({}, ["99"])  # planète jamais lue dans le jeu
-        assert False
-    except reglages.ErreurReglages:
-        pass
-    assert d.reglage()["max_par_planete"] == {"2": 4}  # rien n'a été écrasé par les refus
+    assert d.reglage() == {"planete": "2", "max_slots": 4}  # rien n'a été écrasé par les refus
+    d.enregistrer({"planete": "", "max_slots": "4"})
+    assert not d.a_lancer()  # aucune planète : rien n'est envoyé
+
+
+def test_decouverte_vie_ancien_reglage_plusieurs_planetes_est_repris(client):
+    from bogam import decouverte_vie as d, reglages
+
+    reglages._ecrire_fichier(d.FICHIER, {"planetes": ["33645123", "2"], "max_par_planete": {"33645123": 3}})
+    assert d.reglage() == {"planete": "33645123", "max_slots": 3}
+
+
+def test_decouverte_vie_changer_de_planete_remet_le_parcours_a_zero(client):
+    from bogam import construction as c, decouverte_vie as d
+
+    c.enregistrer_catalogue([{"cp": "1", "nom": "G2-98", "coord": "[2:98:15]"}, {"cp": "2", "nom": "Colonie", "coord": "[2:179:15]"}])
+    d.enregistrer({"planete": "2", "max_slots": "2"})
+    d.noter_curseur("2", 2, 250)
+    assert d.curseur("2", 2, 179) == 250
+    d.enregistrer({"planete": "2", "max_slots": "3"})  # même planète : le parcours continue
+    assert d.curseur("2", 2, 179) == 250
+    d.enregistrer({"planete": "1", "max_slots": "3"})  # autre planète : on repart de son système
+    assert d.curseur("1", 2, 98) == 98 and d.curseur("2", 2, 179) == 179
 
 
 class _PageDecouverte:
-    """Fausse page : `systemes` = lectures successives de la vue Galaxie ; enregistre les adresses ouvertes."""
+    """Fausse page : enregistre les adresses ouvertes."""
 
-    def __init__(self, systemes):
-        self.systemes, self.adresses, self.url = iter(systemes), [], "https://s1-fr.ogame.gameforge.com/game/index.php"
+    def __init__(self):
+        self.adresses, self.url = [], "https://s1-fr.ogame.gameforge.com/game/index.php"
 
     async def goto(self, adresse, **_): self.adresses.append(adresse)
-    async def wait_for_selector(self, *_, **__): pass
     async def close(self): pass
 
 
 class _ContexteDecouverte:
-    def __init__(self, systemes):
-        self.page = _PageDecouverte(systemes)
+    def __init__(self):
+        self.page = _PageDecouverte()
 
     async def new_page(self): return self.page
 
 
-def _preparer_decouverte(monkeypatch, systemes, maxima, confirmees=None):
+def _preparer_decouverte(monkeypatch, systemes, max_slots, confirmees=None, cp="2"):
+    """`systemes` : {numéro de système: lecture de la vue Galaxie}. Une position envoyée devient indisponible comme dans le jeu."""
     from bogam import construction as c, decouverte_vie as d
 
     d.journal.clear(); d._derniere_decision.clear()
     c.enregistrer_catalogue([{"cp": "1", "nom": "G2-98", "coord": "[2:98:15]"}, {"cp": "2", "nom": "Colonie", "coord": "[2:179:15]"}])
-    d.enregistrer({f"max-{cp}": str(n) for cp, n in maxima.items()}, list(maxima))
-    contexte = _ContexteDecouverte(systemes)
-    envois = []
+    d.enregistrer({"planete": cp, "max_slots": str(max_slots)})
+    c._ecrire(d.FICHIER_CURSEUR, {})
+    contexte = _ContexteDecouverte()
+    ouverts, envois = [], []
 
-    async def lire(page): return next(page.systemes)
+    async def ouvrir(page, hote, cp_, galaxie, systeme):
+        ouverts.append(systeme)
+        page.adresses.append(d.adresse_systeme(hote, cp_, galaxie, systeme))
+        return systemes.get(systeme, _systeme(libres=(), systeme=systeme))
+
     async def envoyer(page, position):
-        envois.append((page.adresses[-1].rsplit("cp=", 1)[-1], position))
-        return confirmees is None or position in confirmees
+        envois.append((ouverts[-1], position))
+        return confirmees is None or (ouverts[-1], position) in confirmees
+
     async def sans_pause(*_, **__): pass
 
-    monkeypatch.setattr(d, "lire_systeme", lire)
+    monkeypatch.setattr(d, "ouvrir_systeme", ouvrir)
     monkeypatch.setattr(d, "envoyer_une", envoyer)
     monkeypatch.setattr(d.humain, "pause", sans_pause)
-    return contexte, envois
+    return contexte, ouverts, envois
 
 
-def test_decouverte_vie_passage_envoie_au_plus_le_maximum_par_planete_et_note(client, monkeypatch):
+def test_decouverte_vie_passage_parcourt_les_systemes_un_a_un_et_s_arrete_au_maximum(client, monkeypatch):
     import asyncio
     from bogam import decouverte_vie as d
 
-    contexte, envois = _preparer_decouverte(monkeypatch, [
-        _systeme(libres=(1, 2, 3), systeme=98), _systeme(libres=(4, 5, 6))], {"1": 2, "2": 1})
-    assert asyncio.run(d.passage(contexte, "s1-fr.ogame.gameforge.com")) == 3
-    assert envois == [("1", 1), ("1", 2), ("2", 4)]
-    assert "component=galaxy&cp=2" in contexte.page.adresses[-1]
-    assert sum("vaisseau d'exploration envoyé" in ligne for ligne in d.journal) == 3 and "(2/2)" in d.journal[1]
+    contexte, ouverts, envois = _preparer_decouverte(monkeypatch, {
+        179: _systeme(libres=(1, 2), systeme=179), 180: _systeme(libres=(), systeme=180), 181: _systeme(libres=(3, 4, 5), systeme=181),
+    }, max_slots=4)
+    assert asyncio.run(d.passage(contexte, "s1-fr.ogame.gameforge.com")) == 4
+    assert ouverts == [179, 180, 181] and envois == [(179, 1), (179, 2), (181, 3), (181, 4)]  # le 180 est sauté : rien de proposé
+    assert "component=galaxy&cp=2&galaxy=2&system=181" in contexte.page.adresses[-1]
+    assert d.curseur("2", 2, 179) == 181  # le 5 reste à faire : la boucle suivante reprend dans ce système
+    assert any("reprise au système 2:181" in ligne for ligne in d.journal) and sum("vaisseau d'exploration envoyé" in l for l in d.journal) == 4
 
 
-def test_decouverte_vie_passage_s_arrete_pour_la_planete_si_le_jeu_ne_confirme_pas(client, monkeypatch):
+def test_decouverte_vie_passage_reprend_la_ou_la_boucle_precedente_s_est_arretee(client, monkeypatch):
     import asyncio
     from bogam import decouverte_vie as d
 
-    contexte, envois = _preparer_decouverte(monkeypatch, [_systeme(libres=(1, 2, 3), systeme=98), _systeme(libres=(7,))],
-                                            {"1": 3, "2": 1}, confirmees={7})
+    contexte, ouverts, envois = _preparer_decouverte(monkeypatch, {
+        181: _systeme(libres=(5,), systeme=181), 182: _systeme(libres=(1, 2), systeme=182)}, max_slots=2)
+    d.noter_curseur("2", 2, 181)
+    assert asyncio.run(d.passage(contexte, "s1-fr.ogame.gameforge.com")) == 2
+    assert ouverts == [181, 182] and envois == [(181, 5), (182, 1)]
+    assert d.curseur("2", 2, 179) == 182  # le 182 a encore la position 2
+
+
+def test_decouverte_vie_passage_revient_au_systeme_un_apres_le_dernier(client, monkeypatch):
+    import asyncio
+    from bogam import decouverte_vie as d
+
+    contexte, ouverts, _ = _preparer_decouverte(monkeypatch, {1: _systeme(libres=(7,), systeme=1)}, max_slots=1)
+    d.noter_curseur("2", 2, 499)
     assert asyncio.run(d.passage(contexte, "s1-fr.ogame.gameforge.com")) == 1
-    assert envois == [("1", 1), ("2", 7)]  # position 1 non confirmée : on n'insiste pas sur la planète 1, on passe à la 2
+    assert ouverts == [499, 1]  # 499 : rien à envoyer, puis retour au 1
+
+
+def test_decouverte_vie_passage_ne_depasse_pas_les_slots_libres_du_compte(client, monkeypatch):
+    import asyncio
+    from bogam import decouverte_vie as d
+
+    contexte, ouverts, envois = _preparer_decouverte(monkeypatch, {
+        179: _systeme(libres=(1, 2, 3), systeme=179, utilises=24, maxi=26)}, max_slots=10)
+    assert asyncio.run(d.passage(contexte, "s1-fr.ogame.gameforge.com")) == 2  # 2 slots libres seulement
+    assert envois == [(179, 1), (179, 2)] and d.curseur("2", 2, 179) == 179
+    contexte, ouverts, envois = _preparer_decouverte(monkeypatch, {179: _systeme(libres=(1,), systeme=179, utilises=26, maxi=26)}, max_slots=10)
+    assert asyncio.run(d.passage(contexte, "s1-fr.ogame.gameforge.com")) == 0 and envois == []
+    assert any("tous les slots de flotte du compte sont pris" in ligne for ligne in d.journal)
+
+
+def test_decouverte_vie_passage_s_arrete_si_le_jeu_ne_confirme_pas_et_ne_passe_pas_au_suivant(client, monkeypatch):
+    import asyncio
+    from bogam import decouverte_vie as d
+
+    contexte, ouverts, envois = _preparer_decouverte(monkeypatch, {179: _systeme(libres=(1, 2, 3), systeme=179)}, max_slots=5, confirmees={(179, 1)})
+    assert asyncio.run(d.passage(contexte, "s1-fr.ogame.gameforge.com")) == 1
+    assert envois == [(179, 1), (179, 2)] and ouverts == [179] and d.curseur("2", 2, 179) == 179
     assert any("n'a pas confirmé l'envoi" in ligne for ligne in d.journal)
 
 
-def test_decouverte_vie_passage_rien_a_envoyer_une_ligne_non_repetee_et_session_perdue_remonte(client, monkeypatch):
+def test_decouverte_vie_passage_page_illisible_n_avance_pas_et_session_perdue_remonte(client, monkeypatch):
     import asyncio
     import pytest
     from bogam import decouverte_vie as d
 
-    contexte, envois = _preparer_decouverte(monkeypatch, [_systeme(libres=(), systeme=98)], {"1": 1})
-    for _ in range(3):
-        contexte.page.systemes = iter([_systeme(libres=(), systeme=98)])
-        assert asyncio.run(d.passage(contexte, "s1-fr.ogame.gameforge.com")) == 0
-    assert envois == [] and sum("aucune position disponible" in ligne for ligne in d.journal) == 1
-    contexte, _ = _preparer_decouverte(monkeypatch, [], {"1": 1})
+    vide = {"galaxie": 2, "systeme": 179, "moi": "KameGrazi", "avertissement": False, "slots_utilises": 9, "slots_max": 26,
+            "lignes": [{"position": p, "lien": False, "joueur": "", "raison": ""} for p in range(1, 16)]}
+    contexte, ouverts, envois = _preparer_decouverte(monkeypatch, {179: vide}, max_slots=2)
+    assert asyncio.run(d.passage(contexte, "s1-fr.ogame.gameforge.com")) == 0
+    assert ouverts == [179] and d.curseur("2", 2, 179) == 179 and any("ne propose aucune découverte" in l for l in d.journal)
+    reel = d.ouvrir_systeme  # la vraie lecture : la page affiche le lobby, donc la session est perdue
+    contexte, _, _ = _preparer_decouverte(monkeypatch, {}, max_slots=2)
+    monkeypatch.setattr(d, "ouvrir_systeme", reel)
     contexte.page.url = "https://lobby.ogame.gameforge.com/"
     with pytest.raises(d.construction.SessionPerdue):
         asyncio.run(d.passage(contexte, "s1-fr.ogame.gameforge.com"))
+
+
+def test_decouverte_vie_passage_au_plus_60_systemes_par_boucle(client, monkeypatch):
+    import asyncio
+    from bogam import decouverte_vie as d
+
+    contexte, ouverts, envois = _preparer_decouverte(monkeypatch, {}, max_slots=1)  # tout est bloqué partout
+    assert asyncio.run(d.passage(contexte, "s1-fr.ogame.gameforge.com")) == 0
+    assert len(ouverts) == d.MAX_SYSTEMES_PAR_PASSAGE and ouverts[0] == 179 and d.curseur("2", 2, 179) == 179 + d.MAX_SYSTEMES_PAR_PASSAGE
 
 
 def test_decouverte_vie_page_et_enregistrement_par_la_page(client):
@@ -3211,12 +3290,14 @@ def test_decouverte_vie_page_et_enregistrement_par_la_page(client):
     c.enregistrer_catalogue([{"cp": "1", "nom": "G2-98", "coord": "[2:98:15]"}])
     page = cl.get("/reglages?section=decouverte_vie")
     assert page.status_code == 200 and 'action="/reglages/decouverte_vie"' in page.text and "G2-98" in page.text
-    assert "Découverte formes de vie" in page.text and "Forcer le passage" in page.text
-    ok = cl.post("/reglages/decouverte_vie", data={"planete": "1", "max-1": "3"}, follow_redirects=False)
-    assert ok.status_code == 303 and d.reglage() == {"planetes": ["1"], "max_par_planete": {"1": 3}}
-    refus = cl.post("/reglages/decouverte_vie", data={"planete": "1", "max-1": "beaucoup"})
+    assert "artefacts" in page.text and "Forcer le passage" in page.text and 'name="max_slots"' in page.text
+    assert 'name="planete"' in page.text and 'type="checkbox" name="planete"' not in page.text  # une seule planète : liste déroulante
+    ok = cl.post("/reglages/decouverte_vie", data={"planete": "1", "max_slots": "3"}, follow_redirects=False)
+    assert ok.status_code == 303 and d.reglage() == {"planete": "1", "max_slots": 3}
+    assert '<option value="1" selected>' in cl.get("/reglages?section=decouverte_vie").text
+    refus = cl.post("/reglages/decouverte_vie", data={"planete": "1", "max_slots": "beaucoup"})
     assert refus.status_code == 400 and "Rien n'a été enregistré" in refus.text and 'value="beaucoup"' in refus.text
-    assert d.reglage()["max_par_planete"] == {"1": 3}
+    assert d.reglage()["max_slots"] == 3
 
 
 def test_decouverte_vie_interrupteur_delai_et_la_boucle(client, monkeypatch):
@@ -3226,7 +3307,7 @@ def test_decouverte_vie_interrupteur_delai_et_la_boucle(client, monkeypatch):
     f = fonctionnalites
     assert f.etat("decouverte_vie") == {"actif": False, "delai_min": 1800, "delai_max": 1800}  # éteinte par défaut
     c.enregistrer_catalogue([{"cp": "1", "nom": "G2-98", "coord": "[2:98:15]"}])
-    decouverte_vie.enregistrer({}, ["1"])
+    decouverte_vie.enregistrer({"planete": "1", "max_slots": "1"})
     f.reinitialiser_suivi()
     monkeypatch.setattr(module, "VEILLE_CONSTRUCTION", 0.01)
     monkeypatch.setattr(f, "delai", lambda _id: 100.0)

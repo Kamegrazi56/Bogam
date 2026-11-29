@@ -246,19 +246,24 @@ Les objectifs sont dans `/data/reglages/recherche_vie.json`, la dernière lectur
 
 ### Découverte des formes de vie (Réglages → Découverte formes de vie)
 
-Bogam envoie des **vaisseaux d'exploration** (la mission « Rechercher des formes de vie » du jeu) pour trouver de nouvelles formes de vie.
-Dans le jeu, c'est le lien de découverte de chaque position de la vue Galaxie. Le vaisseau part de la planète active et revient seul.
+Cette fonction **fait gagner des artefacts**. Dans la vue Galaxie, chaque position a un lien de découverte (mission « Rechercher des formes
+de vie » du jeu). **Le jeu envoie toujours un seul vaisseau** par position : le nombre de vaisseaux ne se choisit pas. Une fois une position
+découverte, le jeu la bloque pendant plusieurs jours : Bogam ne compte pas ce délai, il saute simplement les positions où le jeu ne propose
+plus de lien.
 
 À régler dans la page :
-- l'**interrupteur** et le **délai aléatoire** entre deux passages (carte en haut ; éteinte et 30 min par défaut) ;
-- les **planètes de départ** (cases à cocher, planètes lues dans la page Constructions) ;
-- pour chacune, le **nombre maximum de vaisseaux par passage** (de 1 à 15 ; case vide : 1).
+- l'**interrupteur** et le **délai aléatoire** entre deux boucles (carte en haut ; éteinte et 30 min par défaut) ;
+- la **planète de départ** (une seule, choisie dans une liste ; planètes lues dans la page Constructions) ;
+- le **nombre maximum de slots par boucle** (de 1 à 99 ; case vide : 1). Un slot de flotte correspond à un envoi.
 
-À chaque passage, pour chaque planète cochée, Bogam ouvre la vue Galaxie, vérifie qu'elle montre bien le système de la planète, puis
-clique sur le lien de découverte des positions libres, de la 1 à la 15, sans dépasser le maximum. Il ignore les positions de vos propres
-planètes et celles où un vaisseau est déjà en route. Après chaque clic, il vérifie que le jeu a bien pris l'envoi ; sinon il s'arrête
-pour cette planète. **Chaque vaisseau envoyé occupe un slot de flotte** (il peut donc concurrencer les expéditions). Planètes seulement
-(pas les lunes). Rien n'est envoyé hors des plages du planning ou bouton sur Off. Les réglages sont dans `/data/reglages/decouverte_vie.json`.
+À chaque boucle, Bogam parcourt la galaxie **système par système** : il part du système de la planète de départ (dans sa galaxie), puis avance de 1 en 1,
+avec retour au système 1 après le dernier. Dans chaque système, il envoie un vaisseau sur chaque position que le jeu propose (de la 1 à la 15),
+en ignorant vos propres planètes et les positions déjà en route ou bloquées. Il s'arrête quand le maximum de slots de la boucle est atteint,
+quand le compte n'a plus de slot de flotte libre, ou après 60 systèmes parcourus. **La boucle suivante reprend au système où il s'est arrêté**
+(gardé dans `/data/decouverte_vie_curseur.json`, donc aussi après un redémarrage ; changer de planète de départ remet le parcours à zéro).
+Après chaque clic, il vérifie que le jeu a bien pris l'envoi ; sinon il arrête la boucle. **Chaque envoi occupe un slot de flotte** : il peut concurrencer
+les expéditions, gardez un maximum bas. Planète seulement (pas les lunes). Rien n'est envoyé hors des plages du planning ou bouton sur Off.
+Les réglages sont dans `/data/reglages/decouverte_vie.json`.
 
 ## Onglet « Jeu » (expérimental)
 
