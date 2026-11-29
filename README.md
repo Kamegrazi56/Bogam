@@ -381,6 +381,18 @@ quand il en reste moins sur la planète d'arrivée) ; **écart maximal** (minute
   après l'envoi. À valider avec le joueur, d'abord avec une petite quantité et peu de transporteurs.
 Limites : l'heure d'arrivée de la banque est perdue au redémarrage (pas de phase 1 pour le vol en cours à ce moment-là) ; la capacité des transporteurs limite chaque envoi ; les durées d'un
 vol planète → lune sont très courtes, mais plusieurs envois sont nécessaires si la planète a beaucoup plus de ressources que les transporteurs ne peuvent en porter.
+**Dépense des ressources pour les constructions (GRAZI-94, facultatif, éteint par défaut).** Quand la banque est à quai, si la planète de la lune a une construction que la fonctionnalité
+**Constructions** voudrait lancer (bâtiment sous son objectif, file libre) mais que le jeu refuse faute de ressources, Bogam envoie de la lune vers la planète ce qui manque **plus une marge**.
+Réglages (Réglages → Banque flotte) : activer ; **marge** en pour cent de ce qui manque, **par planète** (10 % par défaut) ; **attente maximale** de la banque à quai (30 min par défaut).
+- Constructions doit être allumée avec des objectifs pour la planète ; sinon la banque n'est pas retenue. Si un bâtiment peut déjà être lancé tout de suite, Constructions s'en charge seule : rien n'est envoyé.
+- Le coût est lu dans le jeu (`technologydetails`, bloc `.costs`, lecture seule) et le niveau annoncé doit être le niveau suivant ; une construction dont le coût n'est pas en métal / cristal / deutérium est laissée de côté. Une construction par file (bâtiments, formes de vie) ; les coûts s'additionnent.
+- **Les vaisseaux de la banque** (types cochés présents sur la lune) portent les ressources : ceux qui portent le plus par vaisseau d'abord, le moins possible, avec 1 % de capacité en plus ; mission Transporter à 100 % de vitesse, chargement exact saisi puis vérifié.
+- **Si la lune n'a pas assez de ressources ou la banque pas assez de capacité, rien n'est envoyé** (un envoi partiel ne lancerait pas la construction) : le journal le dit et la banque repart.
+- À l'arrivée des ressources, Bogam lance tout de suite un passage de **Constructions pour cette planète** (si Constructions est dans son planning). La banque attend ensuite le **retour** des vaisseaux (heure estimée puis relecture de la lune), au plus l'attente maximale.
+- Pendant ce temps le regroupement ne remonte pas les ressources de la planète ; l'attaque reste prioritaire (départ immédiat, jamais retardé par ce module). Après un doute sur un envoi, **la dépense se suspend** (pas la banque) jusqu'à l'enregistrement des réglages.
+- **Observé** (29/11/2026, lecture seule) : l'endpoint du coût et son HTML, `shipsData[id].baseCargoCapacity`, les champs `#metal` `#crystal` `#deuterium`, `fleetDispatcher.getCargoCapacity()`. **Pas observé** : la saisie de quantités précises dans ces champs
+  (désactivés tant qu'aucune mission n'est possible) et l'envoi réel ; le chargement lu doit donc être exactement celui voulu, sinon l'envoi est refusé. À valider avec le joueur, d'abord sur une petite construction.
+
 Les réglages sont dans `/data/reglages/banque_flotte.json`.
 
 ## Onglet « Jeu » (expérimental)

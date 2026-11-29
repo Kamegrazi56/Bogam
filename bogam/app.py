@@ -8,7 +8,7 @@ from fastapi import FastAPI, Form, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import PlainTextResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from . import banque_flotte, config, construction, decouverte_vie, expeditions, ferrailleur, fonctionnalites, import_export, jeu, lobby, planning, recherche, recherche_vie, regroupement, reglages
+from . import banque_flotte, config, construction, decouverte_vie, depense, expeditions, ferrailleur, fonctionnalites, import_export, jeu, lobby, planning, recherche, recherche_vie, regroupement, reglages
 from . import journal as journal_commun
 from .ecran import decoder, ecran
 
@@ -249,6 +249,7 @@ def _page_reglages(request: Request, saisies: dict | None = None, erreurs: dict 
         contexte.update(  # ce qui vient d'être tapé est gardé si c'était refusé
             lunes_connues=banque_flotte.lunes_connues(), navires=banque_flotte.NAVIRES, bf=banque_flotte.valeurs_formulaire(saisie),
             journal_bf=banque_flotte.journal, suspension_bf=banque_flotte.suspension["raison"], suspension_reg=regroupement.suspension["raison"],
+            suspension_dep=depense.suspension["raison"], planetes_lune=banque_flotte.planetes_avec_lune(), marge_defaut=banque_flotte.MARGE_DEFAUT,
         )
     elif actif == "planning":
         saisie = (saisies or {}).get("planning")
@@ -435,10 +436,13 @@ async def enregistrer_banque_flotte(request: Request):
         "duree_max": _duree_heures(formulaire.get("duree_max"), formulaire.get("duree_max_unite", "h")),
         "regroupement": {"actif": formulaire.get("regroupement_actif") == "1",
                          **{cle: _entier_ou_refus(formulaire.get(f"regroupement_{cle}"), banque_flotte.REGROUPEMENT_DEFAUT[cle]) for cle in banque_flotte.REGROUPEMENT_MAX}},
+        "depense": {"actif": formulaire.get("depense_actif") == "1",
+                    "attente_max": _entier_ou_refus(formulaire.get("depense_attente_max"), banque_flotte.DEPENSE_DEFAUT["attente_max"]),
+                    "marges": {p["cp"]: _entier_ou_refus(formulaire.get(f"depense_marge_{p['cp']}"), banque_flotte.MARGE_DEFAUT) for p in banque_flotte.planetes_avec_lune()}},
     }
     try:
         banque_flotte.enregistrer(saisie["lunes"], saisie["vaisseaux"], saisie["hors_planning"], saisie["vitesse_min"], saisie["vitesse_max"],
-                                  saisie["duree_min"], saisie["duree_max"], saisie["regroupement"])
+                                  saisie["duree_min"], saisie["duree_max"], saisie["regroupement"], saisie["depense"])
     except reglages.ErreurReglages as e:
         return _page_reglages(request, saisies={"banque_flotte": saisie}, erreurs={"banque_flotte": e.messages},
                               code=400, actif="banque_flotte")

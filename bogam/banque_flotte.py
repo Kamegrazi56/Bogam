@@ -90,6 +90,10 @@ MISSIONS_ATTAQUE = (1, 2)  # Attaquer, Attaque groupée (numéros du jeu ; 4, 15
 ALERTES_MAX = 200
 REGROUPEMENT_DEFAUT = {"actif": False, "seuil": 10, "reste": 1, "ecart": 10, "quai_max": 60}  # seuil et reste en millions, écart et quai_max en minutes
 REGROUPEMENT_MAX = {"seuil": 1_000_000, "reste": 1_000_000, "ecart": 720, "quai_max": 1440}  # au-delà : probablement une faute de frappe
+DEPENSE_DEFAUT = {"actif": False, "attente_max": 30}  # attente_max : minutes maximum d'attente de la banque pour la dépense, depuis son arrivée à quai
+DEPENSE_ATTENTE_MAX = 1440
+MARGE_DEFAUT = 10  # pour cent ajoutés à ce qui manque pour une construction (réglable par planète)
+MARGE_MAX = 100
 DUREE_HEURES_MAX = 24 * 60  # 60 jours : au-delà, la saisie est refusée (probablement une faute de frappe)
 TITRE = "Banque flotte"  # nom de la fonctionnalité, aussi utilisé dans le journal commun
 NAVIRES = expeditions.NAVIRES  # vaisseaux que la page Flotte propose (OBSERVÉ le 29/11/2026)
@@ -170,7 +174,29 @@ def reglage() -> dict:
     durees_ok = all(isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= DUREE_HEURES_MAX for v in (d_min, d_max)) and d_min <= d_max
     d_min, d_max = (d_min, d_max) if durees_ok else (None, None)
     return {"lunes": lunes, "vaisseaux": vaisseaux, "hors_planning": f.get("hors_planning") is True, "vitesse_min": mini, "vitesse_max": maxi,
-            "duree_min": d_min, "duree_max": d_max, "regroupement": regroupement_lu(f.get("regroupement"))}
+            "duree_min": d_min, "duree_max": d_max, "regroupement": regroupement_lu(f.get("regroupement")), "depense": depense_lu(f.get("depense"))}
+
+
+def depense_lu(brut) -> dict:
+    """Réglages de la dépense des ressources (GRAZI-94) : {actif, attente_max (minutes), marges: {cp de la planète: pour cent}}.
+    Une valeur invalide du fichier est remplacée par sa valeur par défaut (une marge invalide est simplement ignorée)."""
+    brut = brut if isinstance(brut, dict) else {}
+    attente = brut.get("attente_max")
+    marges = brut.get("marges") if isinstance(brut.get("marges"), dict) else {}
+    return {"actif": brut.get("actif") is True, "attente_max": attente if _entier_valide(attente, DEPENSE_ATTENTE_MAX) else DEPENSE_DEFAUT["attente_max"],
+            "marges": {str(cp): m for cp, m in marges.items() if str(cp).isdigit() and isinstance(m, int) and not isinstance(m, bool) and 0 <= m <= MARGE_MAX}}
+
+
+def marge_de(depense: dict, cp_planete: str) -> int:
+    """Marge (pour cent) réglée pour la planète `cp_planete`, ou la marge par défaut."""
+    return depense.get("marges", {}).get(str(cp_planete), MARGE_DEFAUT)
+
+
+def planetes_avec_lune() -> list[dict]:
+    """Planètes connues qui ont une lune : [{cp, nom, lune}] (pour régler la marge de la dépense planète par planète)."""
+    return [{"cp": str(p["cp"]), "nom": p.get("nom") or f"planète {p['cp']}", "lune": str(p["lune"])}
+            for p in construction.catalogue()["planetes"]
+            if isinstance(p, dict) and str(p.get("cp") or "").isdigit() and str(p.get("lune") or "").isdigit()]
 
 
 def _entier_valide(valeur, maximum: int) -> bool:
@@ -187,11 +213,12 @@ def regroupement_lu(brut) -> dict:
 
 
 def enregistrer(lunes: list[str], vaisseaux: list[str], hors_planning: bool, vitesse_min: int = 1, vitesse_max: int = PAS_VITESSE,
-                duree_min: int | None = None, duree_max: int | None = None, regroupement: dict | None = None) -> None:
+                duree_min: int | None = None, duree_max: int | None = None, regroupement: dict | None = None, depense: dict | None = None) -> None:
     """`lunes` : identifiants des lunes cochées ; `vaisseaux` : types de vaisseaux cochés ; `hors_planning` : agir même hors des
     plages du planning ; `vitesse_min` / `vitesse_max` : pas de vitesse (1 à 10 = 10 % à 100 %), tirée au hasard entre les deux ;
     `duree_min` / `duree_max` : durée de vol voulue, en heures (les deux ou aucune) ;
-    `regroupement` : réglages du regroupement des ressources (voir `regroupement_lu` ; None = on garde ceux du fichier). Refuse tout (rien d'écrit) si une valeur est mauvaise. Enregistrer lève aussi la suspension de sécurité.
+    `regroupement` : réglages du regroupement des ressources (voir `regroupement_lu` ; None = on garde ceux du fichier) ;
+    `depense` : réglages de la dépense (voir `depense_lu` : actif, attente_max, marges ; None = on garde ceux du fichier). Refuse tout (rien d'écrit) si une valeur est mauvaise. Enregistrer lève aussi la suspension de sécurité.
 
     Aucune lune cochée = rien n'est réglé (la fonctionnalité n'a alors rien à faire). Sinon il en faut au moins deux (la flotte
     doit voler d'une lune à une autre) et au moins un type de vaisseau."""
@@ -224,9 +251,20 @@ def enregistrer(lunes: list[str], vaisseaux: list[str], hors_planning: bool, vit
         for cle, nom in noms.items():
             if not _entier_valide(regroupement.get(cle), REGROUPEMENT_MAX[cle]):
                 erreurs.append(f"Regroupement : {nom.lower()} doit être un nombre entier de 1 à {REGROUPEMENT_MAX[cle]}.")
+    if depense is not None:
+        if not _entier_valide(depense.get("attente_max"), DEPENSE_ATTENTE_MAX):
+            erreurs.append(f"Dépense : l'attente maximale de la banque doit être un nombre entier de minutes, de 1 à {DEPENSE_ATTENTE_MAX}.")
+        marges = depense.get("marges") if isinstance(depense.get("marges"), dict) else {}
+        for cp, m in marges.items():
+            if not (isinstance(m, int) and not isinstance(m, bool) and 0 <= m <= MARGE_MAX):
+                nom = next((p["nom"] for p in planetes_avec_lune() if p["cp"] == str(cp)), f"planète {cp}")
+                erreurs.append(f"Dépense : la marge de {nom} doit être un nombre entier de 0 à {MARGE_MAX} (pour cent).")
     if erreurs:
         raise reglages.ErreurReglages(erreurs)
     donnees = reglages._lire_fichier(FICHIER)  # on garde les clés qui ne sont pas dans la page
+    if depense is not None:
+        donnees["depense"] = {"actif": depense.get("actif") is True, "attente_max": depense["attente_max"],
+                              "marges": {str(cp): m for cp, m in (depense.get("marges") or {}).items()}}
     if regroupement is not None:
         donnees["regroupement"] = {"actif": regroupement.get("actif") is True, **{cle: regroupement[cle] for cle in REGROUPEMENT_MAX}}
     donnees.update(
@@ -238,6 +276,8 @@ def enregistrer(lunes: list[str], vaisseaux: list[str], hors_planning: bool, vit
     lever_suspension()
     from . import regroupement  # import tardif : ce module dépend de celui-ci
     regroupement.lever_suspension()
+    from . import depense as depense_module
+    depense_module.lever_suspension()
     _derniere_decision.clear()
     _venue_de.clear()
     _a_quai.clear()
@@ -253,7 +293,7 @@ def valeurs_formulaire(saisie: dict | None = None) -> dict:
         "lunes": list(saisie["lunes"]), "vaisseaux": list(saisie["vaisseaux"]), "hors_planning": bool(saisie["hors_planning"]),
         "vitesse_min": saisie["vitesse_min"], "vitesse_max": saisie["vitesse_max"],
         "duree_min": saisie.get("duree_min"), "duree_max": saisie.get("duree_max"),
-        "regroupement": regroupement_lu(saisie.get("regroupement")),
+        "regroupement": regroupement_lu(saisie.get("regroupement")), "depense": depense_lu(saisie.get("depense")),
     }
 
 
@@ -649,8 +689,11 @@ async def passage(contexte, hote: str) -> int:
                 if not plan:
                     _noter_si_change(cp, f"{nom} : {raison}.")
                     continue
-                from . import regroupement  # import tardif : ce module dépend de celui-ci
-                retenue = regroupement.retient(cp, r)  # GRAZI-93 : la banque attend à quai que les ressources soient montées
+                from . import depense, regroupement  # import tardif : ces modules dépendent de celui-ci
+                # GRAZI-93 : la banque attend à quai que les ressources soient montées ; GRAZI-94 : et que la dépense soit faite.
+                # Les deux sont toujours appelés (chacun enregistre l'arrivée de la banque).
+                retenues = [regroupement.retient(cp, r), depense.retient(cp, r)]
+                retenue = " ; ".join(m for m in retenues if m)
                 if retenue:
                     _noter_si_change(cp, f"{nom} : la flotte est là, elle attend — {retenue}.")
                     continue

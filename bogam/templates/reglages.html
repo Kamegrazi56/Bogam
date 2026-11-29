@@ -378,6 +378,32 @@
           <input type="number" name="regroupement_quai_max" min="1" step="1" value="{{ rg.quai_max }}" aria-label="Temps maximum à quai, en minutes">
           <span>minutes (puis la banque repart, même si tout n'est pas monté)</span>
         </div>
+        <h3>Dépense des ressources pour les constructions</h3>
+        {% if suspension_dep %}<p class="etat erreur">Dépense suspendue : {{ suspension_dep }} Enregistrez ce formulaire pour la relancer (la banque continue).</p>{% endif %}
+        {% set dp = bf.depense %}
+        <small>Quand la banque est à quai, si la planète de cette lune a une construction que la fonctionnalité
+          <a href="/reglages?section=constructions">Constructions</a> voudrait lancer mais qu'il manque des ressources, Bogam envoie de la lune vers la planète ce qui manque
+          plus la marge ci-dessous, avec des <strong>vaisseaux de la banque</strong> (mission Transporter), puis lance Constructions pour cette planète. La banque
+          attend que ces vaisseaux soient revenus avant de repartir. Si la lune n'a pas assez de ressources (ou la banque pas assez de capacité de transport),
+          <strong>rien n'est envoyé</strong> et la banque repart. Une attaque sur la lune reste prioritaire : la banque repart tout de suite. Constructions doit être allumée,
+          avec des objectifs pour la planète.</small>
+        <label class="case"><input type="checkbox" name="depense_actif" value="1" {% if dp.actif %}checked{% endif %}>
+          <span>Activer la dépense des ressources de la banque</span></label>
+        <div class="relance">
+          <span>Attente maximale de la banque à quai pour la dépense :</span>
+          <input type="number" name="depense_attente_max" min="1" step="1" value="{{ dp.attente_max }}" aria-label="Attente maximale pour la dépense, en minutes">
+          <span>minutes (puis la banque repart, même si les vaisseaux ne sont pas revenus)</span>
+        </div>
+        {% if planetes_lune %}
+        <small>Marge en plus de ce qui manque, par planète (pour cent ; {{ marge_defaut }} % si vous ne changez rien) :</small>
+        {% for p in planetes_lune %}
+        <div class="relance">
+          <span>{{ p.nom }}</span>
+          <input type="number" name="depense_marge_{{ p.cp }}" min="0" max="100" step="1" value="{{ dp.marges.get(p.cp, marge_defaut) }}" aria-label="Marge pour {{ p.nom }}, en pour cent">
+          <span>%</span>
+        </div>
+        {% endfor %}
+        {% endif %}
         <h3>Planning</h3>
         <label class="case"><input type="checkbox" name="hors_planning" value="1" {% if bf.hors_planning %}checked{% endif %}>
           <span>Agir aussi en dehors des plages du <a href="/reglages?section=planning">planning</a></span></label>

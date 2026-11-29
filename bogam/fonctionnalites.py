@@ -16,6 +16,8 @@ Dix fonctionnalités tournent en arrière-plan, chacune avec sa page dans « Ré
   si sa lune est attaquée, elle repart tout de suite vers une autre lune (pas de réglage dédié : suit l'interrupteur de la banque).
   Regroupement des ressources (réglage facultatif de sa page, GRAZI-93) : les autres planètes envoient leurs ressources vers la planète
   de la lune d'arrivée au moment où la banque arrive, puis, la banque à quai, les transporteurs les montent sur la lune avant son départ.
+  Dépense (réglage facultatif de sa page, GRAZI-94) : si la planète de la lune a une construction qui manque de ressources, des vaisseaux de la
+  banque les lui portent (avec une marge par planète), Constructions la lance, et la banque attend leur retour avant de repartir.
 
 Sur sa page, chaque fonctionnalité a une carte avec :
 - un interrupteur (allumée / éteinte) ;

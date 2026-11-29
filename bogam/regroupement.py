@@ -140,8 +140,10 @@ def decider_depart(durees: dict, restant: float, ecart: float, marge: float = MA
     return "abandon", None, 0, f"même à pleine vitesse, les ressources arriveraient {bf.texte_duree(retard)} après la banque (écart permis : {bf.texte_duree(ecart)})"
 
 
-def conforme(lu: dict | None, plan: dict[str, int], coord: tuple[int, int, int], type_cible: int, pas: int, arrivee: tuple[int, float] | None = None) -> str:
-    """Vérification AVANT « Envoyer » : motif du refus, ou « ». `arrivee` : (heure UNIX de la banque, écart permis en secondes) pour la phase 1."""
+def conforme(lu: dict | None, plan: dict[str, int], coord: tuple[int, int, int], type_cible: int, pas: int, arrivee: tuple[int, float] | None = None,
+             charger: dict[str, int] | None = None) -> str:
+    """Vérification AVANT « Envoyer » : motif du refus, ou « ». `arrivee` : (heure UNIX de la banque, écart permis en secondes) pour la phase 1 ;
+    `charger` : chargement EXACT voulu {metal, crystal, deuterium} (dépense, GRAZI-94) ; sans lui, tout ce que le jeu permet de charger."""
     if not isinstance(lu, dict):
         return "l'état de l'envoi n'a pas pu être lu"
     if lu.get("navires") != plan:
@@ -158,6 +160,11 @@ def conforme(lu: dict | None, plan: dict[str, int], coord: tuple[int, int, int],
     chargement = lu.get("chargement") if isinstance(lu.get("chargement"), dict) else {}
     if not any(isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 for v in chargement.values()):
         return "rien n'a pu être chargé sur les transporteurs"
+    if charger is not None:
+        for cle, voulu in charger.items():
+            charge = chargement.get(cle)
+            if not isinstance(charge, (int, float)) or isinstance(charge, bool) or int(charge) != voulu:
+                return f"le chargement saisi ({cle} : {charge}) n'est pas celui voulu ({voulu})"
     duree = lu.get("duree")
     if not isinstance(duree, (int, float)) or isinstance(duree, bool) or duree <= 0:
         return "la durée de vol n'a pas pu être lue"
@@ -182,6 +189,7 @@ _SCRIPT_ETAT = """
     vacances: window.isOnVacation === true,
     navires: Object.fromEntries((window.shipsOnPlanet || []).map(s => [String(s.id), s.number])),
     ressources: {metal: window.metalOnPlanet, crystal: window.crystalOnPlanet, deuterium: window.deuteriumOnPlanet},
+    capacites: Object.fromEntries(Object.entries(window.shipsData || {}).map(([i, v]) => [String(i), v && v.baseCargoCapacity])),
   };
 }
 """
@@ -203,8 +211,9 @@ async def lire_etat(page) -> dict:
     return await construction._evaluer(page, _SCRIPT_ETAT)
 
 
-async def preparer(page, plan: dict[str, int], coord: tuple[int, int, int], type_cible: int, choisir, arrivee=None) -> dict:
+async def preparer(page, plan: dict[str, int], coord: tuple[int, int, int], type_cible: int, choisir, arrivee=None, charger=None) -> dict:
     """Étapes 1 et 2 jusqu'au bouton « Envoyer » (non cliqué) : vaisseaux → destination → mission Transporter → vitesse → chargement.
+    `charger` : {metal, crystal, deuterium} voulus (saisis dans les champs du jeu) ; sans lui, tout ce que les transporteurs peuvent porter.
     `choisir(durees)` donne le pas de vitesse (1 à 10) d'après les durées du jeu pour cette destination, ou lève Attente / Abandon.
     Lève bf.EnvoiRefuse si une vérification échoue. Renvoie le dernier état lu."""
     for ident, nombre in plan.items():
@@ -253,21 +262,29 @@ async def preparer(page, plan: dict[str, int], coord: tuple[int, int, int], type
         await page.wait_for_function("(v) => window.fleetDispatcher && window.fleetDispatcher.speedPercent === v", arg=pas, timeout=8000)
     except Exception:
         raise bf.EnvoiRefuse(f"la vitesse {pas * 10} % n'a pas été retenue")
-    for _, _, nom in bf.RESSOURCES:  # tout ce que les transporteurs peuvent porter
-        bouton = page.locator(f"#selectMax{nom}")
+    for cle, _, nom in bf.RESSOURCES:
+        if charger is not None:  # dépense : des quantités précises, saisies dans les champs #metal, #crystal, #deuterium (vérifiées ensuite)
+            if charger.get(cle):
+                champ = f"#{cle}"
+                if await page.locator(champ).count() != 1:
+                    raise bf.EnvoiRefuse(f"champ de chargement introuvable ({cle})")
+                await expeditions._taper(page, champ, str(charger[cle]))
+                await page.wait_for_timeout(300)
+            continue
+        bouton = page.locator(f"#selectMax{nom}")  # tout ce que les transporteurs peuvent porter
         if await bouton.count() == 1:
             await bouton.click(timeout=8000)
             await page.wait_for_timeout(300)
     lu = await construction._evaluer(page, bf._SCRIPT_ENVOI)
-    motif = conforme(lu, plan, coord, type_cible, pas, arrivee)
+    motif = conforme(lu, plan, coord, type_cible, pas, arrivee, charger)
     if motif:
         raise bf.EnvoiRefuse(motif)
     return lu
 
 
-async def envoyer(page, plan, coord, type_cible, choisir, arrivee=None) -> dict:
+async def envoyer(page, plan, coord, type_cible, choisir, arrivee=None, charger=None) -> dict:
     """Prépare puis envoie UNE flotte de transporteurs. Renvoie {chargement, vitesse, duree (s)}."""
-    lu = await preparer(page, plan, coord, type_cible, choisir, arrivee)
+    lu = await preparer(page, plan, coord, type_cible, choisir, arrivee, charger)
     await humain.pause()
     await page.locator("#sendFleet").click(timeout=8000)
     await page.wait_for_timeout(4000)
@@ -278,23 +295,32 @@ async def envoyer(page, plan, coord, type_cible, choisir, arrivee=None) -> dict:
     return {"chargement": lu.get("chargement") or {}, "vitesse": lu.get("vitesse"), "duree": lu.get("duree")}
 
 
-async def _envoi_controle(page, hote: str, source: dict, avant: dict, plan: dict, coord, type_cible: int, choisir, arrivee=None):
+async def _envoi_controle(page, hote: str, source: dict, avant: dict, plan: dict, coord, type_cible: int, choisir, arrivee=None, charger=None,
+                          suspendre_fn=None):
     """Envoie, puis relit la planète d'origine : les transporteurs doivent être partis (ou le nombre de flottes avoir augmenté).
-    Renvoie l'envoi (dict), ou lève Attente / Abandon / bf.EnvoiRefuse (rien n'est parti) ; renvoie None si l'état est incertain (regroupement suspendu)."""
+    Renvoie l'envoi (dict), ou lève Attente / Abandon / bf.EnvoiRefuse (rien n'est parti) ; renvoie None si l'état est incertain
+    (le regroupement, ou la fonction qui appelle avec `suspendre_fn`, est suspendu)."""
+    suspendre_envoi = suspendre_fn or suspendre
     try:
-        envoi = await envoyer(page, plan, coord, type_cible, choisir, arrivee)
+        if charger is None:
+            envoi = await envoyer(page, plan, coord, type_cible, choisir, arrivee)
+        else:
+            envoi = await envoyer(page, plan, coord, type_cible, choisir, arrivee, charger)
     except (Attente, Abandon, bf.EnvoiRefuse, construction.SessionPerdue):
         raise
     except Exception as erreur:  # le clic a peut-être eu lieu : on ne réessaie pas sans avoir relu les compteurs
         detail = (str(erreur).splitlines() or [""])[0][:100]
-        suspendre(f"erreur pendant l'envoi depuis {source['nom']} ({type(erreur).__name__} : {detail}).")
+        suspendre_envoi(f"erreur pendant l'envoi depuis {source['nom']} ({type(erreur).__name__} : {detail}).")
         return None
     await humain.pause(1.0, 2.5)
     await page.goto(bf.adresse_flotte(hote, source["cp"]), wait_until="load", timeout=45000)
     construction.verifier_jeu(page, hote)
     apres = await lire_etat(page)
-    if not bf.envoi_constate(avant, apres, plan):
-        suspendre(f"après l'envoi depuis {source['nom']}, les transporteurs sont encore sur la planète et le nombre de flottes n'a pas augmenté : "
+    # Dépense : une partie seulement des vaisseaux part ; ils sont « partis » quand il en reste moins qu'avant l'envoi.
+    reference = plan if charger is None else {i: avant["navires"].get(i, n) if isinstance(avant.get("navires"), dict) else n for i, n in plan.items()}
+    if not bf.envoi_constate(avant, apres, reference):
+        encore = "les transporteurs sont encore sur la planète" if charger is None else "les vaisseaux de la banque sont encore sur la lune"
+        suspendre_envoi(f"après l'envoi depuis {source['nom']}, {encore} et le nombre de flottes n'a pas augmenté : "
                   "à vérifier dans le jeu (page Mouvements de flotte).")
         return None
     return envoi
@@ -423,6 +449,9 @@ async def _traiter_quai(page, hote: str, r: dict, lune: dict, entree: dict) -> t
         return libre("la planète de cette lune est inconnue")
     if maintenant - entree["depuis"] >= reg["quai_max"] * 60:
         return libre(f"temps maximum à quai atteint ({reg['quai_max']} min)")
+    from . import depense  # import tardif : ce module dépend de celui-ci
+    if depense.occupe(lune["cp"]):  # GRAZI-94 : des ressources viennent d'être envoyées sur la planète pour une construction : ne pas les remonter
+        return attendre("la dépense de ressources pour une construction est en cours sur cette planète")
     if maintenant < _attendu.get(dest["cp"], 0) + MARGE_ARRIVEE:
         return attendre(f"des ressources arrivent encore sur {dest['nom']} (vers {_heure(_attendu[dest['cp']])})")
     await page.goto(bf.adresse_flotte(hote, dest["cp"]), wait_until="load", timeout=45000)
@@ -498,9 +527,10 @@ def taches(r: dict, maintenant: float | None = None) -> list[tuple]:
 
 def arrivees_a_verifier(r: dict, maintenant: float | None = None) -> list[str]:
     """Lunes où la banque devrait être arrivée (d'après son heure prévue) mais où Bogam ne l'a pas encore vue à quai : il faut la chercher
-    sans attendre le prochain passage de la banque, pour pouvoir la retenir à quai."""
+    sans attendre le prochain passage de la banque, pour pouvoir la retenir à quai (regroupement ou dépense, GRAZI-94)."""
+    from . import depense  # import tardif : ce module dépend de celui-ci
     maintenant = time.time() if maintenant is None else maintenant
-    if not r["regroupement"]["actif"] or suspension["raison"]:
+    if not ((r["regroupement"]["actif"] and not suspension["raison"]) or (r["depense"]["actif"] and not depense.suspension["raison"])):
         return []
     cherchees = []
     for cp, vol in bf.vols_en_cours().items():

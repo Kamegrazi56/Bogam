@@ -303,6 +303,32 @@ def choisir(batiments: list[dict], objectifs_planete: dict, ordre: list[str], fi
     return None, "objectifs atteints"
 
 
+def a_financer(batiments: list[dict], objectifs_planete: dict, ordre: list[str], files: dict, kind_de_page: str) -> tuple[dict | None, str]:
+    """Banque flotte, dépense (GRAZI-94) : quel bâtiment de CETTE page manque seulement de ressources ? Renvoie (bâtiment ou None, explication).
+
+    Même règle que `choisir` : la file doit être libre et le bâtiment sous son objectif. Si un bâtiment peut être lancé tout de suite, la
+    fonctionnalité Constructions le fera seule : rien à financer. Sinon, le premier bâtiment (dans l'ordre des réglages) que le jeu refuse
+    (`data-status` différent de « on ») est celui à financer."""
+    etat = files.get(kind_de_page, "inconnue")
+    if etat == "occupee":
+        return None, "une construction est déjà en cours"
+    if etat != "libre":
+        return None, "l'état de la file de construction n'a pas pu être lu"
+    par_id = {b["id"]: b for b in batiments}
+    premier = None
+    for bid in ordre:
+        objectif = objectifs_planete.get(bid)
+        b = par_id.get(bid)
+        if not objectif or b is None or b.get("niveau") is None or b["niveau"] >= objectif:
+            continue
+        if b.get("statut") == "on" and b.get("bouton"):
+            return None, f"{b['nom']} peut être lancé tout de suite : la fonctionnalité Constructions s'en charge"
+        premier = premier or b
+    if premier is None:
+        return None, "objectifs atteints"
+    return premier, f"{premier['nom']} : niveau {premier['niveau']} → {premier['niveau'] + 1} (objectif {objectifs_planete[premier['id']]})"
+
+
 # --- Journal (en mémoire : ce que Bogam a fait récemment) -------------------------------
 
 journal: list[str] = []
@@ -347,9 +373,10 @@ async def lire_tout(contexte, hote: str) -> int:
         await page.close()
 
 
-async def passage(contexte, hote: str) -> int:
-    """Un passage : pour chaque planète à gérer, construit ce qui doit l'être. Renvoie le nombre de constructions lancées."""
-    a_gerer = planetes_a_gerer()
+async def passage(contexte, hote: str, seulement: set[str] | None = None) -> int:
+    """Un passage : pour chaque planète à gérer, construit ce qui doit l'être. Renvoie le nombre de constructions lancées.
+    `seulement` : identifiants (cp) des seules planètes à regarder (banque flotte, dépense) ; None = toutes."""
+    a_gerer = {cp: o for cp, o in planetes_a_gerer().items() if seulement is None or cp in seulement}
     if not a_gerer:
         return 0
     cat = {p["cp"]: p for p in catalogue()["planetes"]}

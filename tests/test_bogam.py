@@ -1,3 +1,4 @@
+import json
 import os
 import stat
 
@@ -4214,7 +4215,8 @@ def test_banque_reglages_validation_et_ordre(client):
     c.enregistrer_catalogue(CATALOGUE_LUNES)
     assert [m["cp"] for m in bf.lunes_connues()] == ["11", "12", "14"]  # la planète sans lune n'a pas de lune
     assert bf.reglage() == {"lunes": [], "vaisseaux": [], "hors_planning": False, "vitesse_min": 1, "vitesse_max": 10, "duree_min": None, "duree_max": None,
-                             "regroupement": {"actif": False, "seuil": 10, "reste": 1, "ecart": 10, "quai_max": 60}} and not bf.a_lancer()
+                             "regroupement": {"actif": False, "seuil": 10, "reste": 1, "ecart": 10, "quai_max": 60},
+                             "depense": {"actif": False, "attente_max": 30, "marges": {}}} and not bf.a_lancer()
     for mauvais in (["11"], ["11", "99"]):
         with pytest.raises(reglages.ErreurReglages):
             bf.enregistrer(mauvais, ["202"], False)
@@ -4228,10 +4230,10 @@ def test_banque_reglages_validation_et_ordre(client):
             bf.enregistrer(["11", "12"], ["202"], False, *mauvaise)  # vitesse hors de 10-100 % ou minimum > maximum
     bf.enregistrer(["14", "11"], ["203", "202"], True, 2, 8)
     assert bf.reglage() == {"lunes": ["11", "14"], "vaisseaux": ["202", "203"], "hors_planning": True, "vitesse_min": 2, "vitesse_max": 8, "duree_min": None, "duree_max": None,
-                             "regroupement": bf.REGROUPEMENT_DEFAUT} and bf.a_lancer()
+                             "regroupement": bf.REGROUPEMENT_DEFAUT, "depense": {"actif": False, "attente_max": 30, "marges": {}}} and bf.a_lancer()
     bf.enregistrer([], [], False)  # tout décocher est permis
     assert bf.reglage() == {"lunes": [], "vaisseaux": [], "hors_planning": False, "vitesse_min": 1, "vitesse_max": 10, "duree_min": None, "duree_max": None,
-                             "regroupement": bf.REGROUPEMENT_DEFAUT}
+                             "regroupement": bf.REGROUPEMENT_DEFAUT, "depense": {"actif": False, "attente_max": 30, "marges": {}}}
 
 
 class _PageBanque(_PageDecouverte):
@@ -4375,7 +4377,7 @@ def test_banque_page_et_enregistrement_par_la_page(client):
     ok = cl.post("/reglages/banque_flotte", data={"lune": ["11", "14"], "navire": ["203", "202"], "hors_planning": "1", "vitesse_min": "30", "vitesse_max": "80"},
                  follow_redirects=False)
     assert ok.status_code == 303 and bf.reglage() == {"lunes": ["11", "14"], "vaisseaux": ["202", "203"], "hors_planning": True, "vitesse_min": 3, "vitesse_max": 8, "duree_min": None, "duree_max": None,
-                                                                                                       "regroupement": bf.REGROUPEMENT_DEFAUT}
+                                                                                                       "regroupement": bf.REGROUPEMENT_DEFAUT, "depense": {"actif": False, "attente_max": 30, "marges": {"1": 10, "2": 10, "4": 10}}}
     assert '<option value="30" selected>' in cl.get("/reglages?section=banque_flotte").text
     cochee = cl.get("/reglages?section=banque_flotte").text
     assert 'name="lune" value="11" checked' in cochee and 'name="hors_planning" value="1" checked' in cochee
@@ -5267,3 +5269,381 @@ def test_regroupement_cherche_la_banque_arrivee_et_le_depart_d_urgence_ne_l_atte
     assert rg.arrivees_a_verifier(bf.reglage()) == []  # pas encore arrivée
     # L'attaque est prioritaire : ni le départ d'urgence ni la surveillance ne passent par le regroupement.
     assert "regroupement" not in inspect.getsource(bf.surveiller) and "retient" not in inspect.getsource(bf._renvoyer)
+
+
+# --- Banque flotte : dépense des ressources pour les constructions (GRAZI-94) -------------------------------------------
+
+DEP = {"actif": True, "attente_max": 30, "marges": {"4": 10}}
+HOTE = "s1-fr.ogame.gameforge.com"
+
+
+def _json_cout(niveau, metal, cristal, deuterium=0, insuffisant=("metal",), extra=""):
+    """Réponse de `technologydetails` : mise en page OBSERVÉE le 29/11/2026 (bloc `div.costs`, `li.resource.<nom>` avec `data-value`)."""
+    def li(nom, valeur):
+        flag = " insufficient" if nom in insuffisant else ""
+        return (f'<li class="resource {nom} icon{flag} tooltip js_hideTipOnMobile"\n                                    data-value="{valeur}"\n'
+                f'                                    aria-label="x"\n                                    title="x"\n                                >\n                                    1Md\n                                </li>')
+    corps = li("metal", metal) + li("crystal", cristal) + (li("deuterium", deuterium) if deuterium else "") + extra
+    html = (f'<div class="costs">\n<p>Nécessaire pour le niveau {niveau} :</p>\n<ul class="ipiHintable" data-ipi-hint="">{corps}</ul>\n</div>\n<button class="upgrade" disabled>')
+    return json.dumps({"content": {"technologydetails": html}})
+
+
+def test_depense_lecture_du_cout_comme_dans_le_jeu():
+    from bogam import depense as dp
+
+    couts, motif = dp.lire_couts(_json_cout(48, 11335493337, 2833873334), 48)
+    assert motif == "" and couts == {"metal": 11335493337, "crystal": 2833873334, "deuterium": 0, "insuffisant": ["metal"]}
+    couts, _ = dp.lire_couts(_json_cout(5, 100, 50, 25, insuffisant=("metal", "deuterium"), extra='<li class="resource energy icon" data-value="30">x</li>'), 5)
+    assert couts["deuterium"] == 25 and couts["insuffisant"] == ["metal", "deuterium"]  # l'énergie n'est pas un coût à transporter
+    assert "niveau annoncé" in dp.lire_couts(_json_cout(49, 1, 1), 48)[1] and "niveau annoncé" in dp.lire_couts(_json_cout(48, 1, 1), None)[1]
+    assert "ne se transporte pas" in dp.lire_couts(_json_cout(5, 1, 1, extra='<li class="resource population icon" data-value="9">x</li>'), 5)[1]
+    for abime in (None, "", "pas du json", json.dumps({"content": {}}), json.dumps({"content": {"technologydetails": "<div>rien</div>"}})):
+        assert dp.lire_couts(abime, 5)[0] is None
+
+
+def test_depense_besoin_marge_et_choix_des_vaisseaux():
+    from bogam import banque_flotte as bf, depense as dp
+
+    couts = [{"metal": 1000, "crystal": 500, "deuterium": 0}]
+    assert dp.calculer_besoin(couts, {"metal": 400, "crystal": 600, "deuterium": 5}, 10) == {"metal": 660}  # manque 600 + 10 % ; le cristal suffit : rien
+    assert dp.calculer_besoin(couts, {"metal": 400, "crystal": 100, "deuterium": 0}, 0) == {"metal": 600, "crystal": 400}
+    assert dp.calculer_besoin(couts + [{"metal": 300, "crystal": 0, "deuterium": 0}], {"metal": 1300, "crystal": 500}, 50) == {}  # les deux files réunies : assez
+    assert dp.calculer_besoin(couts, {"metal": 1000, "crystal": 500}, 10) == {}
+    lu = _lu_banque(cp="14", navires={"202": 1000, "203": 100, "210": 5}, capacites={"202": 10000, "203": 100000, "210": 5},
+                    ressources={"metal": 10**9, "crystal": 10**9, "deuterium": 10**9})
+    assert dp.choisir_vaisseaux(lu, "14", ["202", "203"], 250000) == ({"203": 3}, "")  # le plus gros porteur d'abord : 252 500 de capacité voulue
+    plan, _ = dp.choisir_vaisseaux(lu, "14", ["202", "203"], 10_500_000)
+    assert plan == {"203": 100, "202": 61}  # 100 GT portent 10 M : il en faut un peu plus (+ 1 % de capacité) avec le petit transporteur
+    assert sum(lu["capacites"][i] * n for i, n in plan.items()) >= 10_500_000 * 1.01
+    plan, motif = dp.choisir_vaisseaux(lu, "14", ["202", "203"], 10**9)
+    assert plan == {} and "ne portent pas" in motif
+    assert dp.choisir_vaisseaux(lu, "14", ["210"], 1000)[0] == {} and dp.choisir_vaisseaux(lu, "14", ["202"], 100)[0] == {"202": 1}  # 210 : capacité trop faible
+    assert dp.choisir_vaisseaux(_lu_banque(cp="14", navires={"202": 5}), "14", ["202"], 10)[0] == {}  # capacités illisibles : rien
+    assert dp.choisir_vaisseaux(lu, "11", ["202"], 10)[0] == {}  # la page lue n'est pas celle de la lune
+    assert dp.lune_suffit(lu, {"metal": 10**9}) == "" and "pas assez de cristal" in dp.lune_suffit(lu, {"crystal": 10**9 + 1}) and "?" in dp.lune_suffit({}, {"metal": 1})
+    assert bf.marge_de({"marges": {"4": 25}}, "4") == 25 and bf.marge_de({"marges": {}}, "4") == bf.MARGE_DEFAUT
+
+
+def test_depense_construction_a_financer():
+    from bogam import construction as c
+
+    bat = lambda i, niveau, statut="disabled", bouton=False: {"id": i, "nom": f"B{i}", "niveau": niveau, "statut": statut, "bouton": bouton}
+    libre = {"batiments": "libre"}
+    objectifs = {"1": 50, "2": 10}
+    assert c.a_financer([bat("1", 47), bat("2", 5)], objectifs, ["1", "2"], libre, "batiments")[0]["id"] == "1"  # le premier de l'ordre
+    assert c.a_financer([bat("1", 50), bat("2", 5)], objectifs, ["1", "2"], libre, "batiments")[0]["id"] == "2"  # le premier est à son objectif
+    b, raison = c.a_financer([bat("1", 47), bat("2", 5, "on", True)], objectifs, ["1", "2"], libre, "batiments")
+    assert b is None and "Constructions s'en charge" in raison  # un bâtiment se lance sans aide
+    assert c.a_financer([bat("1", 47)], objectifs, ["1"], {"batiments": "occupee"}, "batiments")[0] is None
+    assert c.a_financer([bat("1", 47)], objectifs, ["1"], {"batiments": "inconnue"}, "batiments")[0] is None
+    assert c.a_financer([bat("1", 50), bat("2", 10)], objectifs, ["1", "2"], libre, "batiments") == (None, "objectifs atteints")
+
+
+def test_depense_reglages_validation_et_page(client):
+    from bogam import banque_flotte as bf, construction as c, reglages
+
+    cl, _, _ = client
+    c.enregistrer_catalogue(CATALOGUE_LUNES)
+    for mauvais in ({"attente_max": 0}, {"attente_max": None}, {"attente_max": 10**6}, {"attente_max": True}, {"marges": {"4": -1}}, {"marges": {"4": 101}}, {"marges": {"4": "x"}}):
+        with pytest.raises(reglages.ErreurReglages):
+            bf.enregistrer(["11", "12"], ["202"], False, depense={**DEP, **mauvais})
+    assert bf.reglage()["depense"]["actif"] is False  # rien n'a été écrit
+    bf.enregistrer(["11", "12"], ["202"], False, depense={"actif": True, "attente_max": 45, "marges": {"1": 0, "4": 25}})
+    assert bf.reglage()["depense"] == {"actif": True, "attente_max": 45, "marges": {"1": 0, "4": 25}}
+    bf.enregistrer(["11", "12"], ["202"], False)  # sans dépense : celle du fichier est gardée
+    assert bf.reglage()["depense"]["attente_max"] == 45
+    reglages._ecrire_fichier(bf.FICHIER, {**reglages._lire_fichier(bf.FICHIER), "depense": {"actif": "oui", "attente_max": -2, "marges": {"4": 500, "1": 5, "x": 3}}})
+    assert bf.reglage()["depense"] == {"actif": False, "attente_max": 30, "marges": {"1": 5}}  # abîmé : défauts, marges invalides ignorées
+    page = cl.get("/reglages?section=banque_flotte").text
+    for champ in ("depense_actif", "depense_attente_max", "depense_marge_1", "depense_marge_2", "depense_marge_4"):
+        assert f'name="{champ}"' in page
+    assert 'name="depense_marge_3"' not in page  # la planète sans lune n'a pas de marge à régler
+    base = {"lune": ["11", "14"], "navire": ["202"]}
+    ok = cl.post("/reglages/banque_flotte", data={**base, "depense_actif": "1", "depense_attente_max": "40", "depense_marge_1": "5", "depense_marge_2": "", "depense_marge_4": "20"},
+                 follow_redirects=False)
+    assert ok.status_code == 400  # une marge vide n'est pas un nombre : refus, rien n'est enregistré
+    ok = cl.post("/reglages/banque_flotte", data={**base, "depense_actif": "1", "depense_attente_max": "40", "depense_marge_1": "5", "depense_marge_2": "15", "depense_marge_4": "20"},
+                 follow_redirects=False)
+    assert ok.status_code == 303 and bf.reglage()["depense"] == {"actif": True, "attente_max": 40, "marges": {"1": 5, "2": 15, "4": 20}}
+    page = cl.get("/reglages?section=banque_flotte").text
+    assert 'name="depense_attente_max" min="1" step="1" value="40"' in page and 'name="depense_actif" value="1" checked' in page
+    assert 'name="depense_marge_4" min="0" max="100" step="1" value="20"' in page
+    for mauvais in ({"depense_attente_max": "abc"}, {"depense_marge_4": "-5"}, {"depense_marge_4": "101"}, {"depense_attente_max": "0"}):
+        refus = cl.post("/reglages/banque_flotte", data={**base, **mauvais})
+        assert refus.status_code == 400 and "Dépense" in refus.text and "Rien n'a été enregistré" in refus.text
+    assert bf.reglage()["depense"]["attente_max"] == 40
+
+
+def test_depense_conforme_exige_le_chargement_exact():
+    from bogam import regroupement as rg
+
+    base = {"navires": {"203": 3}, "cible": {"galaxy": 3, "system": 190, "position": 15, "type": 1}, "mission": 3, "vitesse": 10, "duree": 40,
+            "chargement": {"metal": 660, "crystal": 0, "deuterium": 0}, "envoi_possible": True}
+    voulu = {"metal": 660, "crystal": 0, "deuterium": 0}
+    assert rg.conforme(base, {"203": 3}, (3, 190, 15), 1, 10, None, voulu) == ""
+    assert "chargement saisi" in rg.conforme({**base, "chargement": {"metal": 659, "crystal": 0, "deuterium": 0}}, {"203": 3}, (3, 190, 15), 1, 10, None, voulu)
+    assert "chargement saisi" in rg.conforme({**base, "chargement": {"metal": 660, "crystal": 5, "deuterium": 0}}, {"203": 3}, (3, 190, 15), 1, 10, None, voulu)
+    assert "chargement saisi" in rg.conforme({**base, "chargement": {"metal": None, "crystal": 5, "deuterium": 0}}, {"203": 3}, (3, 190, 15), 1, 10, None, voulu)
+    assert rg.conforme({**base, "chargement": {"metal": 0, "crystal": 0, "deuterium": 0}}, {"203": 3}, (3, 190, 15), 1, 10, None, {"metal": 0, "crystal": 0, "deuterium": 0}) != ""
+
+
+CATALOGUE_DEPENSE = [
+    {"cp": "1", "nom": "G2-98", "coord": "[2:98:15]", "lune": "11", "batiments": []},
+    {"cp": "2", "nom": "Colonie", "coord": "[2:179:15]", "lune": "12", "batiments": []},
+    {"cp": "4", "nom": "G3-190", "coord": "[3:190:15]", "lune": "14", "batiments": [
+        {"id": "1", "nom": "Mine de métal", "page": "supplies", "niveau": 47}, {"id": "22", "nom": "Hangar de métal", "page": "supplies", "niveau": 30}]},
+]
+
+
+def _preparer_depense(monkeypatch, ressources_planete=(400, 600, 5), ressources_lune=(10**9, 10**9, 10**9), batiments=None, files=None, cout=None,
+                      navires_lune=None, retour_apres=None, refus=None, objectifs=True):
+    """Constructions : planète 4 (lune 14) vise la Mine de métal niveau 50 ; la banque est à quai sur la lune 14.
+    Faux jeu : pages Constructions, coût (technologydetails), pages Flotte de la planète et de la lune, `envoyer` et `construction.passage`."""
+    from bogam import banque_flotte as bf, construction as c, depense as dp, planning, regroupement as rg
+
+    bf.journal.clear(); bf._derniere_decision.clear(); bf.lever_suspension(); rg.lever_suspension(); dp.lever_suspension()
+    for dico in (rg._suivi, rg._quai, rg._attendu, rg._verifie, bf._vols, dp._quai):
+        dico.clear()
+    bf._a_quai.clear()
+    c.enregistrer_catalogue(CATALOGUE_DEPENSE)
+    c.enregistrer_objectifs(True, {"niveau-4-1": "50"} if objectifs else {})
+    bf.enregistrer(["11", "12", "14"], ["202", "203"], False, depense=DEP)
+    contexte = _ContexteDecouverte()
+    actions, etat = [], {"envoye": False}
+    batiments = batiments if batiments is not None else [{"id": "1", "nom": "Mine de métal", "niveau": 47, "statut": "disabled", "bouton": False}]
+    cout = cout if cout is not None else _json_cout(48, 1000, 500)
+    navires = navires_lune if navires_lune is not None else {"202": 1000, "203": 100, "210": 5}
+
+    async def lire_page(page):
+        actions.append(("page_batiments", page.adresses[-1].split("component=")[1].split("&")[0]))
+        return {"batiments": batiments, "files": files or {"batiments": "libre", "vie": "libre"}}
+
+    async def evaluer(page, script, argument=None):
+        actions.append(("cout", argument))
+        return cout
+
+    async def lire_etat(page):
+        cp = page.adresses[-1].split("cp=")[-1]
+        actions.append(("lire", cp))
+        if cp == "4":
+            return _lu_planete("4", ressources_planete, navires={})
+        lu = _lu_banque(cp="14", navires=dict(navires), capacites={"202": 10000, "203": 100000, "210": 5},
+                        ressources={"metal": ressources_lune[0], "crystal": ressources_lune[1], "deuterium": ressources_lune[2]})
+        if etat["envoye"] and retour_apres is not False:
+            lu["navires"] = {i: n - (etat["plan"].get(i, 0) if etat["retour"] is None else 0) for i, n in lu["navires"].items()}
+            if etat["retour"] is not None:
+                lu["navires"] = dict(retour_apres or navires)
+        return lu
+
+    async def envoyer(page, plan, coord, type_cible, choisir, arrivee=None, charger=None):
+        if refus:
+            raise bf.EnvoiRefuse(refus)
+        pas = choisir({10: 40})
+        actions.append(("envoyer", dict(plan), coord, type_cible, pas, charger))
+        etat.update(envoye=True, plan=dict(plan), retour=None)
+        return {"chargement": dict(charger), "vitesse": pas, "duree": 40}
+
+    async def passage_constructions(contexte_, hote, seulement=None):
+        actions.append(("constructions", seulement))
+        return 1
+
+    async def sans_pause(*_, **__): pass
+
+    monkeypatch.setattr(c, "lire_page", lire_page)
+    monkeypatch.setattr(c, "_evaluer", evaluer)
+    monkeypatch.setattr(c, "passage", passage_constructions)
+    monkeypatch.setattr(rg, "lire_etat", lire_etat)
+    monkeypatch.setattr(rg, "envoyer", envoyer)
+    monkeypatch.setattr(rg.humain, "pause", sans_pause)
+    monkeypatch.setattr(dp.humain, "pause", sans_pause)
+    monkeypatch.setattr(planning, "en_marche", lambda: True)
+    return contexte, actions, etat
+
+
+def test_depense_cycle_complet_envoi_constructions_retour_et_depart(client, monkeypatch):
+    import asyncio
+    import time
+    from bogam import banque_flotte as bf, depense as dp, regroupement as rg
+
+    contexte, actions, etat = _preparer_depense(monkeypatch)
+    bf._a_quai.add("14")
+    assert "dépense de ressources" in dp.retient("14", bf.reglage()) and dp.occupe("14")
+    assert asyncio.run(dp.passage(contexte, HOTE)) == (1, False), bf.journal
+    envoi = [a for a in actions if a[0] == "envoyer"]
+    # Coût 1000 métal / 500 cristal ; la planète a 400 / 600 / 5 : il manque 600 de métal, +10 % = 660 ; 3 grands transporteurs (3 × 100 000 ≥ 666,6).
+    assert envoi == [("envoyer", {"203": 1}, (3, 190, 15), 1, 10, {"metal": 660, "crystal": 0, "deuterium": 0})]
+    assert ("cout", "1") in actions and ("page_batiments", "supplies") in actions and ("lire", "4") in actions
+    entree = dp._quai["14"]
+    assert entree["etat"] == "envoye" and entree["avant"] == {"203": 100} and time.time() < entree["arrivee"] <= time.time() + 41 and entree["retour"] > entree["arrivee"]
+    assert any("Dépense : Lune de G3-190 → G3-190" in l and "métal 660" in l and "marge 10 %" in l and "Mine de métal (niveau 48)" in l for l in bf.journal)
+    assert "dépense de ressources" in dp.retient("14", bf.reglage()) and dp.occupe("14")  # la banque attend
+    # Le regroupement ne remonte pas ce qui vient d'être envoyé.
+    assert dp.taches(bf.reglage()) == []  # l'arrivée n'est pas encore là : rien à regarder
+    entree["reveil"] = 0  # on avance l'horloge : les ressources sont arrivées
+    avant_appels = len(actions)
+    assert asyncio.run(dp.passage(contexte, HOTE)) == (0, False)
+    assert [a for a in actions[avant_appels:] if a[0] == "constructions"] == [("constructions", {"4"})]  # Constructions lance tout de suite pour CETTE planète
+    assert entree["etat"] == "retour" and any("Constructions a lancé 1 construction(s)" in l for l in bf.journal)
+    # Les vaisseaux ne sont pas encore revenus (heure de retour dans le futur) : la banque attend.
+    assert dp.retient("14", bf.reglage()) != "" and dp.occupe("14")
+    entree.update(retour=time.time() - 60, reveil=0)
+    assert asyncio.run(dp.passage(contexte, HOTE)) == (0, False) and entree["etat"] == "retour"  # heure passée mais la lune n'a pas encore ses vaisseaux
+    assert any("pas encore tous revenus" in l for l in bf.journal)
+    etat["retour"] = True  # ils sont revenus
+    entree["reveil"] = 0
+    assert asyncio.run(dp.passage(contexte, HOTE)) == (0, True) and entree["etat"] == "fini"
+    assert dp.retient("14", bf.reglage()) == "" and not dp.occupe("14") and dp.taches(bf.reglage()) == []
+    assert any("les vaisseaux sont revenus, la banque peut repartir" in l for l in bf.journal)
+
+
+def test_depense_rien_envoye_si_la_lune_ne_suffit_pas_ou_si_rien_ne_manque(client, monkeypatch):
+    import asyncio
+    from bogam import banque_flotte as bf, depense as dp
+
+    for kwargs, texte in (
+        ({"ressources_lune": (500, 10**9, 10**9)}, "la lune n'a pas assez de métal"),  # il faut 660 et la lune a 500
+        ({"navires_lune": {"202": 1}}, "ne portent pas"),  # 1 petit transporteur (10 000) porte les 660 : l'envoi a lieu (cas voulu, vérifié plus bas)
+        ({"ressources_planete": (5000, 5000, 5000)}, "assez de ressources pour Mine de métal"),
+        ({"batiments": [{"id": "1", "nom": "Mine de métal", "niveau": 47, "statut": "on", "bouton": True}]}, "aucune construction ne manque de ressources"),
+        ({"files": {"batiments": "occupee", "vie": "libre"}}, "une construction est déjà en cours"),
+        ({"cout": _json_cout(49, 1000, 500)}, "niveau annoncé"),
+    ):
+        contexte, actions, _ = _preparer_depense(monkeypatch, **kwargs)
+        bf._a_quai.add("14")
+        dp.retient("14", bf.reglage())
+        resultat = asyncio.run(dp.passage(contexte, HOTE))
+        if "ne portent pas" in texte:
+            assert resultat == (1, False)  # 1 petit transporteur (10 000) suffit pour 660 : cas voulu
+            continue
+        assert resultat == (0, True) and not [a for a in actions if a[0] == "envoyer"], texte
+        assert any(texte in l for l in bf.journal), (texte, bf.journal)
+        assert dp.retient("14", bf.reglage()) == ""  # la banque n'est plus retenue
+    # Capacité insuffisante : les vaisseaux présents ne portent pas le montant.
+    contexte, actions, _ = _preparer_depense(monkeypatch, cout=_json_cout(48, 10**9, 500), navires_lune={"202": 3}, ressources_planete=(0, 600, 5),
+                                           ressources_lune=(10**11, 10**11, 10**11))
+    bf._a_quai.add("14")
+    dp.retient("14", bf.reglage())
+    assert asyncio.run(dp.passage(contexte, HOTE)) == (0, True) and not [a for a in actions if a[0] == "envoyer"]
+    assert any("ne portent pas" in l and "rien n'est envoyé" in l for l in bf.journal)
+
+
+def test_depense_ne_retient_pas_la_banque_si_eteinte_suspendue_ou_sans_objectif(client, monkeypatch):
+    import time
+    from bogam import banque_flotte as bf, depense as dp
+
+    _preparer_depense(monkeypatch)
+    bf._a_quai.add("14")
+    assert dp.retient("14", bf.reglage()) != ""
+    dp.suspendre("test")
+    assert dp.retient("14", bf.reglage()) == "" and not dp.occupe("14")
+    dp.lever_suspension()
+    _preparer_depense(monkeypatch, objectifs=False)  # Constructions sans objectif pour la planète
+    bf._a_quai.add("14")
+    assert dp.retient("14", bf.reglage()) == ""
+    _preparer_depense(monkeypatch)
+    bf.enregistrer(["11", "12", "14"], ["202", "203"], False, depense={**DEP, "actif": False})  # dépense éteinte
+    bf._a_quai.add("14")
+    assert dp.retient("14", bf.reglage()) == "" and dp.taches(bf.reglage()) == []
+    _preparer_depense(monkeypatch)
+    bf._a_quai.add("14")
+    assert dp.retient("12", bf.reglage()) == ""  # lune 12 : sa planète n'a aucun objectif
+    assert dp.retient("14", bf.reglage()) != ""
+    dp._quai["14"]["depuis"] = time.time() - 31 * 60  # attente maximale (30 min) dépassée
+    assert dp.retient("14", bf.reglage()) == "" and dp._quai["14"]["etat"] == "fini" and any("attente maximale atteinte" in l for l in bf.journal)
+    bf._a_quai.discard("14")
+    bf._a_quai.add("11")
+    dp.retient("11", bf.reglage())
+    assert "14" not in dp._quai  # la banque est repartie de la lune 14 : son suivi est oublié
+
+
+def test_depense_attente_maximale_pendant_le_retour_et_envoi_refuse(client, monkeypatch):
+    import asyncio
+    import time
+    from bogam import banque_flotte as bf, depense as dp
+
+    contexte, actions, etat = _preparer_depense(monkeypatch)
+    bf._a_quai.add("14")
+    dp.retient("14", bf.reglage())
+    asyncio.run(dp.passage(contexte, HOTE))
+    entree = dp._quai["14"]
+    entree.update(etat="retour", reveil=0, depuis=time.time() - 31 * 60)  # les vaisseaux ne reviennent pas : l'attente maximale libère la banque
+    assert asyncio.run(dp.passage(contexte, HOTE)) == (0, True) and entree["etat"] == "fini"
+    assert any("attente maximale atteinte (30 min)" in l for l in bf.journal)
+    # Envoi refusé par les vérifications : rien ne part, la banque attend puis réessaie, jusqu'à l'attente maximale.
+    contexte, actions, _ = _preparer_depense(monkeypatch, refus="la mission Transporter n'est pas proposée")
+    bf._a_quai.add("14")
+    dp.retient("14", bf.reglage())
+    assert asyncio.run(dp.passage(contexte, HOTE)) == (0, False) and dp._quai["14"]["etat"] == "regarder" and dp._quai["14"]["reveil"] > time.time()
+    assert any("envoi refusé (la mission Transporter" in l for l in bf.journal)
+    dp._quai["14"]["reveil"] = 0
+    asyncio.run(dp.passage(contexte, HOTE))
+    assert sum("envoi refusé" in l for l in bf.journal) == 1  # la même raison n'est notée qu'une fois
+
+
+def test_depense_etat_incertain_apres_l_envoi_suspend_la_depense_seulement(client, monkeypatch):
+    import asyncio
+    from bogam import banque_flotte as bf, depense as dp
+
+    contexte, actions, etat = _preparer_depense(monkeypatch)
+    from bogam import regroupement as rg
+
+    async def lire_inchange(page):
+        cp = page.adresses[-1].split("cp=")[-1]
+        return _lu_planete("4", (400, 600, 5), navires={}) if cp == "4" else _lu_banque(
+            cp="14", navires={"202": 1000, "203": 100}, capacites={"202": 10000, "203": 100000},
+            ressources={"metal": 10**9, "crystal": 10**9, "deuterium": 10**9})
+
+    monkeypatch.setattr(rg, "lire_etat", lire_inchange)  # après l'envoi, les vaisseaux sont encore là et le nombre de flottes n'a pas bougé
+    bf._a_quai.add("14")
+    dp.retient("14", bf.reglage())
+    assert asyncio.run(dp.passage(contexte, HOTE)) == (0, False)
+    assert "vaisseaux de la banque sont encore sur la lune" in dp.suspension["raison"] and not bf.suspension["raison"] and not rg.suspension["raison"]
+    assert dp.retient("14", bf.reglage()) == "" and dp.taches(bf.reglage()) == []  # suspendue : la banque n'est plus retenue
+    bf.enregistrer(["11", "12", "14"], ["202", "203"], False, depense=DEP)
+    assert dp.suspension["raison"] == ""  # enregistrer les réglages lève la suspension
+
+
+def test_depense_la_banque_est_retenue_et_le_regroupement_attend(client, monkeypatch):
+    import asyncio
+    from bogam import banque_flotte as bf, depense as dp, regroupement as rg
+
+    lu14 = _lu_banque(cp="14", navires={"202": 10, "203": 20})
+    contexte, actions = _preparer_banque(
+        monkeypatch, {"11": _lu_banque(navires={"202": 0}), "12": _lu_banque(cp="12", navires={"202": 0}), "14": lu14},
+        apres={"14": _lu_banque(cp="14", navires={"202": 0, "203": 0})})
+    from bogam import construction as c
+    c.enregistrer_catalogue(CATALOGUE_DEPENSE)
+    c.enregistrer_objectifs(True, {"niveau-4-1": "50"})
+    for dico in (rg._quai, rg._suivi, rg._attendu, dp._quai):
+        dico.clear()
+    dp.lever_suspension(); rg.lever_suspension()
+    bf.enregistrer(["11", "12", "14"], ["202", "203"], False, regroupement={**REG, "actif": True}, depense=DEP)
+    assert asyncio.run(bf.passage(contexte, HOTE)) == 0  # arrivée à quai : retenue
+    assert not [a for a in actions if a[0] == "envoyer"] and "14" in bf._a_quai
+    assert any("elle attend — regroupement des ressources en cours (temps maximum à quai : 60 min) ; dépense de ressources" in l for l in bf.journal)
+    rg._quai["14"]["libre"] = False
+    assert dp.occupe("14")
+    # Le regroupement n'ouvre même pas la page de la planète tant que la dépense est en cours.
+    contexte2 = _ContexteDecouverte()
+    assert asyncio.run(rg.passage(contexte2, HOTE)) == (0, False) and not [a for a in contexte2.page.adresses if "cp=4" in a]
+    assert any("la dépense de ressources pour une construction est en cours" in l for l in bf.journal)
+    dp._quai["14"]["etat"] = "fini"  # dépense terminée ; regroupement libéré aussi : la banque repart comme d'habitude
+    rg._quai["14"]["libre"] = True
+    assert asyncio.run(bf.passage(contexte, HOTE)) == 1 and "14" not in bf._a_quai
+
+
+def test_depense_cherche_la_banque_arrivee_meme_sans_regroupement(client, monkeypatch):
+    import time
+    from bogam import banque_flotte as bf, depense as dp, regroupement as rg
+
+    _preparer_depense(monkeypatch)
+    maintenant = time.time()
+    bf._vols["14"] = {"depuis": "11", "duree": 3600, "arrivee": int(maintenant) - 120, "vitesse": 3}
+    rg._verifie.clear()
+    assert bf.reglage()["regroupement"]["actif"] is False
+    assert rg.arrivees_a_verifier(bf.reglage(), maintenant) == ["14"]  # la dépense seule suffit à chercher la banque arrivée
+    dp.suspendre("test")
+    assert rg.arrivees_a_verifier(bf.reglage(), maintenant) == []
+    dp.lever_suspension()
+    bf.enregistrer(["11", "12", "14"], ["202", "203"], False, depense={**DEP, "actif": False})
+    assert rg.arrivees_a_verifier(bf.reglage(), maintenant) == []

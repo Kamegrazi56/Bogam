@@ -21,7 +21,7 @@ from urllib.parse import urlsplit
 
 from playwright.async_api import async_playwright
 
-from . import banque_flotte, config, construction, decouverte_vie, expeditions, ferrailleur, fonctionnalites, import_export, jeu, lancement, planning, recherche, recherche_vie, regroupement, reglages
+from . import banque_flotte, config, construction, decouverte_vie, depense, expeditions, ferrailleur, fonctionnalites, import_export, jeu, lancement, planning, recherche, recherche_vie, regroupement, reglages
 from . import journal as journal_commun
 from .rapport import Enregistreur
 
@@ -607,6 +607,7 @@ class Ecran:
 
     async def _boucle_regroupement(self, contexte) -> None:
         """Regroupement des ressources vers la banque (GRAZI-93) : envois des transporteurs des planètes, au bon moment, puis à quai.
+        Même boucle pour la dépense des ressources de la banque pour les constructions (GRAZI-94).
 
         Suit l'interrupteur et le planning de la banque. Partage le verrou des constructions (jamais deux travaux automatiques en même
         temps sur la même session) ; ne bloque jamais le départ d'urgence de la banque (voir `regroupement`). Dès que la banque peut
@@ -615,7 +616,7 @@ class Ecran:
             await asyncio.sleep(VEILLE_CONSTRUCTION)
             hote = self.hote_jeu
             if (self._contexte is not contexte or not hote or self._verrou_construction.locked() or not fonctionnalites.actif("banque_flotte")
-                    or not planning.autorise(fonctionnalites.hors_planning("banque_flotte")) or not regroupement.a_faire()):
+                    or not planning.autorise(fonctionnalites.hors_planning("banque_flotte")) or not (regroupement.a_faire() or depense.a_faire())):
                 continue
             async with self._verrou_construction:
                 secondaire = None
@@ -626,6 +627,10 @@ class Ecran:
                     envois, liberee = await regroupement.passage(secondaire, hote)
                     if envois:
                         fonctionnalites.noter_passage("banque_flotte", f"regroupement : {envois} envoi(s) de transporteurs")
+                    envois_dep, liberee_dep = await depense.passage(secondaire, hote)  # GRAZI-94 : dépense pour les constructions
+                    if envois_dep:
+                        fonctionnalites.noter_passage("banque_flotte", f"dépense : {envois_dep} envoi(s) de vaisseaux de la banque")
+                    liberee = liberee or liberee_dep
                     if liberee or cherchees:
                         regroupement.noter_verification(cherchees)
                         envoyees = await banque_flotte.passage(secondaire, hote)
