@@ -218,6 +218,44 @@
       {% if journal_dv %}<ul class="journal">{% for ligne in journal_dv %}<li>{{ ligne }}</li>{% endfor %}</ul>
       {% else %}<small>Rien pour l'instant.</small>{% endif %}
     </section>
+    {% elif sec.id == "import_export" %}
+    <section class="carte" id="import_export">
+      <small>Bogam suit le même chemin que vous dans le jeu : Marchands → Import / export → il attribue la ressource choisie à l'offre du jour →
+        « Payer » → « Prendre l'objet ». La ressource est prise sur la planète choisie, et seulement si elle en a assez pour atteindre le prix de l'offre.
+        Bogam ne clique jamais sur « Échanger » (qui coûte de l'antimatière) et fait au plus un achat par passage. Planète seulement (pas les lunes).</small>
+      {% if erreurs.get(sec.id) %}
+      <ul class="etat erreur">{% for e in erreurs[sec.id] %}<li>{{ e }}</li>{% endfor %}</ul>
+      <p class="etat erreur">Rien n'a été enregistré.</p>
+      {% endif %}
+      <form method="post" action="/reglages/import_export">
+        {% if planetes_connues %}
+        <h3>Planète et ressource à utiliser</h3>
+        <small>Sans planète ou sans ressource choisie, rien n'est payé.</small>
+        <div class="grille-navires">
+          <label for="planete">Planète</label>
+          <select id="planete" name="planete">
+            <option value="" {% if not ie.planete %}selected{% endif %}>— aucune (rien n'est payé) —</option>
+            {% for p in planetes_connues %}
+            <option value="{{ p.cp }}" {% if p.cp == ie.planete %}selected{% endif %}>{{ p.nom }} {{ p.coord }}</option>
+            {% endfor %}
+          </select>
+          <label for="ressource">Ressource</label>
+          <select id="ressource" name="ressource">
+            <option value="" {% if not ie.ressource %}selected{% endif %}>— aucune (rien n'est payé) —</option>
+            {% for ident, libelle in ressources_ie %}
+            <option value="{{ ident }}" {% if ident == ie.ressource %}selected{% endif %}>{{ libelle }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        {% else %}
+        <small>Aucune planète connue : cliquez d'abord sur « Lire mes planètes dans le jeu » dans la page <a href="/reglages?section=constructions">Constructions</a>.</small>
+        {% endif %}
+        <button type="submit">Enregistrer</button>
+      </form>
+      <h3>Journal</h3>
+      {% if journal_ie %}<ul class="journal">{% for ligne in journal_ie %}<li>{{ ligne }}</li>{% endfor %}</ul>
+      {% else %}<small>Rien pour l'instant.</small>{% endif %}
+    </section>
     {% elif sec.id == "recherche" %}
     <section class="carte" id="recherche">
       <small>Bogam lance les recherches ci-dessous jusqu'au niveau voulu. La file de recherche est commune à toutes les

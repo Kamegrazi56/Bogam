@@ -21,7 +21,7 @@ from urllib.parse import urlsplit
 
 from playwright.async_api import async_playwright
 
-from . import config, construction, decouverte_vie, expeditions, fonctionnalites, jeu, lancement, planning, recherche, recherche_vie, reglages
+from . import config, construction, decouverte_vie, expeditions, fonctionnalites, import_export, jeu, lancement, planning, recherche, recherche_vie, reglages
 from . import journal as journal_commun
 from .rapport import Enregistreur
 
@@ -96,6 +96,7 @@ class Ecran:
                 self._lancer(self._boucle_recherche(self._contexte))
                 self._lancer(self._boucle_recherche_vie(self._contexte))
                 self._lancer(self._boucle_decouverte_vie(self._contexte))
+                self._lancer(self._boucle_import_export(self._contexte))
                 self._lancer(self._boucle_surveillance(self._contexte))
                 # Le jeu s'ouvre dans un nouvel onglet : on suit toujours le dernier ouvert.
                 self._contexte.on("page", lambda page: (self._suivre_reseau(page), self._lancer(self._activer(page))))
@@ -475,6 +476,46 @@ class Ecran:
                     attente = min(attente, RETOUR_APRES_ECHEC) if echec else attente
                     prochain = time.monotonic() + attente
                     fonctionnalites.planifier("decouverte_vie", attente)
+                    if secondaire is not None:
+                        with contextlib.suppress(Exception):
+                            await secondaire.close()
+
+    async def _boucle_import_export(self, contexte) -> None:
+        """Paiement de l'offre Import / export et récupération de l'objet (si l'interrupteur est allumé).
+
+        Partage le verrou des constructions : jamais deux travaux automatiques en même temps sur la même session."""
+        prochain = 0.0  # instant (monotonic) du prochain passage : le premier a lieu tout de suite
+        while self._contexte is contexte and contexte is not None:
+            await asyncio.sleep(VEILLE_CONSTRUCTION)
+            hote = self.hote_jeu
+            if self._contexte is not contexte or not hote or self._verrou_construction.locked():
+                continue
+            forcee = fonctionnalites.forcage_demande("import_export")  # bouton « Forcer le passage » : on n'attend pas le délai
+            if ((time.monotonic() < prochain and not forcee) or not fonctionnalites.actif("import_export")
+                    or not import_export.a_lancer() or not planning.en_marche()):
+                continue
+            async with self._verrou_construction:
+                fonctionnalites.consommer_forcage("import_export")
+                secondaire = None
+                echec = False
+                try:
+                    secondaire = await self._contexte_jeu()
+                    recuperes = await import_export.passage(secondaire, hote)
+                    fonctionnalites.noter_passage("import_export", f"{recuperes} objet(s) récupéré(s)")
+                except construction.SessionPerdue:
+                    echec = True
+                    fonctionnalites.noter_passage("import_export", "session de jeu perdue, rien fait")
+                    import_export.noter("Session de jeu perdue : rien n'a été fait, la relance automatique s'en charge.")
+                except Exception as erreur:  # on réessaiera au prochain passage
+                    echec = True
+                    motif = (str(erreur).splitlines() or [""])[0][:120]
+                    import_export.noter(f"Échec ({type(erreur).__name__} : {motif}) : nouvel essai plus tard.")
+                    fonctionnalites.noter_passage("import_export", f"échec ({type(erreur).__name__}), nouvel essai plus tard")
+                finally:
+                    attente = fonctionnalites.delai("import_export")  # tiré au hasard dans l'intervalle réglé
+                    attente = min(attente, RETOUR_APRES_ECHEC) if echec else attente
+                    prochain = time.monotonic() + attente
+                    fonctionnalites.planifier("import_export", attente)
                     if secondaire is not None:
                         with contextlib.suppress(Exception):
                             await secondaire.close()

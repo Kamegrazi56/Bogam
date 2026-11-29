@@ -3632,3 +3632,256 @@ def test_un_passage_termine_est_note_mais_pas_la_verification_de_routine(client)
     assert ("Surveillance de la session", "Passage terminé : session perdue : relance du serveur.") in textes
     assert not any("session valide" in t for _, t in textes)
     f.reinitialiser_suivi()
+
+
+# --- Import / export : payer l'offre du jour puis récupérer l'objet (GRAZI-87) -------------------------
+
+
+def _lu_import_export(**remplace):
+    """Ce que le script de lecture renvoie sur la vue Import / export (valeurs observées le 29/11/2026, rien acheté)."""
+    lu = {
+        "present": True, "prix": "51.261", "total": "0", "payer": True, "payer_actif": False, "planete": "2", "source": "planet",
+        "maxi": {"metal": "236.832.035", "crystal": "50.430.763", "deuterium": "112.819.021"},
+        "multiplicateurs": {"metal": 1, "crystal": 1.5, "deuterium": 3}, "a_prendre": False, "objet_paye": "",
+    }
+    lu.update(remplace)
+    return lu
+
+
+def test_import_export_nombre_et_quantite_necessaire(client):
+    from bogam import import_export as ie
+
+    assert ie.nombre("51.261") == 51261 and ie.nombre("1 234") == 1234 and ie.nombre("0") == 0
+    assert ie.nombre("") is None and ie.nombre(None) is None and ie.nombre("abc") is None
+    assert ie.quantite_necessaire(51261, 1) == 51261
+    assert ie.quantite_necessaire(51261, 1.5) == 34174  # arrondi au-dessus : 34 173,99 ne suffirait pas
+    assert ie.quantite_necessaire(51261, 3) == 17087
+
+
+def test_import_export_decider(client):
+    from bogam import import_export as ie
+
+    assert ie.decider(_lu_import_export(), "2", "metal")[0] == "payer"
+    assert ie.decider(_lu_import_export(), "2", "deuterium")[0] == "payer"
+    assert ie.decider(None, "2", "metal")[0] == "rien" and ie.decider({"present": False}, "2", "metal")[0] == "rien"
+    # objet déjà payé : on le récupère, sans repayer, même si la ressource manque
+    deja = _lu_import_export(a_prendre=True, maxi={"metal": "0", "crystal": "0", "deuterium": "0"})
+    assert ie.decider(deja, "2", "metal")[0] == "prendre"
+    action, raison = ie.decider(_lu_import_export(planete="1"), "2", "metal")
+    assert action == "rien" and "n'est pas celle du réglage" in raison
+    assert ie.decider(_lu_import_export(source="moon"), "2", "metal")[0] == "rien"
+    assert "aucune offre" in ie.decider(_lu_import_export(prix=None), "2", "metal")[1]
+    assert "aucune offre" in ie.decider(_lu_import_export(payer=False), "2", "metal")[1]
+    action, raison = ie.decider(_lu_import_export(maxi={"metal": "51.260", "crystal": "0", "deuterium": "0"}), "2", "metal")
+    assert action == "rien" and "pas assez de métal" in raison and "51260 disponibles, 51261 nécessaires" in raison
+    assert ie.decider(_lu_import_export(maxi={"metal": "1", "crystal": "34.173", "deuterium": "0"}), "2", "crystal")[0] == "rien"
+    assert ie.decider(_lu_import_export(maxi={"metal": "1", "crystal": "34.174", "deuterium": "0"}), "2", "crystal")[0] == "payer"
+    assert ie.decider(_lu_import_export(maxi={}), "2", "metal")[0] == "rien"  # quantité illisible
+
+
+def test_import_export_paiement_pret_seulement_si_le_total_atteint_le_prix(client):
+    from bogam import import_export as ie
+
+    assert ie.paiement_pret(_lu_import_export(total="51.261", payer_actif=True))
+    assert not ie.paiement_pret(_lu_import_export(total="51.261", payer_actif=False))  # « Payer » reste grisé
+    assert not ie.paiement_pret(_lu_import_export(total="50.000", payer_actif=True))
+    assert not ie.paiement_pret(None)
+
+
+def test_import_export_message_et_nom_de_l_objet(client):
+    from bogam import import_export as ie
+
+    assert ie.message({"success": True, "message": "<b>Bien joué</b>  !"}) == "Bien joué !"
+    assert ie.message({"success": False, "errors": [{"message": "Pas assez de ressources"}]}) == "Pas assez de ressources"
+    assert ie.message(None) == "" and ie.message({"success": False}) == ""
+    assert ie.nom_objet({"item": {"title": "<h3>Bronze</h3> <p>Boîte</p>"}}) == "Bronze Boîte"
+    assert ie.nom_objet({"item": {"itemText": "Un objet"}}) == "Un objet" and ie.nom_objet({}) == ""
+
+
+def test_import_export_reglages_planete_et_ressource_valeurs_invalides_refusees(client):
+    from bogam import construction as c, import_export as ie, reglages
+
+    c.enregistrer_catalogue([{"cp": "1", "nom": "G2-98", "coord": "[2:98:15]"}])
+    assert ie.reglage() == {"planete": "", "ressource": ""} and not ie.a_lancer()
+    ie.enregistrer({"planete": "1", "ressource": "crystal"})
+    assert ie.reglage() == {"planete": "1", "ressource": "crystal"} and ie.a_lancer()
+    ie.enregistrer({"planete": "1", "ressource": ""})
+    assert not ie.a_lancer()  # il faut les deux
+    for mauvais in ({"planete": "99", "ressource": "metal"}, {"planete": "1", "ressource": "or"}):
+        with pytest.raises(reglages.ErreurReglages):
+            ie.enregistrer(mauvais)
+    assert ie.reglage() == {"planete": "1", "ressource": ""}  # rien n'a été écrit par les refus
+
+
+def _preparer_import_export(monkeypatch, lu, apres=None, reponse_paiement=None, reponse_prise=None, ressource="metal"):
+    from bogam import construction as c, import_export as ie
+
+    ie.journal.clear(); ie._derniere_decision.clear()
+    c.enregistrer_catalogue([{"cp": "1", "nom": "G2-98", "coord": "[2:98:15]"}, {"cp": "2", "nom": "Colonie", "coord": "[2:179:15]"}])
+    ie.enregistrer({"planete": "2", "ressource": ressource})
+    contexte = _ContexteDecouverte()
+    actions = []
+
+    async def ouvrir(page, hote, cp): actions.append(("ouvrir", cp)); page.adresses.append(ie.adresse_import_export(hote, cp)); return lu
+
+    async def attribuer(page, res): actions.append(("attribuer", res)); return apres if apres is not None else lu
+
+    async def payer(page): actions.append(("payer",)); return reponse_paiement
+
+    async def prendre(page): actions.append(("prendre",)); return reponse_prise
+
+    async def sans_pause(*_, **__): pass
+
+    monkeypatch.setattr(ie, "ouvrir_et_lire", ouvrir)
+    monkeypatch.setattr(ie, "attribuer", attribuer)
+    monkeypatch.setattr(ie, "payer", payer)
+    monkeypatch.setattr(ie, "prendre", prendre)
+    monkeypatch.setattr(ie.humain, "pause", sans_pause)
+    return contexte, actions
+
+
+def test_import_export_passage_attribue_paye_puis_recupere(client, monkeypatch):
+    import asyncio
+    from bogam import import_export as ie
+
+    contexte, actions = _preparer_import_export(
+        monkeypatch, _lu_import_export(), apres=_lu_import_export(total="51.261", payer_actif=True),
+        reponse_paiement={"success": True, "message": "Offre payée"}, reponse_prise={"success": True, "item": {"title": "Bronze"}})
+    assert asyncio.run(ie.passage(contexte, "s1-fr.ogame.gameforge.com")) == 1
+    assert actions == [("ouvrir", "2"), ("attribuer", "metal"), ("payer",), ("prendre",)]
+    assert "component=trader&cp=2&action=importexport" in contexte.page.adresses[-1]
+    assert any("objet récupéré : Bronze" in ligne for ligne in ie.journal) and any("offre payée avec du métal" in l for l in ie.journal)
+
+
+def test_import_export_passage_n_utilise_que_la_ressource_choisie(client, monkeypatch):
+    import asyncio
+    from bogam import import_export as ie
+
+    contexte, actions = _preparer_import_export(
+        monkeypatch, _lu_import_export(), apres=_lu_import_export(total="51.261", payer_actif=True),
+        reponse_paiement={"success": True}, reponse_prise={"success": True}, ressource="deuterium")
+    asyncio.run(ie.passage(contexte, "s1-fr.ogame.gameforge.com"))
+    assert ("attribuer", "deuterium") in actions and not any(a == ("attribuer", "metal") for a in actions)
+
+
+def test_import_export_passage_ne_paie_pas_sans_assez_de_ressource_ou_sans_offre(client, monkeypatch):
+    import asyncio
+    from bogam import import_export as ie
+
+    pauvre = _lu_import_export(maxi={"metal": "100", "crystal": "0", "deuterium": "0"})
+    contexte, actions = _preparer_import_export(monkeypatch, pauvre)
+    assert asyncio.run(ie.passage(contexte, "s1-fr.ogame.gameforge.com")) == 0
+    assert actions == [("ouvrir", "2")] and any("pas assez de métal" in l for l in ie.journal)
+    asyncio.run(ie.passage(contexte, "s1-fr.ogame.gameforge.com"))
+    assert sum("pas assez de métal" in l for l in ie.journal) == 1  # la même raison n'est pas répétée
+    contexte, actions = _preparer_import_export(monkeypatch, _lu_import_export(prix=None, payer=False))
+    assert asyncio.run(ie.passage(contexte, "s1-fr.ogame.gameforge.com")) == 0 and actions == [("ouvrir", "2")]
+
+
+def test_import_export_passage_ne_paie_pas_si_payer_reste_grise(client, monkeypatch):
+    import asyncio
+    from bogam import import_export as ie
+
+    contexte, actions = _preparer_import_export(monkeypatch, _lu_import_export(), apres=_lu_import_export(total="40.000", payer_actif=False))
+    assert asyncio.run(ie.passage(contexte, "s1-fr.ogame.gameforge.com")) == 0
+    assert actions == [("ouvrir", "2"), ("attribuer", "metal")]  # jamais de clic sur « Payer »
+
+
+def test_import_export_passage_paiement_refuse_ne_recupere_rien(client, monkeypatch):
+    import asyncio
+    from bogam import import_export as ie
+
+    contexte, actions = _preparer_import_export(
+        monkeypatch, _lu_import_export(), apres=_lu_import_export(total="51.261", payer_actif=True),
+        reponse_paiement={"success": False, "errors": [{"message": "Offre expirée"}]})
+    assert asyncio.run(ie.passage(contexte, "s1-fr.ogame.gameforge.com")) == 0
+    assert actions[-1] == ("payer",) and any("Offre expirée" in l for l in ie.journal)
+
+
+def test_import_export_passage_objet_deja_paye_est_recupere_sans_repayer(client, monkeypatch):
+    import asyncio
+    from bogam import import_export as ie
+
+    contexte, actions = _preparer_import_export(
+        monkeypatch, _lu_import_export(a_prendre=True), reponse_prise={"success": True, "item": {"title": "Argent"}})
+    assert asyncio.run(ie.passage(contexte, "s1-fr.ogame.gameforge.com")) == 1
+    assert actions == [("ouvrir", "2"), ("prendre",)]
+
+
+def test_import_export_passage_objet_paye_mais_non_recupere_est_signale(client, monkeypatch):
+    import asyncio
+    from bogam import import_export as ie
+
+    contexte, actions = _preparer_import_export(
+        monkeypatch, _lu_import_export(), apres=_lu_import_export(total="51.261", payer_actif=True),
+        reponse_paiement={"success": True}, reponse_prise=None)
+    assert asyncio.run(ie.passage(contexte, "s1-fr.ogame.gameforge.com")) == 0
+    assert actions[-1] == ("prendre",) and any("objet payé mais pas récupéré" in l for l in ie.journal)
+
+
+def test_import_export_ne_clique_jamais_sur_echanger():
+    """Garde-fou : le code n'a aucun chemin vers « Échanger » (500 d'antimatière) ni vers l'action d'échange du jeu."""
+    from pathlib import Path
+
+    source = (Path(__file__).resolve().parent.parent / "bogam" / "import_export.py").read_text(encoding="utf-8")
+    clics = [l for l in source.splitlines() if "locator(" in l or "_envoyer(" in l]
+    assert clics and not any("change" in l.lower() for l in clics)
+    assert "importExportChange" not in source and "changeImportItem" not in source
+
+
+def test_import_export_page_et_enregistrement_par_la_page(client):
+    from bogam import construction as c, import_export as ie
+
+    cl, _, _ = client
+    c.enregistrer_catalogue([{"cp": "1", "nom": "G2-98", "coord": "[2:98:15]"}])
+    page = cl.get("/reglages?section=import_export")
+    assert page.status_code == 200 and 'action="/reglages/import_export"' in page.text and "G2-98" in page.text
+    assert 'name="ressource"' in page.text and "Forcer le passage" in page.text and "Import / export" in page.text
+    ok = cl.post("/reglages/import_export", data={"planete": "1", "ressource": "deuterium"}, follow_redirects=False)
+    assert ok.status_code == 303 and ie.reglage() == {"planete": "1", "ressource": "deuterium"}
+    assert '<option value="deuterium" selected>' in cl.get("/reglages?section=import_export").text
+    refus = cl.post("/reglages/import_export", data={"planete": "1", "ressource": "or"})
+    assert refus.status_code == 400 and "Rien n'a été enregistré" in refus.text
+    assert ie.reglage()["ressource"] == "deuterium"
+
+
+def test_import_export_interrupteur_delai_et_la_boucle(client, monkeypatch):
+    import asyncio
+    from bogam import construction as c, ecran as module, fonctionnalites, import_export
+
+    f = fonctionnalites
+    assert f.etat("import_export") == {"actif": False, "delai_min": 3600, "delai_max": 3600}  # éteinte par défaut
+    c.enregistrer_catalogue([{"cp": "1", "nom": "G2-98", "coord": "[2:98:15]"}])
+    import_export.enregistrer({"planete": "1", "ressource": "metal"})
+    f.reinitialiser_suivi()
+    monkeypatch.setattr(module, "VEILLE_CONSTRUCTION", 0.01)
+    monkeypatch.setattr(f, "delai", lambda _id: 100.0)
+    passages = []
+
+    async def faux_passage(contexte, hote): passages.append(hote); return 1
+
+    class Secondaire:
+        async def close(self): pass
+
+    monkeypatch.setattr(module.import_export, "passage", faux_passage)
+
+    async def scenario():
+        e = module.Ecran()
+        contexte = object()
+        e._contexte, e.hote_jeu = contexte, "s288-fr.ogame.gameforge.com"
+
+        async def secondaire(): return Secondaire()
+
+        e._contexte_jeu = secondaire
+        tache = asyncio.ensure_future(e._boucle_import_export(contexte))
+        await asyncio.sleep(0.2)
+        e._contexte = None
+        await tache
+
+    asyncio.run(scenario())
+    assert passages == []  # éteinte
+    f.enregistrer("import_export", {"actif": "1", "h_min": "1", "m_min": "0", "h_max": "1", "m_max": "0"})
+    asyncio.run(scenario())
+    assert passages == ["s288-fr.ogame.gameforge.com"]
+    assert f._suivi["import_export"]["resume"] == "1 objet(s) récupéré(s)"
+    f.reinitialiser_suivi()

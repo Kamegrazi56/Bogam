@@ -8,7 +8,7 @@ from fastapi import FastAPI, Form, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import PlainTextResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from . import config, construction, decouverte_vie, expeditions, fonctionnalites, jeu, lobby, planning, recherche, recherche_vie, reglages
+from . import config, construction, decouverte_vie, expeditions, fonctionnalites, import_export, jeu, lobby, planning, recherche, recherche_vie, reglages
 from . import journal as journal_commun
 from .ecran import decoder, ecran
 
@@ -232,6 +232,12 @@ def _page_reglages(request: Request, saisies: dict | None = None, erreurs: dict 
             slots_par_defaut=decouverte_vie.SLOTS_PAR_DEFAUT, systemes_par_boucle=decouverte_vie.MAX_SYSTEMES_PAR_PASSAGE,
             dv=decouverte_vie.valeurs_formulaire(saisie), journal_dv=decouverte_vie.journal,
         )
+    elif actif == "import_export":
+        saisie = (saisies or {}).get("import_export")
+        contexte.update(  # ce qui vient d'être tapé est gardé si c'était refusé
+            planetes_connues=import_export.planetes_connues(), ressources_ie=import_export.ressources(),
+            ie=import_export.valeurs_formulaire(saisie), journal_ie=import_export.journal,
+        )
     elif actif == "planning":
         saisie = (saisies or {}).get("planning")
         contexte.update(  # ce qui vient d'être tapé est gardé si c'était refusé
@@ -283,6 +289,7 @@ def _de_quoi_passer(fonction_id: str) -> bool:
         "recherche": recherche.a_lancer,
         "recherche_vie": recherche_vie.a_lancer,
         "decouverte_vie": decouverte_vie.a_lancer,
+        "import_export": import_export.a_lancer,
     }[fonction_id]()
 
 
@@ -350,6 +357,19 @@ async def enregistrer_decouverte_vie(request: Request):
         return _page_reglages(request, saisies={"decouverte_vie": saisie}, erreurs={"decouverte_vie": e.messages},
                               code=400, actif="decouverte_vie")
     return RedirectResponse("/reglages?section=decouverte_vie&ok=enregistre", status_code=303)
+
+
+@app.post("/reglages/import_export")
+async def enregistrer_import_export(request: Request):
+    """Enregistre la planète et la ressource à utiliser (l'interrupteur et le délai sont dans la carte du haut)."""
+    formulaire = await request.form()
+    saisie = {"planete": str(formulaire.get("planete", "")), "ressource": str(formulaire.get("ressource", ""))}
+    try:
+        import_export.enregistrer(saisie)
+    except reglages.ErreurReglages as e:
+        return _page_reglages(request, saisies={"import_export": saisie}, erreurs={"import_export": e.messages},
+                              code=400, actif="import_export")
+    return RedirectResponse("/reglages?section=import_export&ok=enregistre", status_code=303)
 
 
 @app.post("/reglages/recherche")

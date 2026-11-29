@@ -82,7 +82,7 @@ Connexion (`identifiants.json`, `session.json`) et ne sont pas affichés dans R�
 ### Interrupteur et délai aléatoire de chaque fonctionnalité
 
 Chaque fonctionnalité qui tourne en arrière-plan a **sa propre page** dans *Réglages* (menu de gauche) :
-*Lancement du serveur*, *Surveillance de la session*, *Constructions*, *Expéditions*, *Recherche*, *Recherches formes de vie* et *Découverte formes de vie*. En haut à droite de chaque page, une
+*Lancement du serveur*, *Surveillance de la session*, *Constructions*, *Expéditions*, *Recherche*, *Recherches formes de vie*, *Découverte formes de vie* et *Import / export*. En haut à droite de chaque page, une
 **carte** réunit :
 - l'**interrupteur** (Activée / Éteinte) ;
 - pour la surveillance, les constructions, les expéditions et les recherches, le délai **aléatoire** : « *Relancer toutes les X h Y min à X h Y min* ».
@@ -107,6 +107,7 @@ Après un passage forcé, le délai repart à zéro.
 | Recherche | aucune recherche n'est lancée | réglable | éteinte, 10 min |
 | Recherches formes de vie | aucune recherche de forme de vie n'est lancée | réglable | éteintes, 10 min |
 | Découverte formes de vie | aucun vaisseau d'exploration n'est envoyé | réglable | éteinte, 30 min |
+| Import / export | rien n'est payé ni récupéré | réglable | éteint, 1 h |
 
 Les valeurs par défaut reprennent le fonctionnement d'avant (délais fixes). Un réglage est pris en compte au passage
 suivant, sans redémarrage. Après un échec d'un passage de construction, le nouvel essai a lieu au bout du délai tiré,
@@ -267,6 +268,26 @@ quand le compte n'a plus de slot de flotte libre, ou après 60 systèmes parcour
 Après chaque clic, il vérifie que le jeu a bien pris l'envoi ; sinon il arrête la boucle. **Chaque envoi occupe un slot de flotte** : il peut concurrencer
 les expéditions, gardez un maximum bas. Planète seulement (pas les lunes). Rien n'est envoyé hors des plages du planning ou bouton sur Off.
 Les réglages sont dans `/data/reglages/decouverte_vie.json`.
+
+### Import / export (Réglages → Import / export)
+
+Chez les marchands du jeu, des conteneurs « au contenu inconnu » sont proposés chaque jour et s'achètent avec des ressources.
+Bogam fait le même chemin que vous : **Marchands → Import / export → attribuer une ressource → Payer → Prendre l'objet**.
+
+À régler dans la page :
+- l'**interrupteur** et le **délai aléatoire** entre deux passages (carte en haut ; éteint et 1 h par défaut) ;
+- la **planète** dont les ressources sont utilisées (une seule, choisie dans une liste ; planètes lues dans la page Constructions) ;
+- la **ressource** à utiliser : Métal, Cristal ou Deutérium. Sans planète ou sans ressource, rien n'est payé.
+
+À chaque passage, Bogam ouvre la page Import / export pour cette planète, lit le prix de l'offre et ce que la planète peut donner. **S'il n'y a pas
+assez de la ressource choisie, il ne paie rien** (et le note dans le journal). Sinon il clique sur le bouton « >> » de la ressource (le jeu
+remplit la quantité nécessaire), vérifie que « Payer » est devenu cliquable et que le total atteint le prix, paie, puis clique sur **« Prendre l'objet »**.
+Si un objet déjà payé attend d'être récupéré, il le récupère sans payer une deuxième fois. **Un seul achat par passage.**
+**Bogam ne clique jamais sur « Échanger »**, qui coûte 500 d'antimatière. Planète seulement (pas les lunes). Rien n'est payé hors des plages du planning ou bouton sur Off.
+
+**Ce qui n'est pas encore vérifié en vrai** : la page et ses boutons ont été lus dans le jeu sans rien acheter, mais le paiement et la récupération
+n'ont pas encore été essayés (à valider avec le bot). L'aspect de la page quand il n'y a plus d'offre n'a pas non plus été vu.
+Les réglages sont dans `/data/reglages/import_export.json`.
 
 ## Onglet « Jeu » (expérimental)
 
