@@ -2315,20 +2315,21 @@ def test_expeditions_reglages_enregistres_valides_et_relus(client):
 
     c.enregistrer_catalogue([{"cp": "1", "nom": "A", "coord": "[1:1:1]", "batiments": []}, {"cp": "2", "nom": "B", "coord": "[1:2:1]", "batiments": []}])
     x.enregistrer({"navire-203": " 5.000 ", "navire-219": "1", "navire-204": ""}, ["2", "1", "1"])
-    assert x.reglage() == {"flotte": {"203": 5000, "219": 1}, "planetes": ["1", "2"]}  # ordre du catalogue, sans doublon
+    assert x.reglage() == {"flotte": {"203": 5000, "219": 1}, "planetes": ["1", "2"], "max_par_planete": {}}  # ordre du catalogue, sans doublon
     for mauvais in ({"navire-203": "abc"}, {"navire-203": "0"}, {"navire-203": "-5"}, {"navire-203": "1e3"}, {"navire-203": "99999999999"}):
         with pytest.raises(reglages.ErreurReglages):
             x.enregistrer(mauvais, ["1"])
     with pytest.raises(reglages.ErreurReglages):
         x.enregistrer({"navire-203": "10"}, ["999"])  # planète jamais lue dans le jeu
-    assert x.reglage() == {"flotte": {"203": 5000, "219": 1}, "planetes": ["1", "2"]}  # les refus n'ont rien écrit
+    assert x.reglage() == {"flotte": {"203": 5000, "219": 1}, "planetes": ["1", "2"], "max_par_planete": {}}  # les refus n'ont rien écrit
 
 
 def test_expeditions_valeurs_invalides_du_fichier_ignorees(client):
     from bogam import expeditions as x, reglages
 
-    reglages._ecrire_fichier(x.FICHIER, {"flotte": {"203": "beaucoup", "219": True, "999": 5, "204": 3}, "planetes": ["12", "x", 7, None]})
-    assert x.reglage() == {"flotte": {"204": 3}, "planetes": ["12", "7"]}
+    reglages._ecrire_fichier(x.FICHIER, {"flotte": {"203": "beaucoup", "219": True, "999": 5, "204": 3}, "planetes": ["12", "x", 7, None],
+                                         "max_par_planete": {"12": 0, "7": 4, "99": 2}})
+    assert x.reglage() == {"flotte": {"204": 3}, "planetes": ["12", "7"], "max_par_planete": {"7": 4}}
 
 
 class _PageExp:
@@ -2377,6 +2378,40 @@ def test_expeditions_passage_remplit_les_slots_libres(client, monkeypatch):
     assert x.etat_slots["expeditions"] == (2, 8)
     assert not x.suspension["raison"]
     assert any("expédition envoyée en position 16" in ligne for ligne in x.journal)
+
+
+def test_expeditions_passage_respecte_le_maximum_par_planete(client, monkeypatch):
+    import asyncio
+    from bogam import expeditions as x
+
+    flotte_ok = {"203": 99999, "219": 9}
+    envois = _preparer_passage(monkeypatch, [
+        _etat_exp(exp=0, **flotte_ok),
+        _etat_exp(exp=1, flottes=2, **flotte_ok),  # 1 envoyée, le maximum réglé est 2 : on en envoie une 2e
+        _etat_exp(exp=2, flottes=3, **flotte_ok),  # maximum atteint : plus d'envoi malgré les slots et les vaisseaux
+    ])
+    x.enregistrer({"navire-203": "5000", "navire-219": "1", "max-1": "2"}, ["1"])
+    assert x.reglage()["max_par_planete"] == {"1": 2}
+    assert asyncio.run(x.passage(_ContexteExp(), "s1-fr.ogame.gameforge.com")) == 2
+    assert len(envois) == 2 and not x.suspension["raison"]
+    assert any("maximum de 2 expédition(s)" in ligne for ligne in x.journal)
+
+
+def test_expeditions_maximum_par_planete_valide_et_affiche(client):
+    from bogam import construction as c, expeditions as x
+
+    cl, _, _ = client
+    c.enregistrer_catalogue([{"cp": "1", "nom": "G3-399", "coord": "[3:399:15]", "batiments": []}])
+    assert 'name="max-1"' in cl.get("/reglages?section=expeditions").text
+    r = cl.post("/reglages/expeditions", data={"navire-203": "5000", "planete": ["1"], "max-1": "3"}, follow_redirects=False)
+    assert r.status_code == 303 and x.reglage()["max_par_planete"] == {"1": 3}
+    assert 'name="max-1" type="text" inputmode="numeric" autocomplete="off" value="3"' in cl.get("/reglages?section=expeditions").text
+    for mauvais in ("0", "abc", "100", "-1"):
+        refus = cl.post("/reglages/expeditions", data={"navire-203": "5000", "planete": ["1"], "max-1": mauvais})
+        assert refus.status_code == 400 and "Rien n'a été enregistré" in refus.text
+        assert x.reglage()["max_par_planete"] == {"1": 3}
+    cl.post("/reglages/expeditions", data={"navire-203": "5000", "planete": ["1"], "max-1": ""}, follow_redirects=False)
+    assert x.reglage()["max_par_planete"] == {}  # case vide : pas de limite
 
 
 def test_expeditions_passage_s_arrete_quand_les_slots_sont_pleins(client, monkeypatch):
@@ -2450,7 +2485,7 @@ def test_expeditions_page_et_enregistrement_par_la_page(client):
     page = cl.get("/reglages?section=expeditions").text
     assert 'name="planete" value="1"' in page and 'name="navire-203"' in page
     r = cl.post("/reglages/expeditions", data={"navire-203": "5000", "navire-219": "1", "planete": ["1"]}, follow_redirects=False)
-    assert r.status_code == 303 and x.reglage() == {"flotte": {"203": 5000, "219": 1}, "planetes": ["1"]}
+    assert r.status_code == 303 and x.reglage() == {"flotte": {"203": 5000, "219": 1}, "planetes": ["1"], "max_par_planete": {}}
     refus = cl.post("/reglages/expeditions", data={"navire-203": "beaucoup", "planete": ["1"]})
     assert refus.status_code == 400 and "Grand transporteur" in refus.text and "Rien n'a été enregistré" in refus.text
     assert 'value="beaucoup"' in refus.text  # la saisie refusée reste affichée

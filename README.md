@@ -181,6 +181,9 @@ et du système de la planète de départ (c'est la destination proposée par dé
 - la **flotte** : le nombre de vaisseaux de chaque type à envoyer à chaque expédition (case vide : aucun) ;
 - les **planètes de départ** (cases à cocher). Elles viennent de la lecture des planètes faite dans la page *Constructions* :
   tant qu'elle n'a pas eu lieu, la liste est vide.
+- le **nombre maximum d'expéditions par planète** (une case par planète, de 1 à 99) : Bogam n'envoie pas plus d'expéditions que ce
+  nombre depuis cette planète à chaque passage. Case vide : pas de limite (seuls les slots libres et les vaisseaux comptent).
+  Chaque expédition emporte la flotte entière : s'il manque un seul vaisseau de la flotte sur la planète, rien ne part de cette planète.
 
 À chaque passage, Bogam lit sur la page Flotte du jeu « Expéditions : x/y » et « Flottes : x/y » (les slots sont ceux du compte, pas
 d'une planète), puis, planète après planète dans l'ordre de la liste, envoie la flotte autant de fois que les slots libres **et** les

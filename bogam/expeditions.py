@@ -16,7 +16,9 @@ envoyée depuis G3-399 : 5000 grands transporteurs + 1 éclaireur) :
 
 Règle (demandée par l'utilisateur) : l'utilisateur règle la flotte à envoyer et les planètes de départ. À chaque passage,
 Bogam lit les slots libres puis, planète après planète (dans l'ordre des réglages), envoie la flotte autant de fois que
-les slots libres ET les vaisseaux de la planète le permettent. Les lunes ne sont pas gérées.
+les slots libres ET les vaisseaux de la planète le permettent, sans dépasser le nombre maximum réglé pour cette planète
+(case vide : pas de limite autre que les slots et les vaisseaux). Ce maximum compte les expéditions envoyées depuis la
+planète pendant UN passage. Les lunes ne sont pas gérées.
 
 Sécurité : une flotte envoyée ne se rattrape pas. Bogam vérifie chaque étape AVANT de cliquer sur « Envoyer », et après
 chaque envoi il relit les compteurs : s'ils n'ont pas bougé, il se SUSPEND (plus aucun envoi) jusqu'à ce que les réglages
@@ -30,6 +32,7 @@ FICHIER = "expeditions.json"
 MISSION = 15  # OBSERVÉ : « Expédition »
 POSITION = 16  # demandé par l'utilisateur : la position « profondeurs de l'espace » de la galaxie et du système du départ
 QUANTITE_MAX = 999_999_999
+MAX_PAR_PLANETE = 99  # plafond du réglage « expéditions par passage et par planète »
 JOURNAL_MAX = 30
 
 # OBSERVÉ (29/11/2026) sur la page Flotte : (identifiant du vaisseau, nom affiché par le jeu)
@@ -70,7 +73,8 @@ _SCRIPT_ENVOI = """
 
 
 def reglage() -> dict:
-    """{"flotte": {id_vaisseau: nombre}, "planetes": [cp, ...]} — les valeurs invalides du fichier sont ignorées."""
+    """{"flotte": {id_vaisseau: nombre}, "planetes": [cp, ...], "max_par_planete": {cp: nombre}} — les valeurs invalides
+    du fichier sont ignorées. Une planète sans nombre dans `max_par_planete` n'a pas de limite (que les slots et les vaisseaux)."""
     f = reglages._lire_fichier(FICHIER)
     brut = f.get("flotte") if isinstance(f.get("flotte"), dict) else {}
     flotte = {
@@ -79,11 +83,18 @@ def reglage() -> dict:
     }
     brutes = f.get("planetes") if isinstance(f.get("planetes"), list) else []
     planetes = [str(cp) for cp in brutes if isinstance(cp, (str, int)) and str(cp).isdigit()]
-    return {"flotte": flotte, "planetes": list(dict.fromkeys(planetes))}
+    planetes = list(dict.fromkeys(planetes))
+    brut_max = f.get("max_par_planete") if isinstance(f.get("max_par_planete"), dict) else {}
+    maxima = {
+        cp: n for cp in planetes
+        if isinstance(n := brut_max.get(cp), int) and not isinstance(n, bool) and 1 <= n <= MAX_PAR_PLANETE
+    }
+    return {"flotte": flotte, "planetes": planetes, "max_par_planete": maxima}
 
 
 def enregistrer(saisie: dict, planetes: list[str]) -> None:
-    """`saisie` : {"navire-<id>": "texte"} (case vide : aucun vaisseau de ce type) ; `planetes` : cp cochés.
+    """`saisie` : {"navire-<id>": "texte"} (case vide : aucun vaisseau de ce type) et {"max-<cp>": "texte"} (case vide :
+    pas de limite pour cette planète) ; `planetes` : cp cochés.
 
     Refuse tout (rien d'écrit) si une valeur est mauvaise. Seules les planètes lues dans le jeu (catalogue des
     constructions) sont acceptées. Enregistrer lève aussi la suspension de sécurité."""
@@ -101,10 +112,21 @@ def enregistrer(saisie: dict, planetes: list[str]) -> None:
     inconnues = [cp for cp in choisies if cp not in connues]
     if inconnues:
         erreurs.append("Planète de départ inconnue : lisez d'abord vos planètes (page Constructions).")
+    maxima = {}
+    for cp in choisies:
+        texte = str(saisie.get(f"max-{cp}", "")).strip()
+        if not texte:
+            continue
+        nom = next((p["nom"] for p in construction.catalogue()["planetes"] if p["cp"] == cp), cp)
+        if not texte.isascii() or not texte.isdigit() or not 1 <= int(texte) <= MAX_PAR_PLANETE:
+            erreurs.append(f"{nom} : nombre maximum d'expéditions, un entier de 1 à {MAX_PAR_PLANETE}, ou la case vide.")
+            continue
+        maxima[cp] = int(texte)
     if erreurs:
         raise reglages.ErreurReglages(erreurs)
     donnees = reglages._lire_fichier(FICHIER)  # on garde les clés qui ne sont pas dans la page
-    donnees.update(flotte=flotte, planetes=[cp for cp in connues if cp in choisies])  # ordre de la liste des planètes
+    ordre = [cp for cp in connues if cp in choisies]  # ordre de la liste des planètes
+    donnees.update(flotte=flotte, planetes=ordre, max_par_planete={cp: maxima[cp] for cp in ordre if cp in maxima})
     reglages._ecrire_fichier(FICHIER, donnees)
     lever_suspension()
 
@@ -120,6 +142,8 @@ def valeurs_formulaire(saisie: dict | None = None, planetes: list[str] | None = 
     return {
         "flotte": {i: (saisie or {}).get(f"navire-{i}", str(r["flotte"].get(i, ""))) for i, _ in NAVIRES},
         "planetes": planetes if planetes is not None else r["planetes"],
+        "max": {cp: (saisie or {}).get(f"max-{cp}", str(r["max_par_planete"].get(cp, ""))) for cp in
+                [p["cp"] for p in construction.catalogue()["planetes"]]},
     }
 
 
@@ -302,7 +326,12 @@ async def passage(contexte, hote: str) -> int:
         for cp in r["planetes"]:
             nom = noms.get(cp, cp)
             avant = None  # compteur d'expéditions lu avant le dernier envoi
+            limite = r["max_par_planete"].get(cp)  # None : pas de limite pour cette planète
+            depuis_cette_planete = 0
             while True:
+                if limite is not None and depuis_cette_planete >= limite:
+                    _noter_si_change(f"{cp}", f"{nom} : maximum de {limite} expédition(s) par passage atteint.")
+                    break
                 await humain.pause(1.0, 2.5)
                 await page.goto(adresse_flotte(hote, cp), wait_until="load", timeout=45000)
                 construction.verifier_jeu(page, hote)
@@ -331,6 +360,7 @@ async def passage(contexte, hote: str) -> int:
                     suspendre(f"erreur pendant l'envoi depuis {nom} ({type(erreur).__name__} : {motif}).")
                     return envoyees
                 envoyees += 1
+                depuis_cette_planete += 1
                 avant = compteurs[0]
                 noter(f"{nom} : expédition envoyée en position {POSITION} ({_resume_flotte(r['flotte'])}).")
     finally:

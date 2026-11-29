@@ -270,7 +270,7 @@ async def enregistrer_planning(request: Request):
 async def enregistrer_expeditions(request: Request):
     """Enregistre la flotte à envoyer et les planètes de départ (l'interrupteur et le délai sont dans la carte du haut)."""
     formulaire = await request.form()
-    navires = {k: str(v) for k, v in formulaire.items() if k.startswith("navire-")}
+    navires = {k: str(v) for k, v in formulaire.items() if k.startswith(("navire-", "max-"))}  # flotte + maximum par planète
     planetes = [str(v) for v in formulaire.getlist("planete")]
     try:
         expeditions.enregistrer(navires, planetes)

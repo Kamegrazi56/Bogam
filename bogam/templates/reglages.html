@@ -120,7 +120,9 @@
     {% elif sec.id == "expeditions" %}
     <section class="carte" id="expeditions">
       <small>Bogam envoie en expédition, en position {{ position }} de la galaxie et du système de la planète de départ, la flotte
-        réglée ci-dessous, tant qu'il reste des slots d'expédition libres et assez de vaisseaux sur la planète. Les planètes de
+        réglée ci-dessous, tant qu'il reste des slots d'expédition libres et assez de vaisseaux sur la planète (et sans dépasser le maximum réglé pour
+        la planète). Chaque expédition emporte la flotte entière réglée : s'il manque un seul vaisseau de la flotte sur la
+        planète, plus rien ne part de cette planète. Les planètes de
         départ sont utilisées dans l'ordre de la liste. Planètes seulement (pas les lunes). Le temps d'expédition reste celui
         proposé par le jeu.</small>
       <p class="slots-exp"><strong>Slots d'expédition :</strong>
@@ -147,6 +149,15 @@
           {% for p in planetes_connues %}
           <label class="case"><input type="checkbox" name="planete" value="{{ p.cp }}" {% if p.cp in exp.planetes %}checked{% endif %}>
             <span>{{ p.nom }} <small>{{ p.coord }}</small></span></label>
+          {% endfor %}
+        </div>
+        <h3>Nombre maximum d'expéditions par planète</h3>
+        <small>Nombre d'expéditions que Bogam envoie au plus depuis cette planète à chaque passage. Case vide : pas de limite
+          (seuls les slots libres et les vaisseaux présents comptent). Sans effet sur une planète non cochée.</small>
+        <div class="grille-navires">
+          {% for p in planetes_connues %}
+          <label for="max-{{ p.cp }}">{{ p.nom }} <small>{{ p.coord }}</small></label>
+          <input id="max-{{ p.cp }}" name="max-{{ p.cp }}" type="text" inputmode="numeric" autocomplete="off" value="{{ exp.max[p.cp] }}">
           {% endfor %}
         </div>
         {% else %}
