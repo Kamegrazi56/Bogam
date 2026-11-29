@@ -8,7 +8,7 @@ from fastapi import FastAPI, Form, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import PlainTextResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from . import config, construction, decouverte_vie, expeditions, fonctionnalites, import_export, jeu, lobby, planning, recherche, recherche_vie, reglages
+from . import config, construction, decouverte_vie, expeditions, ferrailleur, fonctionnalites, import_export, jeu, lobby, planning, recherche, recherche_vie, reglages
 from . import journal as journal_commun
 from .ecran import decoder, ecran
 
@@ -238,6 +238,12 @@ def _page_reglages(request: Request, saisies: dict | None = None, erreurs: dict 
             planetes_connues=import_export.planetes_connues(), ressources_ie=import_export.ressources(),
             ie=import_export.valeurs_formulaire(saisie), journal_ie=import_export.journal,
         )
+    elif actif == "ferrailleur":
+        saisie = (saisies or {}).get("ferrailleur")
+        contexte.update(  # ce qui vient d'être tapé est gardé si c'était refusé
+            planetes_connues=ferrailleur.planetes_connues(), navires=ferrailleur.NAVIRES, fe=ferrailleur.valeurs_formulaire(saisie),
+            journal_fe=ferrailleur.journal, suspension_fe=ferrailleur.suspension["raison"],
+        )
     elif actif == "planning":
         saisie = (saisies or {}).get("planning")
         contexte.update(  # ce qui vient d'être tapé est gardé si c'était refusé
@@ -290,6 +296,7 @@ def _de_quoi_passer(fonction_id: str) -> bool:
         "recherche_vie": recherche_vie.a_lancer,
         "decouverte_vie": decouverte_vie.a_lancer,
         "import_export": import_export.a_lancer,
+        "ferrailleur": ferrailleur.a_lancer,
     }[fonction_id]()
 
 
@@ -370,6 +377,19 @@ async def enregistrer_import_export(request: Request):
         return _page_reglages(request, saisies={"import_export": saisie}, erreurs={"import_export": e.messages},
                               code=400, actif="import_export")
     return RedirectResponse("/reglages?section=import_export&ok=enregistre", status_code=303)
+
+
+@app.post("/reglages/ferrailleur")
+async def enregistrer_ferrailleur(request: Request):
+    """Enregistre le nombre de vaisseaux à garder, par planète et par type (l'interrupteur et le délai sont dans la carte du haut)."""
+    formulaire = await request.form()
+    saisie = {k: str(v) for k, v in formulaire.items() if k.startswith("garder-")}
+    try:
+        ferrailleur.enregistrer(saisie)
+    except reglages.ErreurReglages as e:
+        return _page_reglages(request, saisies={"ferrailleur": saisie}, erreurs={"ferrailleur": e.messages},
+                              code=400, actif="ferrailleur")
+    return RedirectResponse("/reglages?section=ferrailleur&ok=enregistre", status_code=303)
 
 
 @app.post("/reglages/recherche")

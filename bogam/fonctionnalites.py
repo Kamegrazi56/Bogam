@@ -1,6 +1,6 @@
 """Fonctionnalités de Bogam : un interrupteur et un délai aléatoire, réglés dans le menu de chacune.
 
-Huit fonctionnalités tournent en arrière-plan, chacune avec sa page dans « Réglages » :
+Neuf fonctionnalités tournent en arrière-plan, chacune avec sa page dans « Réglages » :
 - `lancement` : lancement automatique du serveur dans le lobby (interrupteur seulement : il regarde le lobby
   toutes les 3 secondes, un délai technique qui ne se règle pas) ;
 - `surveillance` : vérification que la session de jeu est valide, et relance du serveur si elle est perdue ;
@@ -9,7 +9,8 @@ Huit fonctionnalités tournent en arrière-plan, chacune avec sa page dans « R�
 - `recherche` : lancement automatique des recherches (une file commune à toutes les planètes) jusqu'au niveau voulu ;
 - `recherche_vie` : lancement automatique des recherches de formes de vie, une file indépendante par planète ;
 - `decouverte_vie` : découverte (gain d'artefacts) : un vaisseau d'exploration par position, en parcourant la galaxie système par système ;
-- `import_export` : Marchands → Import / export : payer l'offre du jour avec la ressource choisie, puis récupérer l'objet.
+- `import_export` : Marchands → Import / export : payer l'offre du jour avec la ressource choisie, puis récupérer l'objet ;
+- `ferrailleur` : Marchands → Ferrailleur : ferrailler les vaisseaux qui dépassent le nombre à garder sur chaque planète.
 
 Sur sa page, chaque fonctionnalité a une carte avec :
 - un interrupteur (allumée / éteinte) ;
@@ -104,6 +105,15 @@ FONCTIONNALITES = [
         "titre": "Import / export",
         "intro": "Chez les marchands (Import / export) : payer l'offre du jour avec la ressource choisie, prise sur la planète choisie, puis récupérer l'objet.",
         "aide": "Éteint : rien n'est payé ni récupéré.",
+        "avec_delai": True,
+        "defaut": {"actif": False, "delai_min": 3600, "delai_max": 3600},
+    },
+    {
+        "id": "ferrailleur",
+        "rubrique": "Flotte",
+        "titre": "Ferrailleur",
+        "intro": "Chez les marchands (Ferrailleur) : ferrailler les vaisseaux qui dépassent le nombre à garder réglé pour chaque planète.",
+        "aide": "Éteint : aucun vaisseau n'est ferraillé.",
         "avec_delai": True,
         "defaut": {"actif": False, "delai_min": 3600, "delai_max": 3600},
     },

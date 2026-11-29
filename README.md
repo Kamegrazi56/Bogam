@@ -82,7 +82,7 @@ Connexion (`identifiants.json`, `session.json`) et ne sont pas affichés dans R�
 ### Interrupteur et délai aléatoire de chaque fonctionnalité
 
 Chaque fonctionnalité qui tourne en arrière-plan a **sa propre page** dans *Réglages* (menu de gauche) :
-*Lancement du serveur*, *Surveillance de la session*, *Constructions*, *Expéditions*, *Recherche*, *Recherches formes de vie*, *Découverte formes de vie* et *Import / export*. En haut à droite de chaque page, une
+*Lancement du serveur*, *Surveillance de la session*, *Constructions*, *Expéditions*, *Recherche*, *Recherches formes de vie*, *Découverte formes de vie*, *Import / export* et *Ferrailleur*. En haut à droite de chaque page, une
 **carte** réunit :
 - l'**interrupteur** (Activée / Éteinte) ;
 - pour la surveillance, les constructions, les expéditions et les recherches, le délai **aléatoire** : « *Relancer toutes les X h Y min à X h Y min* ».
@@ -108,6 +108,7 @@ Après un passage forcé, le délai repart à zéro.
 | Recherches formes de vie | aucune recherche de forme de vie n'est lancée | réglable | éteintes, 10 min |
 | Découverte formes de vie | aucun vaisseau d'exploration n'est envoyé | réglable | éteinte, 30 min |
 | Import / export | rien n'est payé ni récupéré | réglable | éteint, 1 h |
+| Ferrailleur | aucun vaisseau n'est ferraillé | réglable | éteint, 1 h |
 
 Les valeurs par défaut reprennent le fonctionnement d'avant (délais fixes). Un réglage est pris en compte au passage
 suivant, sans redémarrage. Après un échec d'un passage de construction, le nouvel essai a lieu au bout du délai tiré,
@@ -288,6 +289,28 @@ Si un objet déjà payé attend d'être récupéré, il le récupère sans payer
 **Ce qui n'est pas encore vérifié en vrai** : la page et ses boutons ont été lus dans le jeu sans rien acheter, mais le paiement et la récupération
 n'ont pas encore été essayés (à valider avec le bot). L'aspect de la page quand il n'y a plus d'offre n'a pas non plus été vu.
 Les réglages sont dans `/data/reglages/import_export.json`.
+
+### Ferrailleur (Réglages → Ferrailleur)
+
+Chez les marchands du jeu, le ferrailleur reprend des vaisseaux contre 35 % de leur coût de construction.
+Bogam fait le même chemin que vous : **Marchands → Ferrailleur → écrire le nombre de vaisseaux → Mettre à la ferraille → Oui**.
+
+À régler dans la page :
+- l'**interrupteur** et le **délai aléatoire** entre deux passages (carte en haut ; éteint et 1 h par défaut) ;
+- pour chaque planète et chaque type de vaisseau, le **nombre à GARDER** sur la planète. Bogam ferraille tous les autres.
+  **Case vide : ce type n'est jamais touché** (c'est le moyen de protéger les vaisseaux qu'on ne veut pas perdre ; `0` = tout ferrailler).
+  Une planète dont toutes les cases sont vides n'est pas visitée.
+
+À chaque passage, Bogam ouvre la page Ferrailleur de la planète, lit combien il y a de chaque vaisseau, écrit `présents − à garder`
+dans les champs des types réglés, vérifie que le jeu a bien pris ces nombres (et que « Mettre à la ferraille » est devenu cliquable),
+valide, puis compare ce qui reste avec ce qu'il devait garder. **Un ferraillage ne se rattrape pas** : si le jeu en a pris trop,
+Bogam se **suspend** (plus rien n'est ferraillé) jusqu'à ce que la page soit enregistrée de nouveau. Il ne ferraille jamais de
+défenses, ne clique jamais sur « Négocier » (antimatière), et ne gère pas les lunes. Rien n'est ferraillé hors des plages du planning
+ou bouton sur Off.
+
+Vérifié en vrai (29/11/2026) : la page, la fenêtre de confirmation et la réponse du jeu, avec une seule sonde ferraillée à la main.
+**Pas encore vérifié en vrai** : le passage complet par le bot (à valider avec le bot).
+Les réglages sont dans `/data/reglages/ferrailleur.json`.
 
 ## Onglet « Jeu » (expérimental)
 

@@ -3885,3 +3885,231 @@ def test_import_export_interrupteur_delai_et_la_boucle(client, monkeypatch):
     assert passages == ["s288-fr.ogame.gameforge.com"]
     assert f._suivi["import_export"]["resume"] == "1 objet(s) récupéré(s)"
     f.reinitialiser_suivi()
+
+
+# --- Ferrailleur : ferrailler ce qui dépasse le nombre à garder (GRAZI-88) -----------------------------
+
+
+def _lu_ferrailleur(**remplace):
+    """Ce que le script de lecture renvoie sur la vue Ferrailleur (quantités observées le 29/11/2026 sur G2-98)."""
+    lu = {
+        "present": True, "planete": "2", "bouton_actif": False,
+        "quantites": {"202": 5614, "203": 13084, "204": 7, "210": 1216, "218": 1, "219": 0},
+        "saisies": {"202": 0, "203": 0, "204": 0, "210": 0, "218": 0, "219": 0},
+    }
+    lu.update(remplace)
+    return lu
+
+
+def test_ferrailleur_decider_ferraille_le_surplus_et_jamais_une_case_vide(client):
+    from bogam import ferrailleur as fe
+
+    plan, raison = fe.decider(_lu_ferrailleur(), "2", {"210": 1000, "204": 7})
+    assert plan == {"210": 216} and "216 sonde d'espionnage" in raison  # 204 : exactement le nombre à garder
+    plan, _ = fe.decider(_lu_ferrailleur(), "2", {"202": 0})
+    assert plan == {"202": 5614}  # 0 à garder = tout ferrailler
+    plan, _ = fe.decider(_lu_ferrailleur(), "2", {"210": 1216 + 5, "204": 100, "219": 0})
+    assert plan == {}  # moins que le nombre à garder : jamais de négatif
+    # case vide : Grand transporteur, Faucheur... ne sont jamais dans le plan, même s'il y en a des milliers
+    plan, _ = fe.decider(_lu_ferrailleur(), "2", {"210": 0})
+    assert plan == {"210": 1216} and "203" not in plan and "218" not in plan
+
+
+def test_ferrailleur_decider_refuse_une_page_illisible_ou_d_une_autre_planete(client):
+    from bogam import ferrailleur as fe
+
+    assert fe.decider(None, "2", {"210": 0})[0] == {} and fe.decider({"present": False}, "2", {"210": 0})[0] == {}
+    plan, raison = fe.decider(_lu_ferrailleur(planete="1"), "2", {"210": 0})
+    assert plan == {} and "n'est pas celle du réglage" in raison
+    assert fe.decider(_lu_ferrailleur(quantites={"210": None}), "2", {"210": 0})[0] == {}  # quantité illisible
+
+
+def test_ferrailleur_saisie_conforme_seulement_si_le_jeu_a_pris_les_nombres_du_plan(client):
+    from bogam import ferrailleur as fe
+
+    ok = _lu_ferrailleur(bouton_actif=True, saisies={"210": 216, "202": 0})
+    assert fe.saisie_conforme(ok, {"210": 216})
+    assert not fe.saisie_conforme(_lu_ferrailleur(bouton_actif=False, saisies={"210": 216}), {"210": 216})  # bouton grisé
+    assert not fe.saisie_conforme(_lu_ferrailleur(bouton_actif=True, saisies={"210": 215}), {"210": 216})
+    assert not fe.saisie_conforme(_lu_ferrailleur(bouton_actif=True, saisies={"210": 216, "203": 5}), {"210": 216})  # un type en trop
+    assert not fe.saisie_conforme(None, {"210": 1})
+
+
+def test_ferrailleur_reste_conforme_repere_un_type_ferraille_en_trop(client):
+    from bogam import ferrailleur as fe
+
+    reponse = {"allTechnologies": {"210": {"amount": 1000}, "204": {"amount": 7}}}
+    assert fe.reste_conforme(reponse, {"210": 1000, "204": 7}) == []
+    assert fe.reste_conforme(reponse, {"210": 1001}) == ["Sonde d'espionnage"]
+    assert fe.reste_conforme({}, {"210": 5}) == [] and fe.reste_conforme(None, {"210": 5}) == []  # rien de lisible : pas de faux positif
+
+
+def test_ferrailleur_reglages_valeurs_invalides_refusees_et_case_vide_ignoree(client):
+    import pytest
+    from bogam import construction as c, ferrailleur as fe, reglages
+
+    c.enregistrer_catalogue([{"cp": "1", "nom": "G2-98", "coord": "[2:98:15]"}, {"cp": "2", "nom": "Colonie", "coord": "[2:179:15]"}])
+    assert fe.reglage() == {"garder": {}} and not fe.a_lancer()
+    fe.enregistrer({"garder-1-210": "1 000", "garder-1-204": "0", "garder-1-203": "", "garder-2-202": "12"})
+    assert fe.reglage() == {"garder": {"1": {"204": 0, "210": 1000}, "2": {"202": 12}}} and fe.a_lancer()
+    for mauvais in ({"garder-1-210": "-1"}, {"garder-1-210": "abc"}, {"garder-1-210": "1.5x"}, {"garder-1-210": "9999999999"}):
+        with pytest.raises(reglages.ErreurReglages):
+            fe.enregistrer(mauvais)
+    assert fe.reglage()["garder"]["1"]["210"] == 1000  # rien n'a été écrit par les refus
+    assert fe.valeurs_formulaire()["1"]["210"] == "1000" and fe.valeurs_formulaire()["2"]["210"] == ""
+    fe.enregistrer({})
+    assert fe.reglage() == {"garder": {}} and not fe.a_lancer()
+
+
+def _preparer_ferrailleur(monkeypatch, lu, apres=None, reponse=None, regles=None):
+    from bogam import construction as c, ferrailleur as fe
+
+    fe.journal.clear(); fe._derniere_decision.clear(); fe.lever_suspension()
+    c.enregistrer_catalogue([{"cp": "1", "nom": "G2-98", "coord": "[2:98:15]"}, {"cp": "2", "nom": "Colonie", "coord": "[2:179:15]"}])
+    fe.enregistrer(regles if regles is not None else {"garder-2-210": "1000"})
+    contexte = _ContexteDecouverte()
+    actions = []
+
+    async def ouvrir(page, hote, cp): actions.append(("ouvrir", cp)); page.adresses.append(fe.adresse_ferrailleur(hote, cp)); return lu
+
+    async def saisir(page, plan): actions.append(("saisir", dict(plan))); return apres if apres is not None else lu
+
+    async def valider(page): actions.append(("valider",)); return reponse
+
+    async def sans_pause(*_, **__): pass
+
+    monkeypatch.setattr(fe, "ouvrir_et_lire", ouvrir)
+    monkeypatch.setattr(fe, "saisir", saisir)
+    monkeypatch.setattr(fe, "valider", valider)
+    monkeypatch.setattr(fe.humain, "pause", sans_pause)
+    return contexte, actions
+
+
+def test_ferrailleur_passage_saisit_le_surplus_puis_valide(client, monkeypatch):
+    import asyncio
+    from bogam import ferrailleur as fe
+
+    contexte, actions = _preparer_ferrailleur(
+        monkeypatch, _lu_ferrailleur(), apres=_lu_ferrailleur(bouton_actif=True, saisies={"210": 216}),
+        reponse={"error": False, "success": True, "message": "Merci", "allTechnologies": {"210": {"amount": 1000}}})
+    assert asyncio.run(fe.passage(contexte, "s1-fr.ogame.gameforge.com")) == 216
+    assert actions == [("ouvrir", "2"), ("saisir", {"210": 216}), ("valider",)]  # la planète 1 n'a aucun réglage : jamais ouverte
+    assert contexte.page.adresses[-1].endswith("component=trader&cp=2&action=scrap")
+    assert any("216 vaisseau(x) ferraillé(s)" in l and "sonde d'espionnage" in l for l in fe.journal) and not fe.suspension["raison"]
+
+
+def test_ferrailleur_passage_ne_fait_rien_s_il_n_y_a_pas_de_surplus(client, monkeypatch):
+    import asyncio
+    from bogam import ferrailleur as fe
+
+    contexte, actions = _preparer_ferrailleur(monkeypatch, _lu_ferrailleur(), regles={"garder-2-210": "1216", "garder-2-202": "6000"})
+    assert asyncio.run(fe.passage(contexte, "s1-fr.ogame.gameforge.com")) == 0
+    assert actions == [("ouvrir", "2")] and any("rien à ferrailler" in l for l in fe.journal)
+    asyncio.run(fe.passage(contexte, "s1-fr.ogame.gameforge.com"))
+    assert sum("rien à ferrailler" in l for l in fe.journal) == 1  # la même raison n'est pas répétée
+
+
+def test_ferrailleur_passage_ne_valide_pas_si_la_saisie_n_est_pas_conforme(client, monkeypatch):
+    import asyncio
+    from bogam import ferrailleur as fe
+
+    contexte, actions = _preparer_ferrailleur(monkeypatch, _lu_ferrailleur(), apres=_lu_ferrailleur(bouton_actif=False))
+    assert asyncio.run(fe.passage(contexte, "s1-fr.ogame.gameforge.com")) == 0
+    assert [a[0] for a in actions] == ["ouvrir", "saisir"] and any("rien n'est ferraillé" in l for l in fe.journal)  # jamais de clic final
+    contexte, actions = _preparer_ferrailleur(
+        monkeypatch, _lu_ferrailleur(), apres=_lu_ferrailleur(bouton_actif=True, saisies={"210": 216, "203": 3}))
+    assert asyncio.run(fe.passage(contexte, "s1-fr.ogame.gameforge.com")) == 0 and ("valider",) not in actions
+
+
+def test_ferrailleur_passage_refus_du_jeu_ne_compte_rien(client, monkeypatch):
+    import asyncio
+    from bogam import ferrailleur as fe
+
+    contexte, actions = _preparer_ferrailleur(
+        monkeypatch, _lu_ferrailleur(), apres=_lu_ferrailleur(bouton_actif=True, saisies={"210": 216}),
+        reponse={"error": True, "message": "Trop de vaisseaux"})
+    assert asyncio.run(fe.passage(contexte, "s1-fr.ogame.gameforge.com")) == 0
+    assert actions[-1] == ("valider",) and any("Trop de vaisseaux" in l for l in fe.journal) and not fe.suspension["raison"]
+    contexte, actions = _preparer_ferrailleur(
+        monkeypatch, _lu_ferrailleur(), apres=_lu_ferrailleur(bouton_actif=True, saisies={"210": 216}), reponse=None)
+    assert asyncio.run(fe.passage(contexte, "s1-fr.ogame.gameforge.com")) == 0 and any("pas de réponse exploitable" in l for l in fe.journal)
+
+
+def test_ferrailleur_passage_se_suspend_si_le_jeu_a_ferraille_trop(client, monkeypatch):
+    import asyncio
+    from bogam import ferrailleur as fe
+
+    contexte, _ = _preparer_ferrailleur(
+        monkeypatch, _lu_ferrailleur(), apres=_lu_ferrailleur(bouton_actif=True, saisies={"210": 216}),
+        reponse={"error": False, "success": True, "allTechnologies": {"210": {"amount": 900}}})
+    asyncio.run(fe.passage(contexte, "s1-fr.ogame.gameforge.com"))
+    assert fe.suspension["raison"] and "Sonde d'espionnage" in fe.suspension["raison"] and not fe.a_lancer()
+    fe.enregistrer({"garder-2-210": "1000"})  # enregistrer de nouveau lève la suspension
+    assert not fe.suspension["raison"] and fe.a_lancer()
+
+
+def test_ferrailleur_ne_touche_pas_aux_defenses_et_ne_clique_que_sur_les_bons_elements():
+    """Garde-fou : le code ne vise que les champs de vaisseaux, le bouton « Mettre à la ferraille » et le « Oui » de la confirmation."""
+    from pathlib import Path
+
+    source = (Path(__file__).resolve().parent.parent / "bogam" / "ferrailleur.py").read_text(encoding="utf-8")
+    clics = [l.strip() for l in source.splitlines() if "locator(" in l]
+    assert clics and all(("#ship_" in l) or ("#js_scrapScrapIT" in l) or ("#errorBoxDecision .yes" in l) for l in clics)
+    assert "scrap_defense" not in source and "js_scrapBargain" not in source  # ni défenses ni « Négocier » (antimatière)
+
+
+def test_ferrailleur_page_et_enregistrement_par_la_page(client):
+    from bogam import construction as c, ferrailleur as fe
+
+    cl, _, _ = client
+    c.enregistrer_catalogue([{"cp": "1", "nom": "G2-98", "coord": "[2:98:15]"}])
+    page = cl.get("/reglages?section=ferrailleur")
+    assert page.status_code == 200 and 'action="/reglages/ferrailleur"' in page.text and "G2-98" in page.text
+    assert 'name="garder-1-210"' in page.text and "Forcer le passage" in page.text and "Ferrailleur" in page.text
+    ok = cl.post("/reglages/ferrailleur", data={"garder-1-210": "1000", "garder-1-203": ""}, follow_redirects=False)
+    assert ok.status_code == 303 and fe.reglage() == {"garder": {"1": {"210": 1000}}}
+    assert 'name="garder-1-210" type="text" inputmode="numeric" autocomplete="off" value="1000"' in cl.get("/reglages?section=ferrailleur").text
+    refus = cl.post("/reglages/ferrailleur", data={"garder-1-210": "beaucoup"})
+    assert refus.status_code == 400 and "Rien n'a été enregistré" in refus.text and fe.reglage()["garder"]["1"]["210"] == 1000
+
+
+def test_ferrailleur_interrupteur_delai_et_la_boucle(client, monkeypatch):
+    import asyncio
+    from bogam import construction as c, ecran as module, ferrailleur, fonctionnalites
+
+    f = fonctionnalites
+    assert f.etat("ferrailleur") == {"actif": False, "delai_min": 3600, "delai_max": 3600}  # éteinte par défaut
+    c.enregistrer_catalogue([{"cp": "1", "nom": "G2-98", "coord": "[2:98:15]"}])
+    ferrailleur.enregistrer({"garder-1-210": "1000"})
+    f.reinitialiser_suivi()
+    monkeypatch.setattr(module, "VEILLE_CONSTRUCTION", 0.01)
+    monkeypatch.setattr(f, "delai", lambda _id: 100.0)
+    passages = []
+
+    async def faux_passage(contexte, hote): passages.append(hote); return 3
+
+    class Secondaire:
+        async def close(self): pass
+
+    monkeypatch.setattr(module.ferrailleur, "passage", faux_passage)
+
+    async def scenario():
+        e = module.Ecran()
+        contexte = object()
+        e._contexte, e.hote_jeu = contexte, "s288-fr.ogame.gameforge.com"
+
+        async def secondaire(): return Secondaire()
+
+        e._contexte_jeu = secondaire
+        tache = asyncio.ensure_future(e._boucle_ferrailleur(contexte))
+        await asyncio.sleep(0.2)
+        e._contexte = None
+        await tache
+
+    asyncio.run(scenario())
+    assert passages == []  # éteinte
+    f.enregistrer("ferrailleur", {"actif": "1", "h_min": "1", "m_min": "0", "h_max": "1", "m_max": "0"})
+    asyncio.run(scenario())
+    assert passages == ["s288-fr.ogame.gameforge.com"]
+    assert f._suivi["ferrailleur"]["resume"] == "3 vaisseau(x) ferraillé(s)"
+    f.reinitialiser_suivi()

@@ -256,6 +256,38 @@
       {% if journal_ie %}<ul class="journal">{% for ligne in journal_ie %}<li>{{ ligne }}</li>{% endfor %}</ul>
       {% else %}<small>Rien pour l'instant.</small>{% endif %}
     </section>
+    {% elif sec.id == "ferrailleur" %}
+    <section class="carte" id="ferrailleur">
+      <small>Bogam suit le même chemin que vous dans le jeu : Marchands → Ferrailleur → il écrit le nombre de vaisseaux à ferrailler → « Mettre à la
+        ferraille » → « Oui ». Vous réglez ci-dessous le nombre de vaisseaux à <strong>GARDER</strong> sur chaque planète : Bogam ferraille tous les autres.
+        <strong>Case vide : ce type de vaisseau n'est jamais touché</strong> (laissez vide les vaisseaux que vous ne voulez pas perdre ; 0 = tout ferrailler).
+        Un ferraillage ne se rattrape pas : le jeu rend seulement 35 % du coût. Bogam ne ferraille jamais de défenses, ni sur les lunes.</small>
+      {% if suspension_fe %}<p class="etat erreur">Suspendu : {{ suspension_fe }} Enregistrez ce formulaire pour relancer.</p>{% endif %}
+      {% if erreurs.get(sec.id) %}
+      <ul class="etat erreur">{% for e in erreurs[sec.id] %}<li>{{ e }}</li>{% endfor %}</ul>
+      <p class="etat erreur">Rien n'a été enregistré.</p>
+      {% endif %}
+      <form method="post" action="/reglages/ferrailleur">
+        {% if planetes_connues %}
+        {% for p in planetes_connues %}
+        <h3>{{ p.nom }} <small>{{ p.coord }}</small></h3>
+        <small>Nombre de vaisseaux à garder sur cette planète. Case vide : ce type n'est jamais ferraillé.</small>
+        <div class="grille-navires">
+          {% for ident, nom in navires %}
+          <label for="garder-{{ p.cp }}-{{ ident }}">{{ nom }}</label>
+          <input id="garder-{{ p.cp }}-{{ ident }}" name="garder-{{ p.cp }}-{{ ident }}" type="text" inputmode="numeric" autocomplete="off" value="{{ fe[p.cp][ident] }}">
+          {% endfor %}
+        </div>
+        {% endfor %}
+        {% else %}
+        <small>Aucune planète connue : cliquez d'abord sur « Lire mes planètes dans le jeu » dans la page <a href="/reglages?section=constructions">Constructions</a>.</small>
+        {% endif %}
+        <button type="submit">Enregistrer</button>
+      </form>
+      <h3>Journal</h3>
+      {% if journal_fe %}<ul class="journal">{% for ligne in journal_fe %}<li>{{ ligne }}</li>{% endfor %}</ul>
+      {% else %}<small>Rien pour l'instant.</small>{% endif %}
+    </section>
     {% elif sec.id == "recherche" %}
     <section class="carte" id="recherche">
       <small>Bogam lance les recherches ci-dessous jusqu'au niveau voulu. La file de recherche est commune à toutes les
