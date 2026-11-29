@@ -21,7 +21,7 @@ from urllib.parse import urlsplit
 
 from playwright.async_api import async_playwright
 
-from . import config, construction, fonctionnalites, jeu, lancement, reglages
+from . import config, construction, fonctionnalites, jeu, lancement, planning, reglages
 from .rapport import Enregistreur
 
 LARGEUR, HAUTEUR = 1280, 720
@@ -160,11 +160,20 @@ class Ecran:
         self.lancement_etat = f"Lancement automatique du serveur « {nom} » : en attente de la connexion au lobby."
         fin = time.monotonic() + DUREE_LANCEMENT
         clics = 0
+        en_pause = False
         while self._contexte is contexte and contexte is not None and time.monotonic() < fin and clics < CLICS_MAX:
             await asyncio.sleep(fonctionnalites.delai("lancement"))
             page = self._page
             if self._contexte is not contexte or page is None or page.is_closed():
                 continue
+            if not planning.en_marche():  # bouton sur Off ou hors planning : aucun clic, et le temps de recherche ne s'use pas
+                en_pause = True
+                fin = time.monotonic() + DUREE_LANCEMENT
+                self.lancement_etat = f"Bot en pause ({planning.raison_pause()}) : le serveur « {nom} » sera lancé à la reprise."
+                continue
+            if en_pause:
+                en_pause = False
+                self.lancement_etat = f"Lancement automatique du serveur « {nom} » : en attente de la connexion au lobby."
             if self.hote_jeu:  # un univers est ouvert : c'est fini (ou il l'était déjà, ouvert à la main)
                 self.lancement_etat = f"Serveur « {nom} » lancé automatiquement." if clics else ""
                 return
@@ -217,6 +226,8 @@ class Ecran:
             if self._contexte is not contexte or not hote or not reglages.serveur():
                 continue
             if not (fonctionnalites.actif("surveillance") and fonctionnalites.actif("lancement")):
+                continue
+            if not planning.en_marche():  # bouton sur Off ou hors planning : on ne touche pas au jeu
                 continue
             verdict = await self.session_jeu_perdue(hote)
             if verdict is not True:
@@ -283,7 +294,8 @@ class Ecran:
             if self._contexte is not contexte or not hote or self._verrou_construction.locked():
                 continue
             lecture = self._lecture_demandee
-            if not lecture and (time.monotonic() < prochain or not construction.planetes_a_gerer()):
+            # Les passages automatiques attendent que le bot ait le droit d'agir ; une lecture demandée à la main passe toujours.
+            if not lecture and (time.monotonic() < prochain or not construction.planetes_a_gerer() or not planning.en_marche()):
                 continue
             async with self._verrou_construction:
                 self._lecture_demandee = False

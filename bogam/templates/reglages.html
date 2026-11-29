@@ -167,6 +167,63 @@
       {% if journal %}<ul class="journal">{% for ligne in journal %}<li>{{ ligne }}</li>{% endfor %}</ul>
       {% else %}<small>Rien pour l'instant.</small>{% endif %}
     </section>
+    {% elif sec.id == "planning" %}
+    <section class="carte" id="planning">
+      <h2>Planning de la semaine</h2>
+      <small>Pour chaque jour, indiquez les plages d'heures pendant lesquelles le bot est actif. Hors de ces plages (et quand le bouton
+        du bandeau est sur Off), Bogam ne lance rien, ne surveille rien et ne construit rien. Heures de {{ fuseau }} (il est {{ heure }} maintenant).
+        Un jour sans plage = bot inactif toute la journée. Une plage ne passe pas minuit : pour 22 h → 6 h, mettez 22:00 → 00:00 puis, le lendemain,
+        00:00 → 06:00 (une fin à 00:00 veut dire minuit).</small>
+      <p class="etat {{ 'connecte' if statut_bot.en_marche else 'erreur' }}">{{ statut_bot.texte }}</p>
+      {% if erreurs.get(sec.id) %}
+      <ul class="etat erreur">{% for e in erreurs[sec.id] %}<li>{{ e }}</li>{% endfor %}</ul>
+      <p class="etat erreur">Rien n'a été enregistré.</p>
+      {% endif %}
+      <form method="post" action="/reglages/planning" id="form-planning">
+        <label class="interrupteur"><input type="checkbox" name="suivre" value="1" {% if suivre %}checked{% endif %}>
+          <span>Suivre le planning <small>Décoché : le bot travaille dès que le bouton du bandeau est sur On, à toute heure.</small></span></label>
+        {% for jour in jours %}
+        <fieldset class="jour" data-jour="{{ jour }}">
+          <legend>{{ jour | capitalize }}</legend>
+          <div class="plages">
+            {% set lignes = plages[jour] + [("", "")] %}
+            {% for debut, fin in lignes %}
+            <div class="plage">
+              <input type="time" name="debut-{{ jour }}-{{ loop.index0 }}" value="{{ debut }}" aria-label="{{ jour | capitalize }}, début de la plage {{ loop.index }}">
+              <span>→</span>
+              <input type="time" name="fin-{{ jour }}-{{ loop.index0 }}" value="{{ fin }}" aria-label="{{ jour | capitalize }}, fin de la plage {{ loop.index }}">
+              <button type="button" class="discret retirer" title="Retirer cette plage" aria-label="Retirer la plage {{ loop.index }} de {{ jour }}">×</button>
+            </div>
+            {% endfor %}
+          </div>
+          <button type="button" class="discret ajouter" data-max="{{ plages_max }}">+ Ajouter une plage</button>
+        </fieldset>
+        {% endfor %}
+        <button type="submit">Enregistrer le planning</button>
+      </form>
+      <script>
+        (function () {
+          var form = document.getElementById('form-planning');
+          form.addEventListener('click', function (e) {
+            var b = e.target.closest('button');
+            if (!b) return;
+            var jour = b.closest('fieldset.jour');
+            if (b.classList.contains('retirer')) {
+              var ligne = b.closest('.plage');
+              ligne.querySelectorAll('input').forEach(function (i) { i.value = ''; });
+            } else if (b.classList.contains('ajouter')) {
+              var zone = jour.querySelector('.plages'), lignes = zone.querySelectorAll('.plage');
+              if (lignes.length >= parseInt(b.dataset.max, 10)) return;
+              var copie = lignes[lignes.length - 1].cloneNode(true), n = lignes.length;
+              copie.querySelectorAll('input').forEach(function (i) {
+                i.name = i.name.replace(/-\d+$/, '-' + n); i.value = '';
+              });
+              zone.appendChild(copie);
+            }
+          });
+        })();
+      </script>
+    </section>
     {% else %}
     <section class="carte" id="{{ sec.id }}">
       <h2>{{ sec.titre }}</h2>
@@ -227,6 +284,12 @@
   .interrupteur input { width: auto; flex: none; }
   .interrupteur small { font-weight: 400; color: var(--discret); }
   .journal { padding-left: 1.1rem; }
+  .jour { border: 1px solid var(--bordure); border-radius: 10px; margin: .7rem 0; padding: .4rem .9rem .8rem; }
+  .jour legend { padding: 0 .4rem; font-weight: 700; color: var(--accent); }
+  .plage { display: flex; align-items: center; gap: .5rem; margin-top: .4rem; }
+  .plage input { width: 8rem; }
+  .plage button, .jour button.ajouter { margin: .4rem 0 0; width: auto; padding: .3rem .7rem; }
+  .plage button { margin: 0; }
   .entete-fonction { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 440px); gap: 1.6rem; align-items: start; margin-bottom: 1.2rem; }
   .rubrique { margin: 0 0 .3rem; font-size: .72rem; letter-spacing: .16em; text-transform: uppercase; font-weight: 700; color: var(--encours); }
   .entete-fonction h2 { font-size: 1.9rem; letter-spacing: .04em; text-transform: uppercase; }

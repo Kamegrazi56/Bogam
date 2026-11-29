@@ -40,7 +40,19 @@
     small { color: var(--discret); }
     .carte small { display: block; margin-top: .4rem; }
     .sous-titre { margin: 0; color: var(--discret); }
+    .bot { margin-left: auto; display: flex; align-items: center; gap: .8rem; }
+    .bot form { margin: 0; }
+    .bot-etat { font-size: .85rem; color: var(--discret); max-width: 22rem; }
+    .bot-etat.pause { color: var(--attention); }
+    .bot button { margin: 0; width: auto; display: inline-flex; align-items: center; gap: .6rem; padding: .4rem .9rem; border-radius: 999px;
+      background: var(--champ); color: var(--discret); box-shadow: inset 0 0 0 1px var(--bordure); letter-spacing: .08em; }
+    .bot button .voyant { width: .7rem; height: .7rem; border-radius: 50%; background: var(--bordure); }
+    .bot button.marche { color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+    .bot button.marche .voyant { background: var(--accent); }
+    .bot button.pause { color: var(--attention); box-shadow: inset 0 0 0 1px var(--attention); }
+    .bot button.pause .voyant { background: var(--attention); }
     @media (max-width: 600px) {
+      .bot { margin-left: 0; width: 100%; }
       .barre-haut { padding: .7rem .9rem; gap: .5rem 1rem; }
       nav a { padding: .35rem .7rem; font-size: .95rem; }
       main { margin-top: 1rem; padding: 0 .8rem; }
@@ -59,6 +71,17 @@
       <a href="/jeu" class="{{ 'actif' if onglet == 'jeu' }}">Jeu</a>
       <a href="/reglages" class="{{ 'actif' if onglet == 'reglages' }}">Réglages</a>
     </nav>
+    {% set b = bot() %}
+    <div class="bot">
+      <span class="bot-etat{{ ' pause' if b.allume and not b.en_marche }}" id="bot-etat">{{ b.texte }}</span>
+      <form method="post" action="/bot">
+        <input type="hidden" name="etat" value="{{ 'off' if b.allume else 'on' }}">
+        <input type="hidden" name="retour" value="{{ request.url.path }}{{ '?' ~ request.url.query if request.url.query }}">
+        <button type="submit" class="{{ 'pause' if b.allume and not b.en_marche else 'marche' if b.allume }}"
+                aria-label="{{ 'Éteindre le bot' if b.allume else 'Allumer le bot' }}">
+          <span class="voyant" aria-hidden="true"></span>{{ 'BOT : ON' if b.allume else 'BOT : OFF' }}</button>
+      </form>
+    </div>
   </div>
 </header>
 <main class="{% block classe %}{% endblock %}">

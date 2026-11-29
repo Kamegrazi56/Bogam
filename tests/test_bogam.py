@@ -1928,3 +1928,233 @@ def test_constructions_attendent_un_delai_aleatoire_entre_deux_passages(client, 
     assert len(passages) > 1  # échec : nouvel essai après RETOUR_APRES_ECHEC (0,05 s), pas après 100 s
     assert "échec (RuntimeError)" in fonctionnalites._suivi["constructions"]["resume"]
     fonctionnalites.reinitialiser_suivi()
+
+
+# --- Bouton On/Off et planning de la semaine (GRAZI-77) ----------------------------------------------
+
+
+def _a(jour_mois_heure):
+    """Un instant à l'heure de Paris : (jour de novembre 2026, heure, minute). Le 29 est un dimanche, le 30 un lundi."""
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
+
+    j, h, m = jour_mois_heure  # 31 = mardi 1er décembre
+    return datetime(2026, 11, 1, h, m, tzinfo=ZoneInfo("Europe/Paris")) + timedelta(days=j - 1)
+
+
+def test_sans_reglage_le_bot_travaille_tout_le_temps(client):
+    from bogam import planning
+
+    assert planning.allume() and not planning.planning_suivi()
+    assert planning.en_marche(_a((30, 3, 0))) and planning.en_marche(_a((29, 23, 59)))
+
+
+def test_bouton_off_arrete_le_bot_et_garde_le_planning(client):
+    from bogam import planning
+
+    c, _, _ = client
+    planning.enregistrer(True, {"lundi": [("08:00", "12:00")]})
+    assert c.post("/bot", data={"etat": "off", "retour": "/reglages?section=planning"}, follow_redirects=False).headers["location"] == "/reglages?section=planning"
+    assert not planning.allume() and not planning.en_marche(_a((30, 9, 0)))
+    assert planning.jours()["lundi"] == [("08:00", "12:00")] and planning.planning_suivi()  # rien d'autre n'a bougé
+    c.post("/bot", data={"etat": "on"})
+    assert planning.en_marche(_a((30, 9, 0)))
+
+
+def test_le_bouton_ne_renvoie_que_vers_une_page_du_site(client):
+    c, _, _ = client
+    for mauvais in ("https://autre.example/", "//autre.example/", "javascript:alert(1)"):
+        assert c.post("/bot", data={"etat": "on", "retour": mauvais}, follow_redirects=False).headers["location"] == "/"
+
+
+def test_le_bouton_est_dans_le_bandeau_de_chaque_page(client):
+    c, _, _ = client
+    for page in ("/", "/ecran", "/jeu", "/reglages"):
+        html = c.get(page).text
+        assert 'action="/bot"' in html and "BOT : ON" in html
+    c.post("/bot", data={"etat": "off"})
+    html = c.get("/").text
+    assert "BOT : OFF" in html and 'name="etat" value="on"' in html
+
+
+def test_planning_plages_par_jour(client):
+    from bogam import planning
+
+    planning.enregistrer(True, {"lundi": [("14:00", "18:30"), ("08:00", "12:00")], "mardi": [("22:00", "00:00")]})
+    assert planning.jours()["lundi"] == [("08:00", "12:00"), ("14:00", "18:30")]  # triées
+    lundi = lambda h, m: _a((30, h, m))
+    assert not planning.en_marche(lundi(7, 59)) and planning.en_marche(lundi(8, 0))
+    assert planning.en_marche(lundi(11, 59)) and not planning.en_marche(lundi(12, 0))
+    assert not planning.en_marche(lundi(13, 0)) and planning.en_marche(lundi(18, 29)) and not planning.en_marche(lundi(18, 30))
+    assert not planning.en_marche(_a((29, 12, 0)))  # dimanche : aucune plage = inactif toute la journée
+    assert planning.en_marche(_a((31, 23, 59))) and not planning.en_marche(_a((31, 21, 59)))  # mardi : 22:00 → minuit
+
+
+def test_planning_non_suivi_ignore_les_plages(client):
+    from bogam import planning
+
+    planning.enregistrer(False, {"lundi": [("08:00", "09:00")]})
+    assert planning.en_marche(_a((30, 15, 0)))
+
+
+def test_planning_refuse_les_plages_fausses_sans_rien_ecrire(client):
+    from bogam import planning, reglages
+
+    planning.enregistrer(True, {"lundi": [("08:00", "09:00")]})
+    for saisie in ({"lundi": [("12:00", "08:00")]}, {"lundi": [("08:00", "")]}, {"mardi": [("25:00", "26:00")]},
+                   {"lundi": [("08:00", "10:00"), ("09:00", "11:00")]}, {"lundi": [("00:00", "00:00")]},
+                   {"lundi": [(f"0{i}:00", f"0{i}:30") for i in range(9)]}):
+        with pytest.raises(reglages.ErreurReglages):
+            planning.enregistrer(True, saisie)
+    assert planning.jours()["lundi"] == [("08:00", "09:00")]  # l'ancien planning est intact
+
+
+def test_page_planning_enregistre_et_affiche(client):
+    from bogam import planning
+
+    c, _, _ = client
+    page = c.get("/reglages?section=planning").text
+    assert "Planning de la semaine" in page and 'name="debut-dimanche-0"' in page
+    r = c.post("/reglages/planning", data={"suivre": "1", "debut-lundi-0": "08:00", "fin-lundi-0": "12:00",
+                                           "debut-lundi-1": "", "fin-lundi-1": "", "debut-jeudi-0": "09:15", "fin-jeudi-0": "00:00"},
+               follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/reglages?section=planning&ok=enregistre"
+    assert planning.planning_suivi() and planning.jours()["lundi"] == [("08:00", "12:00")] and planning.jours()["jeudi"] == [("09:15", "00:00")]
+    page = c.get("/reglages?section=planning").text
+    assert 'value="08:00"' in page and 'value="09:15"' in page and "checked" in page
+
+
+def test_page_planning_refus_garde_la_saisie(client):
+    from bogam import planning
+
+    c, _, _ = client
+    r = c.post("/reglages/planning", data={"suivre": "1", "debut-lundi-0": "12:00", "fin-lundi-0": "08:00"})
+    assert r.status_code == 400 and "Rien n'a été enregistré" in r.text and 'value="12:00"' in r.text
+    assert not planning.planning_suivi() and planning.jours()["lundi"] == []
+
+
+def test_planning_reprise_et_texte(client):
+    from bogam import planning
+
+    planning.enregistrer(True, {"lundi": [("08:00", "12:00")], "mercredi": [("10:00", "11:00")]})
+    s = planning.statut(_a((30, 13, 0)))  # lundi 13:00, hors plage
+    assert not s["en_marche"] and "Reprise mercredi à 10:00" in s["texte"]
+    assert "Reprise demain à 10:00" in planning.statut(_a((31, 9, 0)))["texte"]  # mardi 9:00 → mercredi
+    assert "Reprise aujourd'hui à 08:00" in planning.statut(_a((30, 7, 0)))["texte"]
+    assert planning.statut(_a((30, 9, 0)))["en_marche"]
+    planning.enregistrer(True, {})
+    assert "Aucune plage" in planning.statut(_a((30, 9, 0)))["texte"]
+
+
+def test_suivi_dit_que_la_fonctionnalite_est_en_pause(client):
+    from bogam import fonctionnalites, planning
+
+    planning.regler_allume(False)
+    assert "en pause (bot éteint" in fonctionnalites.texte_suivi("surveillance")
+    planning.regler_allume(True)
+    assert "en pause" not in fonctionnalites.texte_suivi("surveillance")
+
+
+def test_bot_eteint_les_constructions_ne_passent_pas_mais_la_lecture_oui(client, monkeypatch):
+    from bogam import construction, ecran as module, planning
+
+    construction.enregistrer_catalogue(CATALOGUE_TEST)
+    construction.enregistrer_objectifs(True, {"niveau-111-1": "50"})
+    monkeypatch.setattr(module, "VEILLE_CONSTRUCTION", 0.01)
+    passages, lectures = [], []
+
+    async def faux_passage(contexte, hote): passages.append(1); return 0
+
+    async def fausse_lecture(contexte, hote): lectures.append(1); return 1
+
+    class Secondaire:
+        async def close(self): pass
+
+    monkeypatch.setattr(module.construction, "passage", faux_passage)
+    monkeypatch.setattr(module.construction, "lire_tout", fausse_lecture)
+    planning.regler_allume(False)
+
+    async def scenario(duree=0.2, lecture=False):
+        e = module.Ecran()
+        contexte = object()
+        e._contexte, e.hote_jeu, e._lecture_demandee = contexte, "s288-fr.ogame.gameforge.com", lecture
+
+        async def secondaire(): return Secondaire()
+
+        e._contexte_jeu = secondaire
+        tache = asyncio.ensure_future(e._boucle_constructions(contexte))
+        await asyncio.sleep(duree)
+        e._contexte = None
+        await tache
+
+    asyncio.run(scenario())
+    assert passages == []  # éteint : rien n'est construit
+    asyncio.run(scenario(lecture=True))
+    assert lectures == [1] and passages == []  # la lecture demandée à la main passe
+    planning.regler_allume(True)
+    asyncio.run(scenario())
+    assert passages  # rallumé : les constructions reprennent
+
+
+def test_bot_eteint_la_surveillance_ne_contacte_pas_le_jeu(client, monkeypatch):
+    from bogam import ecran as module, fonctionnalites, planning, reglages
+
+    monkeypatch.setattr(module.fonctionnalites, "delai", lambda _id: 0.01)
+    reglages.enregistrer("compte", {"alias": "P", "serveur": "Galileo"})
+    appels = []
+
+    async def scenario():
+        e = module.Ecran()
+        contexte = object()
+        e._contexte, e.hote_jeu = contexte, "s288-fr.ogame.gameforge.com"
+
+        async def perdue(hote): appels.append(1); return False
+
+        e.session_jeu_perdue = perdue
+        tache = asyncio.ensure_future(e._boucle_surveillance(contexte))
+        await asyncio.sleep(0.1)
+        e._contexte = None
+        await tache
+
+    planning.regler_allume(False)
+    asyncio.run(scenario())
+    assert appels == []
+    planning.regler_allume(True)
+    asyncio.run(scenario())
+    assert appels
+    fonctionnalites.reinitialiser_suivi()
+
+
+def test_bot_eteint_le_lancement_ne_clique_pas_et_garde_le_temps(client, monkeypatch):
+    from bogam import ecran as module, planning, reglages
+
+    reglages.enregistrer("compte", {"alias": "P", "serveur": "Galileo"})
+    monkeypatch.setattr(module.fonctionnalites, "delai", lambda _id: 0.01)
+    monkeypatch.setattr(module, "DUREE_LANCEMENT", 0.05)  # sans la pause, le temps de recherche serait vite écoulé
+    clics = []
+
+    async def faux_lancer(page, nom): clics.append(nom); return True
+
+    class Page:
+        url = "https://lobby.ogame.gameforge.com/fr_FR/hub"
+        def is_closed(self): return False
+
+    monkeypatch.setattr(module.lancement, "lancer", faux_lancer)
+    planning.regler_allume(False)
+
+    async def scenario():
+        e = module.Ecran()
+        contexte = object()
+        e._contexte, e._page = contexte, Page()
+        tache = asyncio.ensure_future(e._boucle_lancement(contexte))
+        await asyncio.sleep(0.3)
+        pause = e.lancement_etat
+        planning.regler_allume(True)
+        await asyncio.sleep(0.1)
+        e._contexte = None
+        await tache
+        return pause
+
+    pause = asyncio.run(scenario())
+    assert "en pause" in pause and "bot éteint" in pause
+    assert clics  # après la reprise, le lancement a bien eu lieu (le temps de recherche n'avait pas été consommé)

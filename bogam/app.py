@@ -8,7 +8,7 @@ from fastapi import FastAPI, Form, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import PlainTextResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from . import config, construction, fonctionnalites, jeu, lobby, reglages
+from . import config, construction, fonctionnalites, jeu, lobby, planning, reglages
 from .ecran import decoder, ecran
 
 @contextlib.asynccontextmanager
@@ -28,10 +28,23 @@ async def _cycle_de_vie(_app: FastAPI):
 
 app = FastAPI(title="Bogam", lifespan=_cycle_de_vie)
 modeles = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+modeles.env.globals["bot"] = planning.statut  # le bouton On/Off du bandeau, sur toutes les pages
 
 # État affiché dans la page (en mémoire, pour cette première version).
 statut = {"etat": "inconnu", "message": "Pas encore de tentative de connexion."}
 verrou = asyncio.Lock()  # une seule connexion à la fois
+
+
+def _retour(retour: str) -> str:
+    """Page où revenir après le bouton On/Off : un chemin de ce site seulement (jamais une adresse extérieure)."""
+    return retour if re.fullmatch(r"/[A-Za-z0-9/_\-?=&.]*", retour) and not retour.startswith("//") else "/"
+
+
+@app.post("/bot")
+def bouton_bot(etat: str = Form(""), retour: str = Form("/")):
+    """Bouton On/Off du bandeau : `etat` = « on » ou « off »."""
+    planning.regler_allume(etat == "on")
+    return RedirectResponse(_retour(retour), status_code=303)
 
 
 @app.get("/")
@@ -152,13 +165,14 @@ async def ecran_flux(websocket: WebSocket):
 
 
 SECTIONS_FONCTIONS = {f["id"]: f for f in fonctionnalites.FONCTIONNALITES}  # chaque fonctionnalité a sa page de réglages
+SECTION_PLANNING = {"id": "planning", "titre": "Planning"}  # page à part : une carte par jour, pas un simple champ
 
 
 def _page_reglages(request: Request, saisies: dict | None = None, erreurs: dict | None = None,
                    message: str = "", code: int = 200, actif: str = ""):
     """`saisies` : ce que l'utilisateur vient de taper (gardé à l'écran si refusé).
     `actif` : section affichée à droite (la première si elle est vide ou inconnue)."""
-    menu = [*reglages.SECTIONS, *fonctionnalites.FONCTIONNALITES]
+    menu = [*reglages.SECTIONS, *fonctionnalites.FONCTIONNALITES, SECTION_PLANNING]
     ids = [sec["id"] for sec in menu]
     actif = actif if actif in ids else ids[0]
     contexte = {"onglet": "reglages", "menu": menu, "actif": actif, "erreurs": erreurs or {}, "message": message}
@@ -176,10 +190,22 @@ def _page_reglages(request: Request, saisies: dict | None = None, erreurs: dict 
             cat=cat, obj=obj, matrice=construction.matrice(cat, obj["planetes"], saisie),
             journal=construction.journal, lecture=construction.etat_lecture, jeu_ouvert=bool(ecran.actif and ecran.hote_jeu),
         )
+    elif actif == "planning":
+        saisie = (saisies or {}).get("planning")
+        contexte.update(
+            sec=SECTION_PLANNING, jours=planning.JOURS, suivre=planning_suivi_saisi(saisie),
+            plages=saisie if saisie is not None else planning.jours(), statut_bot=planning.statut(),
+            fuseau=planning.FUSEAU, heure=planning._maintenant().strftime("%H:%M"), plages_max=planning.PLAGES_MAX,
+        )
     elif actif not in SECTIONS_FONCTIONS:
         section_active = next(sec for sec in reglages.SECTIONS if sec["id"] == actif)
         contexte["sec"] = {**section_active, "valeurs": (saisies or {}).get(actif) or reglages.valeurs(actif)}
     return modeles.TemplateResponse(request, "reglages.html", contexte, status_code=code)
+
+
+def planning_suivi_saisi(saisie: dict | None) -> bool:
+    """Case « Suivre le planning » : ce qui vient d'être coché si la saisie est refusée, sinon ce qui est enregistré."""
+    return bool(saisie.get("_suivre")) if saisie is not None else planning.planning_suivi()
 
 
 @app.get("/reglages")
@@ -206,6 +232,20 @@ async def enregistrer_fonctionnalite(request: Request, fonction_id: str):
     except reglages.ErreurReglages as e:
         return _page_reglages(request, saisies={"carte": saisie}, erreurs={"carte": e.messages}, code=400, actif=fonction_id)
     return RedirectResponse(f"/reglages?section={fonction_id}&ok=enregistre", status_code=303)
+
+
+@app.post("/reglages/planning")
+async def enregistrer_planning(request: Request):
+    """Enregistre le planning de la semaine (le bouton On/Off du bandeau n'est pas touché)."""
+    formulaire = await request.form()
+    suivre = formulaire.get("suivre") == "1"
+    saisie = planning.saisie_depuis_formulaire(formulaire)
+    try:
+        planning.enregistrer(suivre, saisie)
+    except reglages.ErreurReglages as e:
+        return _page_reglages(request, saisies={"planning": {**saisie, "_suivre": suivre}}, erreurs={"planning": e.messages},
+                              code=400, actif="planning")
+    return RedirectResponse("/reglages?section=planning&ok=enregistre", status_code=303)
 
 
 @app.post("/reglages/constructions/lire")

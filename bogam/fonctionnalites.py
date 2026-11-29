@@ -20,7 +20,7 @@ Le suivi (prochain / dernier passage) est gardé en mémoire : il repart de zér
 import random
 import time
 
-from . import construction, reglages
+from . import construction, planning, reglages
 
 FICHIER = "fonctionnalites.json"
 DELAI_MIN = 60  # secondes : 1 minute
@@ -179,6 +179,8 @@ def texte_suivi(fonction_id: str, maintenant: float | None = None) -> str:
     s = _suivi.get(fonction_id, {})
     if not actif(fonction_id):
         prochain = "aucun (éteinte)"
+    elif pause := planning.raison_pause():
+        prochain = f"en pause ({pause})"
     elif s.get("prochain") is None:
         prochain = "dès que le jeu est ouvert"
     elif s["prochain"] <= maintenant:
