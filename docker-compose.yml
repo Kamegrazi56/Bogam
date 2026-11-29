@@ -2,6 +2,9 @@
 # Pas de construction dans Portainer : l'image est téléchargée depuis GHCR.
 # Les identifiants Ogame se donnent en variables d'environnement Portainer,
 # jamais dans ce fichier.
+# OGAMED_AUTO_LOGIN reste à false tant que les identifiants ne sont pas saisis :
+# sans eux, le programme s'arrête et le conteneur redémarre en boucle.
+# OGAMED_AUTH_USERNAME / OGAMED_AUTH_PASSWORD protègent l'accès à l'API : à renseigner.
 services:
   bogam:
     image: ghcr.io/kamegrazi56/bogam:latest
@@ -11,11 +14,11 @@ services:
       OGAMED_PASSWORD: ${OGAMED_PASSWORD:-}
       OGAMED_LANGUAGE: ${OGAMED_LANGUAGE:-fr}
       OGAMED_HOST: 0.0.0.0
-      OGAMED_PORT: "8080"
-      OGAMED_AUTO_LOGIN: ${OGAMED_AUTO_LOGIN:-true}
+      OGAMED_PORT: "1020"
+      OGAMED_AUTO_LOGIN: ${OGAMED_AUTO_LOGIN:-false}
       OGAMED_AUTH_USERNAME: ${OGAMED_AUTH_USERNAME:-}
       OGAMED_AUTH_PASSWORD: ${OGAMED_AUTH_PASSWORD:-}
       CORS_ENABLED: "true"
     ports:
-      - "1020:8080"
+      - "1020:1020"
     restart: unless-stopped

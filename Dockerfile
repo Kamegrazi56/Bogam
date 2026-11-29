@@ -17,9 +17,13 @@ RUN apt-get update \
 COPY --from=build /out/ogamed /out/ogamed-tbot /usr/local/bin/
 
 # Aucun identifiant ici : ils sont donnés par l'environnement (voir docker-compose.yml).
+# Port 1020, comme l'ancien Bogam : la stack Portainer existante (1020:1020) reste valable.
+# Connexion automatique coupée par défaut : sans identifiants, le programme
+# s'arrête et le conteneur redémarre en boucle. À passer à true avec les identifiants.
 ENV OGAMED_HOST=0.0.0.0 \
-    OGAMED_PORT=8080 \
+    OGAMED_PORT=1020 \
+    OGAMED_AUTO_LOGIN=false \
     CORS_ENABLED=true
-EXPOSE 8080
+EXPOSE 1020
 # Variante standard par défaut. La variante TBot reste dans l'image : commande "ogamed-tbot".
 CMD ["ogamed"]

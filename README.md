@@ -16,8 +16,7 @@ L'ancienne version Python de Bogam est conservée dans le dépôt sous le tag
 
 L'image contient deux programmes : `ogamed` (lancé par défaut, variante standard) et `ogamed-tbot` (variante pour le projet TBot, non utilisée par défaut).
 
-Le service écoute sur le port 8080 dans le conteneur. Le `docker-compose.yml`
-le publie sur le port **1020**.
+Le service écoute sur le port **1020** (comme l'ancien Bogam).
 
 Variables d'environnement à renseigner dans Portainer (jamais dans le dépôt) :
 
@@ -27,6 +26,7 @@ Variables d'environnement à renseigner dans Portainer (jamais dans le dépôt) 
 | `OGAMED_USERNAME` | e-mail du compte |
 | `OGAMED_PASSWORD` | mot de passe |
 | `OGAMED_LANGUAGE` | langue (`fr` par défaut) |
+| `OGAMED_AUTO_LOGIN` | `false` par défaut ; passer à `true` une fois univers, e-mail et mot de passe saisis |
 | `OGAMED_AUTH_USERNAME` / `OGAMED_AUTH_PASSWORD` | protection de l'API (recommandé) |
 
 L'image est publiée sur `ghcr.io/kamegrazi56/bogam` par le workflow GitHub Actions.
