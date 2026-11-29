@@ -72,7 +72,7 @@ Connexion (`identifiants.json`, `session.json`) et ne sont pas affichés dans R�
 ### Interrupteur et délai aléatoire de chaque fonctionnalité
 
 Chaque fonctionnalité qui tourne en arrière-plan a **sa propre page** dans *Réglages* (menu de gauche) :
-*Lancement du serveur*, *Surveillance de la session* et *Constructions*. En haut à droite de chaque page, une
+*Lancement du serveur*, *Surveillance de la session*, *Constructions* et *Expéditions*. En haut à droite de chaque page, une
 **carte** réunit :
 - l'**interrupteur** (Activée / Éteinte) ;
 - pour la surveillance et les constructions, le délai **aléatoire** : « *Relancer toutes les X h Y min à X h Y min* ».
@@ -88,6 +88,7 @@ On clique sur *Enregistrer* dans la carte ; une saisie refusée n'écrit rien et
 | Lancement du serveur | rien n'est lancé (ni à l'ouverture du navigateur, ni au démarrage du conteneur, ni après une session perdue) | non réglable (Bogam regarde le lobby toutes les 3 secondes) | allumé |
 | Surveillance de la session | pas de vérification ni de relance (la relance passe par le lancement : il doit être allumé aussi) | réglable | allumée, 1 min |
 | Constructions | rien n'est construit (la lecture des planètes reste possible) | réglable | éteintes, 5 min |
+| Expéditions | aucune flotte n'est envoyée | réglable | éteintes, 10 min |
 
 Les valeurs par défaut reprennent le fonctionnement d'avant (délais fixes). Un réglage est pris en compte au passage
 suivant, sans redémarrage. Après un échec d'un passage de construction, le nouvel essai a lieu au bout du délai tiré,
@@ -167,6 +168,27 @@ construction fait par Bogam (Centrale électrique solaire, niveau 2 → 3). Une 
 seconde : après le clic, Bogam recharge la page et compte la construction comme réussie si la file est occupée **ou**
 si le niveau a monté. **Pas encore vu** : l'aspect d'une file occupée (une file dont l'état n'est pas lisible est
 traitée comme occupée). Le journal explique chaque décision (« rien à construire : … ») sans se répéter.
+
+### Expéditions automatiques (Réglages → Expéditions)
+
+Bogam remplit les **slots d'expédition** libres en envoyant la flotte que vous avez réglée, **en position 16** de la galaxie
+et du système de la planète de départ (c'est la destination proposée par défaut par le jeu, seule la position change).
+
+À régler dans la page :
+- l'**interrupteur** et le **délai aléatoire** entre deux passages (carte en haut) ;
+- la **flotte** : le nombre de vaisseaux de chaque type à envoyer à chaque expédition (case vide : aucun) ;
+- les **planètes de départ** (cases à cocher). Elles viennent de la lecture des planètes faite dans la page *Constructions* :
+  tant qu'elle n'a pas eu lieu, la liste est vide.
+
+À chaque passage, Bogam lit sur la page Flotte du jeu « Expéditions : x/y » et « Flottes : x/y » (les slots sont ceux du compte, pas
+d'une planète), puis, planète après planète dans l'ordre de la liste, envoie la flotte autant de fois que les slots libres **et** les
+vaisseaux présents sur la planète le permettent. Les nombres de slots lus s'affichent en haut de la page. Planètes seulement (pas les lunes).
+Le temps d'expédition reste celui proposé par le jeu (1 h). Rien n'est envoyé hors des plages du planning ou bouton sur Off.
+
+**Sécurité.** Une flotte envoyée ne se rattrape pas : Bogam contrôle chaque étape avant de cliquer sur « Envoyer la flotte »
+(vaisseaux saisis, destination, mission Expédition possible) ; au moindre doute il n'envoie rien et le dit dans le journal.
+Après un envoi il relit les compteurs : s'ils n'ont pas augmenté, ou en cas d'erreur pendant l'envoi, il se **suspend** (plus aucun envoi)
+jusqu'à ce que vous enregistriez de nouveau le formulaire, ou qu'il redémarre. Les réglages sont dans `/data/reglages/expeditions.json`.
 
 ## Onglet « Jeu » (expérimental)
 

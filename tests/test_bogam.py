@@ -2273,3 +2273,238 @@ def test_bot_eteint_le_lancement_ne_clique_pas_et_garde_le_temps(client, monkeyp
     pause = asyncio.run(scenario())
     assert "en pause" in pause and "bot éteint" in pause
     assert clics  # après la reprise, le lancement a bien eu lieu (le temps de recherche n'avait pas été consommé)
+
+
+# --- Expéditions automatiques (GRAZI-78) -------------------------------------------------------
+
+
+def _etat_exp(exp=0, max_exp=8, flottes=1, max_flottes=26, **navires):
+    return {"exp": exp, "maxExp": max_exp, "flottes": flottes, "maxFlottes": max_flottes, "vacances": False,
+            "navires": {k: v for k, v in navires.items()}, "planete": {"galaxy": 3, "system": 399, "position": 15}}
+
+
+def test_expeditions_combien_de_flottes_selon_slots_et_vaisseaux(client):
+    from bogam import expeditions as x
+
+    flotte = {"203": 5000, "219": 1}
+    # 12 808 grands transporteurs mais un seul éclaireur : une seule flotte possible
+    assert x.combien(_etat_exp(**{"203": 12808, "219": 1}), flotte)[0] == 1
+    # vaisseaux en abondance : limité par les slots libres (8 - 3 = 5)
+    assert x.combien(_etat_exp(exp=3, **{"203": 100000, "219": 50}), flotte)[0] == 5
+    # limité par les slots de flotte (26 - 24 = 2)
+    assert x.combien(_etat_exp(flottes=24, **{"203": 100000, "219": 50}), flotte)[0] == 2
+    # limité par les vaisseaux (7 000 / 5 000 = 1)
+    assert x.combien(_etat_exp(**{"203": 7000, "219": 9}), flotte)[0] == 1
+
+
+def test_expeditions_rien_a_envoyer_et_pourquoi(client):
+    from bogam import expeditions as x
+
+    flotte = {"203": 5000}
+    assert "tous les slots d'expédition sont pris (8/8)" in x.combien(_etat_exp(exp=8, **{"203": 9999}), flotte)[1]
+    assert "slots de flotte" in x.combien(_etat_exp(flottes=26, **{"203": 9999}), flotte)[1]
+    n, raison = x.combien(_etat_exp(**{"203": 4999}), flotte)
+    assert n == 0 and "Grand transporteur" in raison and "4999" in raison
+    assert x.combien(None, flotte)[0] == 0
+    assert x.combien({"exp": None, "maxExp": 8, "flottes": 1, "maxFlottes": 26, "navires": {}}, flotte)[0] == 0  # page illisible
+    assert x.combien({**_etat_exp(**{"203": 9999}), "vacances": True}, flotte)[0] == 0
+
+
+def test_expeditions_reglages_enregistres_valides_et_relus(client):
+    from bogam import construction as c, expeditions as x, reglages
+
+    c.enregistrer_catalogue([{"cp": "1", "nom": "A", "coord": "[1:1:1]", "batiments": []}, {"cp": "2", "nom": "B", "coord": "[1:2:1]", "batiments": []}])
+    x.enregistrer({"navire-203": " 5.000 ", "navire-219": "1", "navire-204": ""}, ["2", "1", "1"])
+    assert x.reglage() == {"flotte": {"203": 5000, "219": 1}, "planetes": ["1", "2"]}  # ordre du catalogue, sans doublon
+    for mauvais in ({"navire-203": "abc"}, {"navire-203": "0"}, {"navire-203": "-5"}, {"navire-203": "1e3"}, {"navire-203": "99999999999"}):
+        with pytest.raises(reglages.ErreurReglages):
+            x.enregistrer(mauvais, ["1"])
+    with pytest.raises(reglages.ErreurReglages):
+        x.enregistrer({"navire-203": "10"}, ["999"])  # planète jamais lue dans le jeu
+    assert x.reglage() == {"flotte": {"203": 5000, "219": 1}, "planetes": ["1", "2"]}  # les refus n'ont rien écrit
+
+
+def test_expeditions_valeurs_invalides_du_fichier_ignorees(client):
+    from bogam import expeditions as x, reglages
+
+    reglages._ecrire_fichier(x.FICHIER, {"flotte": {"203": "beaucoup", "219": True, "999": 5, "204": 3}, "planetes": ["12", "x", 7, None]})
+    assert x.reglage() == {"flotte": {"204": 3}, "planetes": ["12", "7"]}
+
+
+class _PageExp:
+    """Une page de jeu factice : garde les adresses visitées."""
+    def __init__(self): self.url, self.vues = "", []
+    async def goto(self, url, **_): self.url = url; self.vues.append(url)
+    async def close(self): pass
+
+
+class _ContexteExp:
+    def __init__(self): self.page = _PageExp()
+    async def new_page(self): return self.page
+
+
+def _preparer_passage(monkeypatch, etats, envoyer=None):
+    """Prépare un passage : `etats` = liste des états lus successivement ; renvoie le journal des envois."""
+    from bogam import construction as c, expeditions as x
+
+    x.journal.clear(); x._derniere_decision.clear(); x.lever_suspension()
+    c.enregistrer_catalogue([{"cp": "1", "nom": "Mère", "coord": "[3:399:15]", "batiments": []}])
+    x.enregistrer({"navire-203": "5000", "navire-219": "1"}, ["1"])
+    suite, envois = iter(etats), []
+
+    async def lire(page): return next(suite)
+    async def faux_envoi(page, flotte): envois.append(dict(flotte))
+    async def sans_pause(*_, **__): pass
+
+    monkeypatch.setattr(x, "lire_etat", lire)
+    monkeypatch.setattr(x, "envoyer", envoyer or faux_envoi)
+    monkeypatch.setattr(x.humain, "pause", sans_pause)
+    return envois
+
+
+def test_expeditions_passage_remplit_les_slots_libres(client, monkeypatch):
+    import asyncio
+    from bogam import expeditions as x
+
+    flotte_ok = {"203": 20000, "219": 3}
+    envois = _preparer_passage(monkeypatch, [
+        _etat_exp(exp=0, **flotte_ok),  # lecture avant le 1er envoi
+        _etat_exp(exp=1, flottes=2, **flotte_ok),  # après le 1er envoi : le compteur a bougé, on envoie encore
+        _etat_exp(exp=2, flottes=3, **{"203": 4000, "219": 1}),  # après le 2e envoi : plus assez de grands transporteurs
+    ])
+    assert asyncio.run(x.passage(_ContexteExp(), "s1-fr.ogame.gameforge.com")) == 2
+    assert envois == [{"203": 5000, "219": 1}] * 2
+    assert x.etat_slots["expeditions"] == (2, 8)
+    assert not x.suspension["raison"]
+    assert any("expédition envoyée en position 16" in ligne for ligne in x.journal)
+
+
+def test_expeditions_passage_s_arrete_quand_les_slots_sont_pleins(client, monkeypatch):
+    import asyncio
+    from bogam import expeditions as x
+
+    envois = _preparer_passage(monkeypatch, [_etat_exp(exp=8, **{"203": 99999, "219": 9})])
+    assert asyncio.run(x.passage(_ContexteExp(), "s1-fr.ogame.gameforge.com")) == 0
+    assert envois == []
+    assert any("tous les slots d'expédition sont pris" in ligne for ligne in x.journal)
+
+
+def test_expeditions_se_suspend_si_le_compteur_ne_bouge_pas(client, monkeypatch):
+    """Une flotte envoyée ne se rattrape pas : si le compteur n'a pas bougé après un envoi, plus aucun envoi."""
+    import asyncio
+    from bogam import expeditions as x
+
+    gros = {"203": 99999, "219": 9}
+    envois = _preparer_passage(monkeypatch, [_etat_exp(exp=0, **gros), _etat_exp(exp=0, **gros)])
+    assert asyncio.run(x.passage(_ContexteExp(), "s1-fr.ogame.gameforge.com")) == 1
+    assert len(envois) == 1 and "n'a pas augmenté" in x.suspension["raison"]
+    assert x.a_lancer() is False  # rien ne repart tant que les réglages ne sont pas enregistrés de nouveau
+    assert asyncio.run(x.passage(_ContexteExp(), "s1-fr.ogame.gameforge.com")) == 0 and len(envois) == 1
+    x.enregistrer({"navire-203": "5000"}, ["1"])
+    assert x.suspension["raison"] == "" and x.a_lancer() is True
+
+
+def test_expeditions_se_suspend_apres_une_erreur_pendant_l_envoi(client, monkeypatch):
+    import asyncio
+    from bogam import expeditions as x
+
+    async def casse(page, flotte): raise RuntimeError("le navigateur a planté")
+
+    _preparer_passage(monkeypatch, [_etat_exp(exp=0, **{"203": 99999, "219": 9})], envoyer=casse)
+    assert asyncio.run(x.passage(_ContexteExp(), "s1-fr.ogame.gameforge.com")) == 0
+    assert "RuntimeError" in x.suspension["raison"]
+
+
+def test_expeditions_une_verification_qui_echoue_n_envoie_rien_et_n_est_pas_une_suspension(client, monkeypatch):
+    import asyncio
+    from bogam import expeditions as x
+
+    async def refuse(page, flotte): raise x.EnvoiRefuse("la mission Expédition n'est pas proposée")
+
+    _preparer_passage(monkeypatch, [_etat_exp(exp=0, **{"203": 99999, "219": 9})], envoyer=refuse)
+    assert asyncio.run(x.passage(_ContexteExp(), "s1-fr.ogame.gameforge.com")) == 0
+    assert x.suspension["raison"] == "" and any("mission Expédition" in ligne for ligne in x.journal)
+
+
+def test_expeditions_passage_session_perdue_remonte(client, monkeypatch):
+    import asyncio
+    from bogam import construction as c, expeditions as x
+
+    _preparer_passage(monkeypatch, [_etat_exp(**{"203": 99999, "219": 9})])
+    contexte = _ContexteExp()
+    contexte.page.url = "https://lobby.ogame.gameforge.com/"
+
+    async def goto_lobby(url, **_): contexte.page.url = "https://lobby.ogame.gameforge.com/"
+    contexte.page.goto = goto_lobby
+    with pytest.raises(c.SessionPerdue):
+        asyncio.run(x.passage(contexte, "s1-fr.ogame.gameforge.com"))
+
+
+def test_expeditions_page_et_enregistrement_par_la_page(client):
+    from bogam import construction as c, expeditions as x
+
+    cl, _, _ = client
+    page = cl.get("/reglages?section=expeditions")
+    assert page.status_code == 200 and "Expéditions" in page.text and "Aucune planète connue" in page.text
+    c.enregistrer_catalogue([{"cp": "1", "nom": "G3-399", "coord": "[3:399:15]", "batiments": []}])
+    page = cl.get("/reglages?section=expeditions").text
+    assert 'name="planete" value="1"' in page and 'name="navire-203"' in page
+    r = cl.post("/reglages/expeditions", data={"navire-203": "5000", "navire-219": "1", "planete": ["1"]}, follow_redirects=False)
+    assert r.status_code == 303 and x.reglage() == {"flotte": {"203": 5000, "219": 1}, "planetes": ["1"]}
+    refus = cl.post("/reglages/expeditions", data={"navire-203": "beaucoup", "planete": ["1"]})
+    assert refus.status_code == 400 and "Grand transporteur" in refus.text and "Rien n'a été enregistré" in refus.text
+    assert 'value="beaucoup"' in refus.text  # la saisie refusée reste affichée
+    assert x.reglage()["flotte"] == {"203": 5000, "219": 1}
+
+
+def test_expeditions_interrupteur_et_delai_comme_les_autres_fonctionnalites(client):
+    from bogam import fonctionnalites as f
+
+    cl, _, _ = client
+    assert f.etat("expeditions") == {"actif": False, "delai_min": 600, "delai_max": 600}  # éteintes par défaut
+    r = cl.post("/reglages/fonctionnalites/expeditions", data={"actif": "1", "h_min": "0", "m_min": "20", "h_max": "0", "m_max": "40"}, follow_redirects=False)
+    assert r.status_code == 303
+    assert f.etat("expeditions") == {"actif": True, "delai_min": 1200, "delai_max": 2400}
+    assert "Expéditions" in cl.get("/reglages").text  # présent dans le menu
+
+
+def test_expeditions_la_boucle_respecte_l_interrupteur_et_le_delai(client, monkeypatch):
+    """Éteintes : aucun passage. Allumées : un passage tout de suite, puis on attend le délai tiré."""
+    import asyncio
+    from bogam import construction, expeditions, ecran as module, fonctionnalites
+
+    cl, _, _ = client
+    construction.enregistrer_catalogue([{"cp": "1", "nom": "A", "coord": "[3:399:15]", "batiments": []}])
+    expeditions.enregistrer({"navire-203": "5000"}, ["1"])
+    fonctionnalites.reinitialiser_suivi()
+    monkeypatch.setattr(module, "VEILLE_CONSTRUCTION", 0.01)
+    monkeypatch.setattr(fonctionnalites, "delai", lambda _id: 100.0)
+    passages = []
+
+    async def faux_passage(contexte, hote): passages.append(hote); return 1
+
+    class Secondaire:
+        async def close(self): pass
+
+    monkeypatch.setattr(module.expeditions, "passage", faux_passage)
+
+    async def scenario():
+        e = module.Ecran()
+        contexte = object()
+        e._contexte, e.hote_jeu = contexte, "s288-fr.ogame.gameforge.com"
+
+        async def secondaire(): return Secondaire()
+
+        e._contexte_jeu = secondaire
+        tache = asyncio.ensure_future(e._boucle_expeditions(contexte))
+        await asyncio.sleep(0.2)
+        e._contexte = None
+        await tache
+
+    asyncio.run(scenario())
+    assert passages == []  # éteintes par défaut
+    fonctionnalites.enregistrer("expeditions", {"actif": "1", "h_min": "0", "m_min": "10", "h_max": "0", "m_max": "10"})
+    asyncio.run(scenario())
+    assert passages == ["s288-fr.ogame.gameforge.com"]  # un seul : le délai de 100 s n'est pas écoulé
+    assert fonctionnalites._suivi["expeditions"]["resume"] == "1 expédition(s) envoyée(s)"
+    fonctionnalites.reinitialiser_suivi()

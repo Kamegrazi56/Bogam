@@ -1,10 +1,11 @@
 """Fonctionnalités de Bogam : un interrupteur et un délai aléatoire, réglés dans le menu de chacune.
 
-Trois fonctionnalités tournent en arrière-plan, chacune avec sa page dans « Réglages » :
+Quatre fonctionnalités tournent en arrière-plan, chacune avec sa page dans « Réglages » :
 - `lancement` : lancement automatique du serveur dans le lobby (interrupteur seulement : il regarde le lobby
   toutes les 3 secondes, un délai technique qui ne se règle pas) ;
 - `surveillance` : vérification que la session de jeu est valide, et relance du serveur si elle est perdue ;
-- `constructions` : passages des constructions automatiques.
+- `constructions` : passages des constructions automatiques ;
+- `expeditions` : envoi automatique de flottes en expédition pour remplir les slots libres.
 
 Sur sa page, chaque fonctionnalité a une carte avec :
 - un interrupteur (allumée / éteinte) ;
@@ -53,6 +54,15 @@ FONCTIONNALITES = [
         "aide": "Éteintes : rien n'est construit (la lecture des planètes reste possible).",
         "avec_delai": True,
         "defaut": {"actif": False, "delai_min": 300, "delai_max": 300},
+    },
+    {
+        "id": "expeditions",
+        "rubrique": "Flotte",
+        "titre": "Expéditions",
+        "intro": "Remplir les slots d'expédition libres en envoyant la flotte réglée en position 16, depuis les planètes de départ choisies.",
+        "aide": "Éteintes : aucune flotte n'est envoyée.",
+        "avec_delai": True,
+        "defaut": {"actif": False, "delai_min": 600, "delai_max": 600},
     },
 ]
 PAR_ID = {f["id"]: f for f in FONCTIONNALITES}

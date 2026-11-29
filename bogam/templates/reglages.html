@@ -167,6 +167,47 @@
       {% if journal %}<ul class="journal">{% for ligne in journal %}<li>{{ ligne }}</li>{% endfor %}</ul>
       {% else %}<small>Rien pour l'instant.</small>{% endif %}
     </section>
+    {% elif sec.id == "expeditions" %}
+    <section class="carte" id="expeditions">
+      <small>Bogam envoie en expédition, en position {{ position }} de la galaxie et du système de la planète de départ, la flotte
+        réglée ci-dessous, tant qu'il reste des slots d'expédition libres et assez de vaisseaux sur la planète. Les planètes de
+        départ sont utilisées dans l'ordre de la liste. Planètes seulement (pas les lunes). Le temps d'expédition reste celui
+        proposé par le jeu.</small>
+      <p class="slots-exp"><strong>Slots d'expédition :</strong>
+        {% if slots.expeditions %}{{ slots.expeditions[0] }} / {{ slots.expeditions[1] }} utilisés
+        (slots de flotte : {{ slots.flottes[0] }} / {{ slots.flottes[1] }}) — lu le {{ slots.lu_le }}.
+        {% else %}pas encore lus : ils sont lus au premier passage, jeu ouvert et fonctionnalité allumée.{% endif %}</p>
+      {% if suspension %}<p class="etat erreur">Suspendues : {{ suspension }} Enregistrez ce formulaire pour les relancer.</p>{% endif %}
+      {% if erreurs.get(sec.id) %}
+      <ul class="etat erreur">{% for e in erreurs[sec.id] %}<li>{{ e }}</li>{% endfor %}</ul>
+      <p class="etat erreur">Rien n'a été enregistré.</p>
+      {% endif %}
+      <form method="post" action="/reglages/expeditions">
+        <h3>Flotte à envoyer à chaque expédition</h3>
+        <small>Nombre de vaisseaux de chaque type. Case vide : aucun.</small>
+        <div class="grille-navires">
+          {% for ident, nom in navires %}
+          <label for="navire-{{ ident }}">{{ nom }}</label>
+          <input id="navire-{{ ident }}" name="navire-{{ ident }}" type="text" inputmode="numeric" autocomplete="off" value="{{ exp.flotte[ident] }}">
+          {% endfor %}
+        </div>
+        <h3>Planètes de départ</h3>
+        {% if planetes_connues %}
+        <div class="liste-planetes">
+          {% for p in planetes_connues %}
+          <label class="case"><input type="checkbox" name="planete" value="{{ p.cp }}" {% if p.cp in exp.planetes %}checked{% endif %}>
+            <span>{{ p.nom }} <small>{{ p.coord }}</small></span></label>
+          {% endfor %}
+        </div>
+        {% else %}
+        <small>Aucune planète connue : cliquez d'abord sur « Lire mes planètes dans le jeu » dans la page <a href="/reglages?section=constructions">Constructions</a>.</small>
+        {% endif %}
+        <button type="submit">Enregistrer</button>
+      </form>
+      <h3>Journal</h3>
+      {% if journal_exp %}<ul class="journal">{% for ligne in journal_exp %}<li>{{ ligne }}</li>{% endfor %}</ul>
+      {% else %}<small>Rien pour l'instant.</small>{% endif %}
+    </section>
     {% elif sec.id == "planning" %}
     <section class="carte" id="planning">
       <h2>Planning de la semaine</h2>
@@ -394,6 +435,12 @@
   .interrupteur input { width: auto; flex: none; }
   .interrupteur small { font-weight: 400; color: var(--discret); }
   .journal { padding-left: 1.1rem; }
+  .slots-exp { margin: .8rem 0; }
+  .grille-navires { display: grid; grid-template-columns: minmax(10rem, 14rem) minmax(6rem, 10rem); gap: .3rem .8rem; align-items: center; margin: .6rem 0 1rem; }
+  .grille-navires label { margin: 0; }
+  .liste-planetes { display: flex; flex-wrap: wrap; gap: .4rem .8rem; margin: .6rem 0 1rem; }
+  .liste-planetes .case { display: flex; align-items: center; gap: .4rem; margin: 0; color: var(--texte); }
+  .liste-planetes .case input { width: auto; }
   .contenu-reglages:has(#planning) { max-width: 1000px; }
   .info { margin: .6rem 0 1rem; color: var(--discret); }
   .info summary { cursor: pointer; color: var(--encours); font-weight: 600; }

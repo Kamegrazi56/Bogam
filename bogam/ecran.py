@@ -21,7 +21,7 @@ from urllib.parse import urlsplit
 
 from playwright.async_api import async_playwright
 
-from . import config, construction, fonctionnalites, jeu, lancement, planning, reglages
+from . import config, construction, expeditions, fonctionnalites, jeu, lancement, planning, reglages
 from .rapport import Enregistreur
 
 LARGEUR, HAUTEUR = 1280, 720
@@ -90,6 +90,7 @@ class Ecran:
                 self._lancer(self._boucle_sauvegarde(self._contexte))
                 self._lancer(self._boucle_lancement(self._contexte))
                 self._lancer(self._boucle_constructions(self._contexte))
+                self._lancer(self._boucle_expeditions(self._contexte))
                 self._lancer(self._boucle_surveillance(self._contexte))
                 # Le jeu s'ouvre dans un nouvel onglet : on suit toujours le dernier ouvert.
                 self._contexte.on("page", lambda page: (self._suivre_reseau(page), self._lancer(self._activer(page))))
@@ -330,6 +331,43 @@ class Ecran:
                     attente = min(attente, RETOUR_APRES_ECHEC) if echec else attente
                     prochain = time.monotonic() + attente
                     fonctionnalites.planifier("constructions", attente)
+                    if secondaire is not None:
+                        with contextlib.suppress(Exception):
+                            await secondaire.close()
+
+    async def _boucle_expeditions(self, contexte) -> None:
+        """Expéditions automatiques (si l'interrupteur est allumé, une flotte et des planètes de départ sont réglées).
+
+        Partage le verrou des constructions : jamais deux travaux automatiques en même temps sur la même session."""
+        prochain = 0.0  # instant (monotonic) du prochain passage : le premier a lieu tout de suite
+        while self._contexte is contexte and contexte is not None:
+            await asyncio.sleep(VEILLE_CONSTRUCTION)
+            hote = self.hote_jeu
+            if self._contexte is not contexte or not hote or self._verrou_construction.locked():
+                continue
+            if time.monotonic() < prochain or not fonctionnalites.actif("expeditions") or not expeditions.a_lancer() or not planning.en_marche():
+                continue
+            async with self._verrou_construction:
+                secondaire = None
+                echec = False
+                try:
+                    secondaire = await self._contexte_jeu()
+                    envoyees = await expeditions.passage(secondaire, hote)
+                    fonctionnalites.noter_passage("expeditions", f"{envoyees} expédition(s) envoyée(s)")
+                except construction.SessionPerdue:
+                    echec = True
+                    fonctionnalites.noter_passage("expeditions", "session de jeu perdue, rien fait")
+                    expeditions.noter("Session de jeu perdue : rien n'a été fait, la relance automatique s'en charge.")
+                except Exception as erreur:  # on réessaiera au prochain passage
+                    echec = True
+                    motif = (str(erreur).splitlines() or [""])[0][:120]
+                    expeditions.noter(f"Échec ({type(erreur).__name__} : {motif}) : nouvel essai plus tard.")
+                    fonctionnalites.noter_passage("expeditions", f"échec ({type(erreur).__name__}), nouvel essai plus tard")
+                finally:
+                    attente = fonctionnalites.delai("expeditions")  # tiré au hasard dans l'intervalle réglé
+                    attente = min(attente, RETOUR_APRES_ECHEC) if echec else attente
+                    prochain = time.monotonic() + attente
+                    fonctionnalites.planifier("expeditions", attente)
                     if secondaire is not None:
                         with contextlib.suppress(Exception):
                             await secondaire.close()
