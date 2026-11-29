@@ -225,6 +225,11 @@ def en_marche(maintenant: datetime | None = None) -> bool:
     return _etat(_naif(maintenant or _maintenant()))["actif"]
 
 
+def autorise(hors_planning: bool = False, maintenant: datetime | None = None) -> bool:
+    """Comme `en_marche`, sauf pour une fonctionnalité réglée « même hors planning » : seul le bouton On/Off du bandeau compte alors."""
+    return allume() if hors_planning else en_marche(maintenant)
+
+
 def _quand(instant: datetime, maintenant: datetime) -> str:
     ecart = (instant.date() - maintenant.date()).days
     jour = "aujourd'hui" if ecart == 0 else "demain" if ecart == 1 else JOURS[instant.weekday()]
@@ -251,10 +256,11 @@ def statut(maintenant: datetime | None = None) -> dict:
     return {"allume": on, "planning_suivi": suivi, "en_marche": marche, "texte": texte}
 
 
-def raison_pause() -> str:
-    """Courte phrase pour les écrans de suivi, ou « » si le bot a le droit d'agir."""
+def raison_pause(hors_planning: bool = False) -> str:
+    """Courte phrase pour les écrans de suivi, ou « » si le bot a le droit d'agir.
+    `hors_planning` : la fonctionnalité agit même hors des plages du planning (seul le bouton On/Off l'arrête)."""
     s = statut()
-    if s["en_marche"]:
+    if s["en_marche"] or (hors_planning and s["allume"]):
         return ""
     return "bot éteint (bouton du bandeau)" if not s["allume"] else "hors des plages du planning"
 

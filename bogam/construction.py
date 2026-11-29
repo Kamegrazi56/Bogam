@@ -55,7 +55,9 @@ _SCRIPT_PLANETES = """
   const lien = e.querySelector('a.planetlink');
   const m = lien && /[?&]cp=(\\d+)/.exec(lien.getAttribute('href') || '');
   const t = s => (s ? s.textContent : '').replace(/\\s+/g, ' ').trim();
-  return m ? {cp: m[1], nom: t(e.querySelector('.planet-name')), coord: t(e.querySelector('.planet-koords'))} : null;
+  const l = e.querySelector('a.moonlink');
+  const ml = l && /[?&]cp=(\\d+)/.exec(l.getAttribute('href') || l.getAttribute('data-link') || '');
+  return m ? {cp: m[1], nom: t(e.querySelector('.planet-name')), coord: t(e.querySelector('.planet-koords')), lune: ml ? ml[1] : ''} : null;
 }).filter(Boolean)
 """
 
@@ -134,7 +136,7 @@ async def recharger(page) -> None:
 
 
 async def lire_planetes(page) -> list[dict]:
-    """Planètes (pas les lunes) de la page de jeu ouverte : [{cp, nom, coord}]."""
+    """Planètes de la page de jeu ouverte : [{cp, nom, coord, lune}] (`lune` : identifiant de sa lune, vide s'il n'y en a pas)."""
     return await _evaluer(page, _SCRIPT_PLANETES)
 
 

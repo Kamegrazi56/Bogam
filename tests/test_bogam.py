@@ -4113,3 +4113,313 @@ def test_ferrailleur_interrupteur_delai_et_la_boucle(client, monkeypatch):
     assert passages == ["s288-fr.ogame.gameforge.com"]
     assert f._suivi["ferrailleur"]["resume"] == "3 vaisseau(x) ferraillé(s)"
     f.reinitialiser_suivi()
+
+
+# --- Banque flotte : renvoyer la flotte de lune en lune (GRAZI-90) --------------------------------------
+
+CATALOGUE_LUNES = [
+    {"cp": "1", "nom": "G2-98", "coord": "[2:98:15]", "lune": "11"},
+    {"cp": "2", "nom": "Colonie", "coord": "[2:179:15]", "lune": "12"},
+    {"cp": "3", "nom": "G3-93", "coord": "[3:93:15]", "lune": ""},  # pas de lune
+    {"cp": "4", "nom": "G3-190", "coord": "[3:190:15]", "lune": "14"},
+]
+
+
+def _lu_banque(**remplace):
+    """Ce que le script de lecture renvoie sur la page Flotte d'une lune (structure observée le 29/11/2026)."""
+    lu = {
+        "cp": "11", "planete": {"galaxy": 2, "system": 98, "position": 15, "type": 3, "name": "Lune"},
+        "flottes": 14, "maxFlottes": 26, "vacances": False,
+        "navires": {"202": 767990, "203": 1406088, "210": 73262, "219": 0},
+    }
+    lu.update(remplace)
+    return lu
+
+
+def test_banque_lecture_des_planetes_repere_la_lune():
+    from bogam import construction
+
+    assert "a.moonlink" in construction._SCRIPT_PLANETES and "lune:" in construction._SCRIPT_PLANETES
+
+
+def test_banque_decider_envoie_tous_les_vaisseaux_des_types_coches(client):
+    from bogam import banque_flotte as bf
+
+    plan, raison = bf.decider(_lu_banque(), "11", ["202", "203", "219"])
+    assert plan == {"202": 767990, "203": 1406088} and "arrivée" in raison  # la sonde (210) n'est pas cochée : elle reste ; 219 : aucun
+    assert bf.decider(_lu_banque(), "11", ["219"])[0] == {} and "pas là" in bf.decider(_lu_banque(), "11", ["219"])[1]
+
+
+def test_banque_decider_refuse_une_page_illisible_une_planete_ou_des_slots_pleins(client):
+    from bogam import banque_flotte as bf
+
+    assert bf.decider(None, "11", ["202"])[0] == {}
+    assert bf.decider(_lu_banque(cp="12"), "11", ["202"])[0] == {}  # page d'une autre lune
+    planete = {"galaxy": 2, "system": 98, "position": 15, "type": 1, "name": "G2-98"}
+    plan, raison = bf.decider(_lu_banque(planete=planete), "11", ["202"])
+    assert plan == {} and "pas une lune" in raison  # jamais depuis une planète
+    assert bf.decider(_lu_banque(vacances=True), "11", ["202"])[0] == {}
+    plan, raison = bf.decider(_lu_banque(flottes=26), "11", ["202"])
+    assert plan == {} and "slots de flotte" in raison
+    assert bf.decider(_lu_banque(flottes=None), "11", ["202"])[0] == {}
+
+
+def test_banque_destination_est_la_lune_suivante_et_boucle():
+    from bogam import banque_flotte as bf
+
+    lunes = [{"cp": "11", "nom": "a", "coord": "[2:98:15]"}, {"cp": "12", "nom": "b", "coord": "[2:179:15]"}, {"cp": "14", "nom": "c", "coord": "[3:190:15]"}]
+    assert bf.destination(lunes, "11")["cp"] == "12" and bf.destination(lunes, "12")["cp"] == "14"
+    assert bf.destination(lunes, "14")["cp"] == "11"  # la dernière revient à la première
+    assert bf.destination(lunes[:1], "11") is None and bf.destination(lunes, "99") is None
+    assert bf.coordonnees("[3:190:15]") == (3, 190, 15) and bf.coordonnees("n'importe quoi") is None
+
+
+def test_banque_envoi_conforme_exige_une_lune_la_mission_stationner_et_le_bouton():
+    from bogam import banque_flotte as bf
+
+    lu = {"navires": {"202": 5}, "cible": {"galaxy": 3, "system": 190, "position": 15, "type": 3}, "mission": 4, "envoi_possible": True}
+    assert bf.envoi_conforme(lu, {"202": 5}, (3, 190, 15)) == ""
+    assert "pas une lune" in bf.envoi_conforme({**lu, "cible": {**lu["cible"], "type": 1}}, {"202": 5}, (3, 190, 15))  # planète : refusé
+    assert "inattendue" in bf.envoi_conforme(lu, {"202": 5}, (3, 190, 14))
+    assert "vaisseaux" in bf.envoi_conforme({**lu, "navires": {"202": 4}}, {"202": 5}, (3, 190, 15))
+    assert "Stationner" in bf.envoi_conforme({**lu, "mission": 3}, {"202": 5}, (3, 190, 15))
+    assert "actif" in bf.envoi_conforme({**lu, "envoi_possible": False}, {"202": 5}, (3, 190, 15))
+    assert bf.envoi_conforme(None, {"202": 5}, (3, 190, 15)) != ""
+
+
+def test_banque_envoi_constate():
+    from bogam import banque_flotte as bf
+
+    avant = _lu_banque()
+    assert bf.envoi_constate(avant, _lu_banque(navires={"202": 0, "203": 0}), {"202": 767990, "203": 1406088})
+    assert bf.envoi_constate(avant, _lu_banque(flottes=15), {"202": 767990})  # les vaisseaux ne sont pas relus mais un slot de plus est pris
+    assert not bf.envoi_constate(avant, _lu_banque(), {"202": 767990}) and not bf.envoi_constate(avant, None, {"202": 1})
+
+
+def test_banque_reglages_validation_et_ordre(client):
+    from bogam import banque_flotte as bf, construction as c, reglages
+
+    c.enregistrer_catalogue(CATALOGUE_LUNES)
+    assert [m["cp"] for m in bf.lunes_connues()] == ["11", "12", "14"]  # la planète sans lune n'a pas de lune
+    assert bf.reglage() == {"lunes": [], "vaisseaux": [], "hors_planning": False} and not bf.a_lancer()
+    for mauvais in (["11"], ["11", "99"]):
+        with pytest.raises(reglages.ErreurReglages):
+            bf.enregistrer(mauvais, ["202"], False)
+    with pytest.raises(reglages.ErreurReglages):
+        bf.enregistrer(["11", "12"], [], False)  # aucun type de vaisseau
+    with pytest.raises(reglages.ErreurReglages):
+        bf.enregistrer(["11", "12"], ["999"], False)
+    assert bf.reglage()["lunes"] == []  # rien n'a été écrit
+    bf.enregistrer(["14", "11"], ["203", "202"], True)
+    assert bf.reglage() == {"lunes": ["11", "14"], "vaisseaux": ["202", "203"], "hors_planning": True} and bf.a_lancer()
+    bf.enregistrer([], [], False)  # tout décocher est permis
+    assert bf.reglage() == {"lunes": [], "vaisseaux": [], "hors_planning": False}
+
+
+class _PageBanque(_PageDecouverte):
+    pass
+
+
+def _preparer_banque(monkeypatch, etats, apres=None, refus=None):
+    """`etats` : {cp de la lune: lecture de sa page Flotte} ; `apres` : lecture faite après l'envoi (par lune)."""
+    from bogam import banque_flotte as bf, construction as c
+
+    bf.journal.clear(); bf._derniere_decision.clear(); bf.lever_suspension()
+    c.enregistrer_catalogue(CATALOGUE_LUNES)
+    bf.enregistrer(["11", "12", "14"], ["202", "203"], False)
+    contexte = _ContexteDecouverte()
+    actions, envoyees = [], set()
+
+    async def lire(page):
+        cp = page.adresses[-1].split("cp=")[-1]
+        actions.append(("lire", cp))
+        return (apres or {}).get(cp, etats[cp]) if cp in envoyees else etats[cp]
+
+    async def envoyer(page, plan, coord):
+        cp = page.adresses[-1].split("cp=")[-1]
+        if refus:
+            raise bf.EnvoiRefuse(refus)
+        actions.append(("envoyer", cp, dict(plan), coord))
+        envoyees.add(cp)
+        return {"metal": 31750798001, "crystal": 1636578078, "deuterium": 18078647231}
+
+    async def sans_pause(*_, **__): pass
+
+    monkeypatch.setattr(bf, "lire_etat", lire)
+    monkeypatch.setattr(bf, "envoyer", envoyer)
+    monkeypatch.setattr(bf.humain, "pause", sans_pause)
+    return contexte, actions
+
+
+def test_banque_passage_renvoie_la_flotte_vers_la_lune_suivante(client, monkeypatch):
+    import asyncio
+    from bogam import banque_flotte as bf
+
+    vide = _lu_banque(cp="12", navires={"202": 0, "203": 0})
+    contexte, actions = _preparer_banque(
+        monkeypatch, {"11": _lu_banque(), "12": vide, "14": _lu_banque(cp="14", navires={"202": 0})},
+        apres={"11": _lu_banque(navires={"202": 0, "203": 0})})
+    assert asyncio.run(bf.passage(contexte, "s1-fr.ogame.gameforge.com")) == 1
+    envois = [a for a in actions if a[0] == "envoyer"]
+    assert envois == [("envoyer", "11", {"202": 767990, "203": 1406088}, (2, 179, 15))]  # vers la lune 12 : jamais vers une planète
+    assert any("flotte renvoyée vers Lune de Colonie [2:179:15]" in l and "métal 31 750 798 001" in l for l in bf.journal)
+    assert not bf.suspension["raison"]
+    assert any(a.endswith("component=fleetdispatch&cp=11") for a in contexte.page.adresses)
+
+
+def test_banque_passage_la_derniere_lune_renvoie_vers_la_premiere(client, monkeypatch):
+    import asyncio
+    from bogam import banque_flotte as bf
+
+    sur_14 = _lu_banque(cp="14", navires={"202": 10, "203": 20})
+    contexte, actions = _preparer_banque(
+        monkeypatch, {"11": _lu_banque(navires={"202": 0}), "12": _lu_banque(cp="12", navires={"202": 0}), "14": sur_14},
+        apres={"14": _lu_banque(cp="14", navires={"202": 0, "203": 0})})
+    assert asyncio.run(bf.passage(contexte, "s1-fr.ogame.gameforge.com")) == 1
+    assert [a for a in actions if a[0] == "envoyer"] == [("envoyer", "14", {"202": 10, "203": 20}, (2, 98, 15))]
+
+
+def test_banque_passage_ne_fait_rien_si_la_flotte_n_est_pas_arrivee(client, monkeypatch):
+    import asyncio
+    from bogam import banque_flotte as bf
+
+    rien = lambda cp: _lu_banque(cp=cp, navires={"202": 0, "203": 0, "210": 500})  # des sondes non cochées ne déclenchent rien
+    contexte, actions = _preparer_banque(monkeypatch, {"11": rien("11"), "12": rien("12"), "14": rien("14")})
+    assert asyncio.run(bf.passage(contexte, "s1-fr.ogame.gameforge.com")) == 0
+    assert not [a for a in actions if a[0] == "envoyer"] and not bf.suspension["raison"]
+
+
+def test_banque_passage_refus_de_verification_n_envoie_rien_et_ne_suspend_pas(client, monkeypatch):
+    import asyncio
+    from bogam import banque_flotte as bf
+
+    contexte, actions = _preparer_banque(
+        monkeypatch, {"11": _lu_banque(), "12": _lu_banque(cp="12", navires={}), "14": _lu_banque(cp="14", navires={})},
+        refus="la mission Stationner n'est pas proposée par le jeu pour cette destination")
+    assert asyncio.run(bf.passage(contexte, "s1-fr.ogame.gameforge.com")) == 0
+    assert any("rien n'est envoyé" in l and "Stationner" in l for l in bf.journal) and not bf.suspension["raison"]
+    asyncio.run(bf.passage(contexte, "s1-fr.ogame.gameforge.com"))
+    assert sum("rien n'est envoyé" in l for l in bf.journal) == 1  # la même ligne n'est pas répétée
+
+
+def test_banque_passage_se_suspend_si_les_vaisseaux_sont_encore_la(client, monkeypatch):
+    import asyncio
+    from bogam import banque_flotte as bf
+
+    contexte, _ = _preparer_banque(
+        monkeypatch, {"11": _lu_banque(), "12": _lu_banque(cp="12", navires={}), "14": _lu_banque(cp="14", navires={})})
+    assert asyncio.run(bf.passage(contexte, "s1-fr.ogame.gameforge.com")) == 0  # relu : rien n'a changé
+    assert "encore sur la lune" in bf.suspension["raison"] and not bf.a_lancer()
+    bf.enregistrer(["11", "12", "14"], ["202"], False)  # enregistrer de nouveau lève la suspension
+    assert not bf.suspension["raison"]
+
+
+def test_banque_ne_clique_que_sur_les_bons_elements_et_cible_une_lune():
+    from pathlib import Path
+    from bogam import banque_flotte as bf
+
+    source = (Path(__file__).resolve().parent.parent / "bogam" / "banque_flotte.py").read_text(encoding="utf-8")
+    assert bf.MISSION == 4 and bf.TYPE_LUNE == 3
+    assert "#pbutton" not in source.split('"""', 2)[2] and "#dbutton" not in source.split('"""', 2)[2]  # ni planète ni champ de débris
+    assert "#mbutton" in source and "#sendFleet" in source and "#missionButton" in source
+
+
+def test_banque_page_et_enregistrement_par_la_page(client):
+    from bogam import banque_flotte as bf, construction as c
+
+    cl, _, _ = client
+    page = cl.get("/reglages?section=banque_flotte")
+    assert page.status_code == 200 and "Aucune lune connue" in page.text and "Banque flotte" in page.text
+    c.enregistrer_catalogue(CATALOGUE_LUNES)
+    page = cl.get("/reglages?section=banque_flotte")
+    assert 'action="/reglages/banque_flotte"' in page.text and 'name="lune" value="11"' in page.text and 'name="navire" value="203"' in page.text
+    assert 'name="hors_planning"' in page.text and "Forcer le passage" in page.text and "Lune de Colonie" in page.text
+    ok = cl.post("/reglages/banque_flotte", data={"lune": ["11", "14"], "navire": ["203", "202"], "hors_planning": "1"}, follow_redirects=False)
+    assert ok.status_code == 303 and bf.reglage() == {"lunes": ["11", "14"], "vaisseaux": ["202", "203"], "hors_planning": True}
+    cochee = cl.get("/reglages?section=banque_flotte").text
+    assert 'name="lune" value="11" checked' in cochee and 'name="hors_planning" value="1" checked' in cochee
+    refus = cl.post("/reglages/banque_flotte", data={"lune": ["11"], "navire": ["202"]})
+    assert refus.status_code == 400 and "Rien n'a été enregistré" in refus.text and "au moins deux lunes" in refus.text
+    assert bf.reglage()["lunes"] == ["11", "14"]
+
+
+def test_banque_planning_hors_plage_seulement_si_le_reglage_le_permet(client):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from bogam import banque_flotte as bf, construction as c, fonctionnalites as f, planning
+
+    c.enregistrer_catalogue(CATALOGUE_LUNES)
+    planning.enregistrer(True, {})  # planning utilisé, aucune plage : le bot est en pause toute la semaine
+    maintenant = datetime(2026, 11, 29, 12, 0, tzinfo=ZoneInfo("Europe/Paris"))
+    assert not planning.en_marche(maintenant) and not planning.autorise(False, maintenant)
+    assert planning.autorise(True, maintenant)  # hors planning accepté : seul le bouton On/Off compte
+    assert planning.raison_pause(True) == "" and planning.raison_pause(False) == "hors des plages du planning"
+    bf.enregistrer(["11", "12"], ["202"], False)
+    assert not f.hors_planning("banque_flotte") and not f.hors_planning("ferrailleur")
+    bf.enregistrer(["11", "12"], ["202"], True)
+    assert f.hors_planning("banque_flotte") and not f.hors_planning("ferrailleur")  # le réglage ne concerne que la banque
+    f.enregistrer("banque_flotte", {"actif": "1", "h_min": "0", "m_min": "5", "h_max": "0", "m_max": "5"})
+    assert "en pause" not in f.texte_suivi("banque_flotte")
+    planning.regler_allume(False)  # le bouton On/Off arrête toujours la banque
+    assert not planning.autorise(True, maintenant) and "bot éteint" in planning.raison_pause(True)
+    assert "en pause (bot éteint" in f.texte_suivi("banque_flotte")
+    f.reinitialiser_suivi()
+
+
+def _boucle_banque(monkeypatch, module):
+    import asyncio
+    from bogam import fonctionnalites as f
+
+    monkeypatch.setattr(module, "VEILLE_CONSTRUCTION", 0.01)
+    monkeypatch.setattr(f, "delai", lambda _id: 100.0)
+    passages = []
+
+    async def faux_passage(contexte, hote): passages.append(hote); return 2
+
+    class Secondaire:
+        async def close(self): pass
+
+    monkeypatch.setattr(module.banque_flotte, "passage", faux_passage)
+
+    async def scenario():
+        e = module.Ecran()
+        contexte = object()
+        e._contexte, e.hote_jeu = contexte, "s288-fr.ogame.gameforge.com"
+
+        async def secondaire(): return Secondaire()
+
+        e._contexte_jeu = secondaire
+        tache = asyncio.ensure_future(e._boucle_banque_flotte(contexte))
+        await asyncio.sleep(0.2)
+        e._contexte = None
+        await tache
+
+    return passages, scenario
+
+
+def test_banque_interrupteur_delai_et_la_boucle_hors_planning(client, monkeypatch):
+    import asyncio
+    from bogam import banque_flotte as bf, construction as c, ecran as module, fonctionnalites as f, planning
+
+    assert f.etat("banque_flotte") == {"actif": False, "delai_min": 300, "delai_max": 300}  # éteinte par défaut
+    c.enregistrer_catalogue(CATALOGUE_LUNES)
+    bf.enregistrer(["11", "12"], ["202"], False)
+    f.reinitialiser_suivi()
+    passages, scenario = _boucle_banque(monkeypatch, module)
+    asyncio.run(scenario())
+    assert passages == []  # éteinte
+    f.enregistrer("banque_flotte", {"actif": "1", "h_min": "0", "m_min": "5", "h_max": "0", "m_max": "5"})
+    planning.enregistrer(True, {})  # planning utilisé sans plage : pause
+    asyncio.run(scenario())
+    assert passages == []  # « hors planning » décoché : elle suit le planning
+    f.reinitialiser_suivi()
+    bf.enregistrer(["11", "12"], ["202"], True)
+    asyncio.run(scenario())
+    assert passages == ["s288-fr.ogame.gameforge.com"]  # « hors planning » coché : elle passe malgré la pause
+    assert f._suivi["banque_flotte"]["resume"] == "2 flotte(s) renvoyée(s)"
+    f.reinitialiser_suivi()
+    passages.clear()
+    planning.regler_allume(False)
+    asyncio.run(scenario())
+    assert passages == []  # le bouton On/Off arrête toujours la banque
+    f.reinitialiser_suivi()

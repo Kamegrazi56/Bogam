@@ -82,7 +82,7 @@ Connexion (`identifiants.json`, `session.json`) et ne sont pas affichés dans R�
 ### Interrupteur et délai aléatoire de chaque fonctionnalité
 
 Chaque fonctionnalité qui tourne en arrière-plan a **sa propre page** dans *Réglages* (menu de gauche) :
-*Lancement du serveur*, *Surveillance de la session*, *Constructions*, *Expéditions*, *Recherche*, *Recherches formes de vie*, *Découverte formes de vie*, *Import / export* et *Ferrailleur*. En haut à droite de chaque page, une
+*Lancement du serveur*, *Surveillance de la session*, *Constructions*, *Expéditions*, *Recherche*, *Recherches formes de vie*, *Découverte formes de vie*, *Import / export*, *Ferrailleur* et *Banque flotte*. En haut à droite de chaque page, une
 **carte** réunit :
 - l'**interrupteur** (Activée / Éteinte) ;
 - pour la surveillance, les constructions, les expéditions et les recherches, le délai **aléatoire** : « *Relancer toutes les X h Y min à X h Y min* ».
@@ -109,6 +109,7 @@ Après un passage forcé, le délai repart à zéro.
 | Découverte formes de vie | aucun vaisseau d'exploration n'est envoyé | réglable | éteinte, 30 min |
 | Import / export | rien n'est payé ni récupéré | réglable | éteint, 1 h |
 | Ferrailleur | aucun vaisseau n'est ferraillé | réglable | éteint, 1 h |
+| Banque flotte | aucune flotte n'est renvoyée | réglable | éteinte, 5 min |
 
 Les valeurs par défaut reprennent le fonctionnement d'avant (délais fixes). Un réglage est pris en compte au passage
 suivant, sans redémarrage. Après un échec d'un passage de construction, le nouvel essai a lieu au bout du délai tiré,
@@ -311,6 +312,33 @@ ou bouton sur Off.
 Vérifié en vrai (29/11/2026) : la page, la fenêtre de confirmation et la réponse du jeu, avec une seule sonde ferraillée à la main.
 **Pas encore vérifié en vrai** : le passage complet par le bot (à valider avec le bot).
 Les réglages sont dans `/data/reglages/ferrailleur.json`.
+
+### Banque flotte (Réglages → Banque flotte)
+
+La « banque » est votre grosse flotte qui vole de **lune à lune** pour protéger vos ressources : tant qu'elle vole de lune à lune,
+un autre joueur ne peut ni la voir ni voir son chargement. Dès qu'elle arrive sur une lune, elle est à quai et donc exposée :
+Bogam la **renvoie aussitôt** vers la lune suivante. Elle ne vole **jamais vers une planète** (une planète peut être phalangée).
+
+À régler dans la page :
+- l'**interrupteur** et le **délai aléatoire** entre deux passages (carte en haut ; éteinte et 5 min par défaut : plus le délai est court,
+  moins la flotte reste à quai) ;
+- les **lunes du trajet** (au moins deux, l'ordre est celui de la liste ; la dernière renvoie vers la première). Les lunes sont lues avec
+  vos planètes : si la liste est vide, cliquez sur « Lire mes planètes dans le jeu » (page Constructions) ;
+- les **types de vaisseaux** de la banque : Bogam envoie **tous** ceux de ces types présents sur la lune ; les autres restent sur place ;
+- **« Agir aussi en dehors des plages du planning »** : décoché (par défaut), la banque suit le planning comme les autres fonctionnalités ;
+  coché, elle continue même hors des plages. Le bouton On/Off du bandeau l'arrête toujours.
+
+À chaque passage, Bogam ouvre la page Flotte de chaque lune du trajet. Si des vaisseaux des types cochés y sont, il les envoie avec la
+mission **Stationner** (celle de votre banque actuelle, observée sur la page Mouvements de flotte), vers la lune suivante, avec tout le
+métal, le cristal et le deutérium que le jeu permet de charger. Avant de cliquer sur « Envoyer », il vérifie les vaisseaux, que la
+destination est bien **une lune** aux bonnes coordonnées, la mission et le bouton d'envoi ; après l'envoi, il vérifie que les vaisseaux
+ont quitté la lune. Si ce n'est pas le cas, il se **suspend** jusqu'à ce que la page soit enregistrée de nouveau.
+Si tous les slots de flotte sont pris, la flotte ne peut pas repartir : c'est écrit dans le journal.
+
+Vérifié en vrai (29/11/2026, en lecture seule) : la page Mouvements de flotte (votre banque : mission Stationner, de lune à lune), la page
+Flotte d'une lune et ses champs. **Pas encore vérifié en vrai** : aucun envoi n'a été fait avec cette fonctionnalité (à valider avec le bot,
+d'abord avec une petite flotte).
+Les réglages sont dans `/data/reglages/banque_flotte.json`.
 
 ## Onglet « Jeu » (expérimental)
 

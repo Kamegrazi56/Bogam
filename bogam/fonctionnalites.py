@@ -1,6 +1,6 @@
 """Fonctionnalités de Bogam : un interrupteur et un délai aléatoire, réglés dans le menu de chacune.
 
-Neuf fonctionnalités tournent en arrière-plan, chacune avec sa page dans « Réglages » :
+Dix fonctionnalités tournent en arrière-plan, chacune avec sa page dans « Réglages » :
 - `lancement` : lancement automatique du serveur dans le lobby (interrupteur seulement : il regarde le lobby
   toutes les 3 secondes, un délai technique qui ne se règle pas) ;
 - `surveillance` : vérification que la session de jeu est valide, et relance du serveur si elle est perdue ;
@@ -10,7 +10,9 @@ Neuf fonctionnalités tournent en arrière-plan, chacune avec sa page dans « R�
 - `recherche_vie` : lancement automatique des recherches de formes de vie, une file indépendante par planète ;
 - `decouverte_vie` : découverte (gain d'artefacts) : un vaisseau d'exploration par position, en parcourant la galaxie système par système ;
 - `import_export` : Marchands → Import / export : payer l'offre du jour avec la ressource choisie, puis récupérer l'objet ;
-- `ferrailleur` : Marchands → Ferrailleur : ferrailler les vaisseaux qui dépassent le nombre à garder sur chaque planète.
+- `ferrailleur` : Marchands → Ferrailleur : ferrailler les vaisseaux qui dépassent le nombre à garder sur chaque planète ;
+- `banque_flotte` : renvoyer de lune en lune la flotte « banque » dès qu'elle arrive (elle ne vole jamais vers une planète) ;
+  elle peut tourner même hors des plages du planning (réglage de sa page).
 
 Sur sa page, chaque fonctionnalité a une carte avec :
 - un interrupteur (allumée / éteinte) ;
@@ -117,6 +119,15 @@ FONCTIONNALITES = [
         "avec_delai": True,
         "defaut": {"actif": False, "delai_min": 3600, "delai_max": 3600},
     },
+    {
+        "id": "banque_flotte",
+        "rubrique": "Flotte",
+        "titre": "Banque flotte",
+        "intro": "Protéger vos ressources en gardant la flotte « banque » en vol : dès qu'elle arrive sur une des lunes choisies, la renvoyer vers la lune suivante.",
+        "aide": "Éteinte : aucune flotte n'est renvoyée.",
+        "avec_delai": True,
+        "defaut": {"actif": False, "delai_min": 300, "delai_max": 300},
+    },
 ]
 PAR_ID = {f["id"]: f for f in FONCTIONNALITES}
 
@@ -151,6 +162,11 @@ def etat(fonction_id: str) -> dict:
     else:
         actif = brut["actif"] if isinstance(brut.get("actif"), bool) else defaut["actif"]
     return {"actif": actif, "delai_min": mini, "delai_max": maxi}
+
+
+def hors_planning(fonction_id: str) -> bool:
+    """Cette fonctionnalité agit-elle même hors des plages du planning ? (seule la banque flotte a ce réglage ; le bouton On/Off du bandeau l'arrête toujours)"""
+    return fonction_id == "banque_flotte" and reglages._lire_fichier("banque_flotte.json").get("hors_planning") is True
 
 
 def actif(fonction_id: str) -> bool:
@@ -271,7 +287,7 @@ def texte_suivi(fonction_id: str, maintenant: float | None = None) -> str:
     s = _suivi.get(fonction_id, {})
     if not actif(fonction_id):
         prochain = "aucun (éteinte)"
-    elif pause := planning.raison_pause():
+    elif pause := planning.raison_pause(hors_planning(fonction_id)):
         prochain = f"en pause ({pause})"
     elif forcage_demande(fonction_id):
         prochain = "forcé, dans quelques secondes"

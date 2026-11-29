@@ -8,7 +8,7 @@ from fastapi import FastAPI, Form, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import PlainTextResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from . import config, construction, decouverte_vie, expeditions, ferrailleur, fonctionnalites, import_export, jeu, lobby, planning, recherche, recherche_vie, reglages
+from . import banque_flotte, config, construction, decouverte_vie, expeditions, ferrailleur, fonctionnalites, import_export, jeu, lobby, planning, recherche, recherche_vie, reglages
 from . import journal as journal_commun
 from .ecran import decoder, ecran
 
@@ -244,6 +244,12 @@ def _page_reglages(request: Request, saisies: dict | None = None, erreurs: dict 
             planetes_connues=ferrailleur.planetes_connues(), navires=ferrailleur.NAVIRES, fe=ferrailleur.valeurs_formulaire(saisie),
             journal_fe=ferrailleur.journal, suspension_fe=ferrailleur.suspension["raison"],
         )
+    elif actif == "banque_flotte":
+        saisie = (saisies or {}).get("banque_flotte")
+        contexte.update(  # ce qui vient d'être tapé est gardé si c'était refusé
+            lunes_connues=banque_flotte.lunes_connues(), navires=banque_flotte.NAVIRES, bf=banque_flotte.valeurs_formulaire(saisie),
+            journal_bf=banque_flotte.journal, suspension_bf=banque_flotte.suspension["raison"],
+        )
     elif actif == "planning":
         saisie = (saisies or {}).get("planning")
         contexte.update(  # ce qui vient d'être tapé est gardé si c'était refusé
@@ -297,6 +303,7 @@ def _de_quoi_passer(fonction_id: str) -> bool:
         "decouverte_vie": decouverte_vie.a_lancer,
         "import_export": import_export.a_lancer,
         "ferrailleur": ferrailleur.a_lancer,
+        "banque_flotte": banque_flotte.a_lancer,
     }[fonction_id]()
 
 
@@ -390,6 +397,22 @@ async def enregistrer_ferrailleur(request: Request):
         return _page_reglages(request, saisies={"ferrailleur": saisie}, erreurs={"ferrailleur": e.messages},
                               code=400, actif="ferrailleur")
     return RedirectResponse("/reglages?section=ferrailleur&ok=enregistre", status_code=303)
+
+
+@app.post("/reglages/banque_flotte")
+async def enregistrer_banque_flotte(request: Request):
+    """Enregistre les lunes du trajet, les types de vaisseaux de la banque et « même hors planning » (l'interrupteur et le délai sont dans la carte du haut)."""
+    formulaire = await request.form()
+    saisie = {
+        "lunes": [str(v) for v in formulaire.getlist("lune")], "vaisseaux": [str(v) for v in formulaire.getlist("navire")],
+        "hors_planning": formulaire.get("hors_planning") == "1",
+    }
+    try:
+        banque_flotte.enregistrer(saisie["lunes"], saisie["vaisseaux"], saisie["hors_planning"])
+    except reglages.ErreurReglages as e:
+        return _page_reglages(request, saisies={"banque_flotte": saisie}, erreurs={"banque_flotte": e.messages},
+                              code=400, actif="banque_flotte")
+    return RedirectResponse("/reglages?section=banque_flotte&ok=enregistre", status_code=303)
 
 
 @app.post("/reglages/recherche")

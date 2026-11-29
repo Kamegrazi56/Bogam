@@ -288,6 +288,51 @@
       {% if journal_fe %}<ul class="journal">{% for ligne in journal_fe %}<li>{{ ligne }}</li>{% endfor %}</ul>
       {% else %}<small>Rien pour l'instant.</small>{% endif %}
     </section>
+    {% elif sec.id == "banque_flotte" %}
+    <section class="carte" id="banque_flotte">
+      <small>La « banque » est votre grosse flotte qui vole de lune à lune pour protéger vos ressources : tant qu'elle vole de lune à lune,
+        un autre joueur ne peut ni la voir ni voir son chargement. Bogam regarde les lunes choisies ci-dessous : dès que des vaisseaux des types cochés sont
+        arrivés sur l'une d'elles, il les renvoie (mission « Stationner », avec tout le métal, le cristal et le deutérium que le jeu permet de charger) vers
+        la lune <strong>suivante de la liste</strong> ; la dernière renvoie vers la première. La destination est toujours une lune, jamais une planète.
+        Les vaisseaux d'un type non coché restent sur place. Une flotte envoyée peut être rappelée, mais ne se rattrape pas autrement : vérifiez vos choix.</small>
+      {% if suspension_bf %}<p class="etat erreur">Suspendue : {{ suspension_bf }} Enregistrez ce formulaire pour relancer.</p>{% endif %}
+      {% if erreurs.get(sec.id) %}
+      <ul class="etat erreur">{% for e in erreurs[sec.id] %}<li>{{ e }}</li>{% endfor %}</ul>
+      <p class="etat erreur">Rien n'a été enregistré.</p>
+      {% endif %}
+      <form method="post" action="/reglages/banque_flotte">
+        <h3>Lunes du trajet</h3>
+        {% if lunes_connues %}
+        <small>Cochez au moins deux lunes. L'ordre est celui de la liste.</small>
+        <div class="liste-planetes">
+          {% for m in lunes_connues %}
+          <label class="case"><input type="checkbox" name="lune" value="{{ m.cp }}" {% if m.cp in bf.lunes %}checked{% endif %}>
+            <span>{{ m.nom }} <small>{{ m.coord }}</small></span></label>
+          {% endfor %}
+        </div>
+        {% else %}
+        <small>Aucune lune connue : cliquez d'abord sur « Lire mes planètes dans le jeu » dans la page <a href="/reglages?section=constructions">Constructions</a>
+          (la lecture repère aussi les lunes).</small>
+        {% endif %}
+        <h3>Vaisseaux de la banque</h3>
+        <small>Cochez les types de vaisseaux de votre flotte banque : Bogam envoie <strong>tous</strong> ceux de ces types présents sur la lune.</small>
+        <div class="liste-planetes">
+          {% for ident, nom in navires %}
+          <label class="case"><input type="checkbox" name="navire" value="{{ ident }}" {% if ident in bf.vaisseaux %}checked{% endif %}>
+            <span>{{ nom }}</span></label>
+          {% endfor %}
+        </div>
+        <h3>Planning</h3>
+        <label class="case"><input type="checkbox" name="hors_planning" value="1" {% if bf.hors_planning %}checked{% endif %}>
+          <span>Agir aussi en dehors des plages du <a href="/reglages?section=planning">planning</a></span></label>
+        <small>Décoché : comme les autres fonctionnalités, la banque ne bouge que dans les plages du planning (si le planning est utilisé).
+          Coché : elle continue même hors des plages. Dans les deux cas, le bouton On/Off du bandeau l'arrête.</small>
+        <button type="submit">Enregistrer</button>
+      </form>
+      <h3>Journal</h3>
+      {% if journal_bf %}<ul class="journal">{% for ligne in journal_bf %}<li>{{ ligne }}</li>{% endfor %}</ul>
+      {% else %}<small>Rien pour l'instant.</small>{% endif %}
+    </section>
     {% elif sec.id == "recherche" %}
     <section class="carte" id="recherche">
       <small>Bogam lance les recherches ci-dessous jusqu'au niveau voulu. La file de recherche est commune à toutes les
