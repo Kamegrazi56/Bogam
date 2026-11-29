@@ -158,7 +158,9 @@ def choisir(lu: dict | None, coord: str, limite: int) -> tuple[list[int], str]:
                     if l.get("lien") and not _est_a_moi(l, lu.get("moi", "")) and isinstance(l.get("position"), int))
     if not libres:
         raisons = [l["raison"] for l in lu["lignes"] if l.get("raison")]
-        return [], "aucune position disponible" + (f" ({raisons[0].strip()})" if raisons else "")
+        if not raisons:  # ni lien ni pastille : la page n'est pas (ou pas entièrement) chargée, ou la découverte n'est pas proposée
+            return [], "le jeu ne propose aucune découverte sur cette page (chargement incomplet ou recherche non débloquée) : rien n'est fait"
+        return [], f"aucune position disponible ({raisons[0].strip()})"
     return libres[:limite], ""
 
 
@@ -205,9 +207,12 @@ async def passage(contexte, hote: str) -> int:
             await page.goto(construction.adresse_page(hote, "galaxy", cp), wait_until="load", timeout=45000)
             construction.verifier_jeu(page, hote)
             try:
-                await page.wait_for_selector("#galaxyContent .galaxyRow[id^=galaxyRow]", timeout=15000)
+                # OBSERVÉ (29/11/2026, premier essai réel du bot) : au chargement, les 15 lignes existent mais leurs cellules sont
+                # vides ; le jeu les remplit un instant après (requête `fetchSolarSystemData`). On attend donc les pastilles
+                # de découverte (lien ou « déjà en route »), pas seulement les lignes.
+                await page.wait_for_selector("#galaxyContent .cellAction .planetDiscoverIcons", state="attached", timeout=20000)
             except Exception:
-                pass  # la lecture suivante dira que la page n'a pas pu être lue
+                pass  # la lecture suivante dira que la découverte n'est pas proposée ou que la page n'est pas chargée
             lu = await lire_systeme(page)
             positions, raison = choisir(lu, coord, limite)
             if not positions:

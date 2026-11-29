@@ -3087,6 +3087,10 @@ def test_decouverte_vie_choisit_les_positions_libres_dans_l_ordre_sans_mes_plane
     assert d.choisir(lu, "[2:179:15]", 15) == ([1, 2, 3, 9], "")  # la position 15 (ma planète) n'est jamais visée
     positions, raison = d.choisir(_systeme(libres=()), "[2:179:15]", 3)
     assert positions == [] and "aucune position disponible" in raison and "déjà en route" in raison
+    vide = {"galaxie": 2, "systeme": 179, "moi": "KameGrazi", "avertissement": False,  # lignes présentes mais cellules encore vides
+            "lignes": [{"position": p, "lien": False, "joueur": "", "raison": ""} for p in range(1, 16)]}
+    positions, raison = d.choisir(vide, "[2:179:15]", 3)
+    assert positions == [] and "ne propose aucune découverte" in raison and "aucune position disponible" not in raison
 
 
 def test_decouverte_vie_ne_fait_rien_si_la_page_est_illisible_ou_sur_un_autre_systeme(client):
