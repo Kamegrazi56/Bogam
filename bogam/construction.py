@@ -115,6 +115,23 @@ async def _evaluer(page, script: str, argument=None):
             await page.wait_for_timeout(1000)
 
 
+async def recharger(page) -> None:
+    """Recharge la page affichée. OBSERVÉ (29/11/2026) : juste après le clic, le jeu navigue lui-même, et un `reload`
+    pendant ce temps échoue (« net::ERR_ABORTED »). On attend la fin du chargement, puis on rouvre l'adresse, avec 3 essais."""
+    for essai in range(3):
+        try:
+            await page.wait_for_load_state("load", timeout=20000)
+        except Exception:
+            pass
+        try:
+            await page.goto(page.url, wait_until="load", timeout=45000)
+            return
+        except Exception:
+            if essai == 2:
+                raise
+            await page.wait_for_timeout(1500)
+
+
 async def lire_planetes(page) -> list[dict]:
     """Planètes (pas les lunes) de la page de jeu ouverte : [{cp, nom, coord}]."""
     return await _evaluer(page, _SCRIPT_PLANETES)
@@ -362,20 +379,27 @@ async def passage(contexte, hote: str) -> int:
                 # On recharge la page pour lire l'état réel. OBSERVÉ (28/11/2026) : une amélioration de bas niveau dure
                 # environ 1 seconde ; la file est alors déjà libre et le niveau a monté (Centrale solaire 2 → 3), MAIS le
                 # jeu n'actualise parfois le niveau qu'à la requête suivante : on relit donc une seconde fois avant de conclure.
-                occupee, apres = False, None
-                for controle in range(2):
-                    await page.reload(wait_until="load", timeout=45000)
-                    verif = await lire_page(page)
-                    apres = next((b["niveau"] for b in verif["batiments"] if b["id"] == choix["id"]), None)
-                    occupee = verif["files"].get(FILE_DE_PAGE[nom_page]) == "occupee"
-                    if occupee or (apres is not None and apres > choix["niveau"]):
-                        break
-                    if controle == 0:
-                        await page.wait_for_timeout(3000)
+                occupee, apres, motif = False, None, ""
+                try:
+                    for controle in range(2):
+                        await recharger(page)
+                        verif = await lire_page(page)
+                        apres = next((b["niveau"] for b in verif["batiments"] if b["id"] == choix["id"]), None)
+                        occupee = verif["files"].get(FILE_DE_PAGE[nom_page]) == "occupee"
+                        if occupee or (apres is not None and apres > choix["niveau"]):
+                            break
+                        if controle == 0:
+                            await page.wait_for_timeout(3000)
+                except SessionPerdue:
+                    raise
+                except Exception as erreur:  # la vérification ne doit jamais interrompre le passage (le clic est fait)
+                    motif = (str(erreur).splitlines() or [""])[0][:100]
                 if occupee or (apres is not None and apres > choix["niveau"]):
                     lancees += 1
                     suite = "en cours" if occupee else f"terminée, niveau {apres}"
                     noter(f"{planete['nom']} ({TITRE_PAGE[nom_page]}) : construction lancée ({suite}) — {raison}.")
+                elif motif:
+                    noter(f"{planete['nom']} : clic sur {choix['nom']} fait, mais la vérification a échoué ({motif}) : à vérifier dans le jeu.")
                 else:
                     noter(f"{planete['nom']} : clic sur {choix['nom']} fait, mais ni construction en cours ni niveau en hausse : à vérifier dans le jeu.")
     finally:

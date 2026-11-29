@@ -1240,7 +1240,7 @@ def test_passage_clique_une_seule_fois_le_bon_bouton(client, monkeypatch):
         url = ""
 
         async def goto(self, url, **_): visitees.append(url); self.url = url
-        async def reload(self, **_): pass
+        async def wait_for_load_state(self, *_, **__): pass
         def locator(self, sel): return Bouton(sel)
         async def wait_for_timeout(self, _): pass
         async def close(self): pass
@@ -1552,7 +1552,7 @@ def test_passage_reconnait_une_construction_instantanee(client, monkeypatch):
     class Page:
         url = ""
         async def goto(self, url, **_): self.url = url
-        async def reload(self, **_): pass
+        async def wait_for_load_state(self, *_, **__): pass
         def locator(self, sel): return Bouton()
         async def wait_for_timeout(self, _): pass
         async def close(self): pass
@@ -1588,8 +1588,11 @@ def test_passage_relit_une_seconde_fois_quand_le_jeu_actualise_en_retard(client,
 
     class Page:
         url = ""
-        async def goto(self, url, **_): self.url = url
-        async def reload(self, **_): etat["rechargements"] += 1
+        async def goto(self, url, **_):
+            self.url = url
+            if etat["clique"]:
+                etat["rechargements"] += 1
+        async def wait_for_load_state(self, *_, **__): pass
         def locator(self, sel): return Bouton()
         async def wait_for_timeout(self, _): pass
         async def close(self): pass
@@ -1609,3 +1612,53 @@ def test_passage_relit_une_seconde_fois_quand_le_jeu_actualise_en_retard(client,
     assert asyncio.run(c.passage(Contexte(), "s1-fr.ogame.gameforge.com")) == 1
     assert etat["rechargements"] == 2
     assert any("construction lancée (terminée, niveau 4)" in l for l in c.journal)
+
+
+def test_verification_tolerante_quand_le_jeu_navigue_apres_le_clic(client, monkeypatch):
+    """OBSERVÉ (29/11/2026) : « Page.reload: net::ERR_ABORTED » juste après le clic. La construction avait réussi."""
+    import asyncio
+    from bogam import construction as c
+
+    c.journal.clear()
+    c._derniere_decision.clear()
+    c.enregistrer_catalogue([{**CATALOGUE_TEST[0], "batiments": [{"id": "4", "nom": "Centrale électrique solaire", "page": "supplies", "niveau": 4}]}])
+    c.enregistrer_objectifs(True, {"niveau-111-4": "5"})
+    etat = {"clique": False, "echecs": 1}
+
+    class Bouton:
+        async def count(self): return 1
+        async def click(self, timeout=0): etat["clique"] = True
+
+    class Page:
+        url = ""
+
+        async def goto(self, url, **_):
+            self.url = url
+            if etat["clique"] and etat["echecs"] > 0:
+                etat["echecs"] -= 1
+                raise RuntimeError("Page.goto: net::ERR_ABORTED; maybe frame was detached?")
+
+        async def wait_for_load_state(self, *_, **__): pass
+        async def wait_for_timeout(self, _): pass
+        def locator(self, sel): return Bouton()
+        async def close(self): pass
+
+    class Contexte:
+        async def new_page(self): return Page()
+
+    async def lire(page):
+        return {"batiments": [_bat("4", "Centrale électrique solaire", 5 if etat["clique"] else 4)], "files": {"batiments": "libre", "vie": "inconnue"}}
+
+    async def sans_pause(*_, **__): pass
+
+    monkeypatch.setattr(c, "lire_page", lire)
+    monkeypatch.setattr(c.humain, "pause", sans_pause)
+    # un premier rechargement échoue, le deuxième réussit : la construction est bien constatée
+    assert asyncio.run(c.passage(Contexte(), "s1-fr.ogame.gameforge.com")) == 1
+    assert any("construction lancée (terminée, niveau 5)" in l for l in c.journal)
+
+    # si le rechargement échoue toujours : pas d'exception, le passage continue et le journal le dit
+    c.journal.clear()
+    etat.update(clique=False, echecs=99)
+    assert asyncio.run(c.passage(Contexte(), "s1-fr.ogame.gameforge.com")) == 0
+    assert any("la vérification a échoué" in l and "à vérifier dans le jeu" in l for l in c.journal)
