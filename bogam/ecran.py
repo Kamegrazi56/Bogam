@@ -22,6 +22,7 @@ from urllib.parse import urlsplit
 from playwright.async_api import async_playwright
 
 from . import config, construction, expeditions, fonctionnalites, jeu, lancement, planning, recherche, recherche_vie, reglages
+from . import journal as journal_commun
 from .rapport import Enregistreur
 
 LARGEUR, HAUTEUR = 1280, 720
@@ -180,6 +181,8 @@ class Ecran:
                 self.lancement_etat = f"Lancement automatique du serveur « {nom} » : en attente de la connexion au lobby."
             if self.hote_jeu:  # un univers est ouvert : c'est fini (ou il l'était déjà, ouvert à la main)
                 self.lancement_etat = f"Serveur « {nom} » lancé automatiquement." if clics else ""
+                if clics:
+                    journal_commun.ajouter("Lancement du serveur", f"Serveur « {nom} » lancé automatiquement : le jeu est ouvert.")
                 return
             with contextlib.suppress(Exception):
                 if urlsplit(page.url).hostname != urlsplit(reglages.url_lobby()).hostname:
@@ -187,6 +190,7 @@ class Ecran:
             if await lancement.lancer(page, nom):
                 clics += 1
                 self.lancement_etat = f"Clic {clics} sur « Jouer » pour « {nom} » : en attente de l'ouverture du jeu."
+                journal_commun.ajouter("Lancement du serveur", f"Clic {clics} sur « Jouer » pour le serveur « {nom} ».")
                 await asyncio.sleep(APRES_CLIC)
         if self._contexte is contexte:
             if clics:
@@ -265,12 +269,12 @@ class Ecran:
                 "il s'arrête pour ne pas se disputer le jeu avec une autre connexion (la vôtre ?). "
                 "Fermez puis rouvrez le navigateur de cet onglet pour recommencer."
             )
-            construction.noter("Session de jeu perdue : relance refusée (trop de relances en 1 h).")
+            construction.noter("Session de jeu perdue : relance refusée (trop de relances en 1 h).", "Surveillance de la session")
             return False
         self._relances.append(maintenant)
         self.hote_jeu = None  # le lancement attend que le jeu se rouvre
         self.lancement_etat = f"Session de jeu perdue : relance automatique n°{len(self._relances)} du serveur « {nom} »."
-        construction.noter(f"Session de jeu perdue : relance automatique n°{len(self._relances)} du serveur « {nom} ».")
+        construction.noter(f"Session de jeu perdue : relance automatique n°{len(self._relances)} du serveur « {nom} ».", "Surveillance de la session")
         page = self._page
         if page is None or page.is_closed():
             return False

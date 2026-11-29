@@ -26,6 +26,7 @@ import time
 from datetime import datetime, timezone
 
 from . import construction, humain, reglages
+from . import journal as journal_commun
 
 PAGE = "lfresearch"
 BLOC_FILE = "productionboxlfresearchcomponent"
@@ -147,6 +148,7 @@ etat_lecture = {"texte": "", "en_cours": False}
 def noter(texte: str) -> None:
     journal.insert(0, time.strftime("%d/%m %H:%M") + " — " + texte)
     del journal[JOURNAL_MAX:]
+    journal_commun.ajouter("Recherches formes de vie", texte)
 
 
 # --- Décision (sans navigateur : facile à tester) -----------------------------------------------

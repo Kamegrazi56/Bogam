@@ -9,6 +9,7 @@ from fastapi.responses import PlainTextResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
 from . import config, construction, expeditions, fonctionnalites, jeu, lobby, planning, recherche, recherche_vie, reglages
+from . import journal as journal_commun
 from .ecran import decoder, ecran
 
 @contextlib.asynccontextmanager
@@ -44,6 +45,7 @@ def _retour(retour: str) -> str:
 def bouton_bot(etat: str = Form(""), retour: str = Form("/")):
     """Bouton On/Off du bandeau : `etat` = « on » ou « off »."""
     planning.regler_allume(etat == "on")
+    journal_commun.ajouter("Bot", "Bot allumé (bouton du bandeau)." if etat == "on" else "Bot éteint (bouton du bandeau).")
     return RedirectResponse(_retour(retour), status_code=303)
 
 
@@ -159,6 +161,19 @@ async def ecran_flux(websocket: WebSocket):
     finally:
         envoi.cancel()
         ecran.desabonner(file)
+
+
+# --- Onglet « Journal » : ce que le bot a fait ---------------------------------------
+
+
+@app.get("/journal")
+def page_journal(request: Request, source: str = ""):
+    sources = journal_commun.sources()
+    source = source if source in sources else ""  # une source inconnue = tout afficher
+    return modeles.TemplateResponse(
+        request, "journal.html",
+        {"onglet": "journal", "lignes": journal_commun.lignes(source), "sources": sources, "source": source, "maximum": journal_commun.MAX},
+    )
 
 
 # --- Onglet « Réglages » : fichiers JSON modifiables ---------------------------------
@@ -283,6 +298,7 @@ async def forcer_fonctionnalite(request: Request, fonction_id: str):
         return _page_reglages(request, erreurs={"": ["Il n'y a rien à faire : réglez d'abord les objectifs de cette fonctionnalité."]},
                               code=400, actif=fonction_id)
     fonctionnalites.forcer(fonction_id)
+    journal_commun.ajouter(f["titre"], "Passage forcé demandé (bouton « Forcer le passage »).")
     return RedirectResponse(f"/reglages?section={fonction_id}&ok=force", status_code=303)
 
 

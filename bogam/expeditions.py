@@ -27,6 +27,7 @@ soient enregistrés de nouveau ou que Bogam redémarre.
 import time
 
 from . import construction, humain, reglages
+from . import journal as journal_commun
 
 FICHIER = "expeditions.json"
 MISSION = 15  # OBSERVÉ : « Expédition »
@@ -164,6 +165,7 @@ _derniere_decision: dict[str, str] = {}
 def noter(texte: str) -> None:
     journal.insert(0, time.strftime("%d/%m %H:%M") + " — " + texte)
     del journal[JOURNAL_MAX:]
+    journal_commun.ajouter("Expéditions", texte)
 
 
 def suspendre(raison: str) -> None:

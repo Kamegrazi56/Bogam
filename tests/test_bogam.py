@@ -3230,3 +3230,91 @@ def test_forcer_reveille_la_surveillance(client, monkeypatch):
 
     asyncio.run(scenario())
     fonctionnalites.reinitialiser_suivi()
+
+
+# --- Onglet « Journal » (GRAZI-84) -------------------------------------------------------------
+
+
+def test_onglet_journal_dans_le_menu_et_vide_au_depart(client):
+    c, _, _ = client
+    page = c.get("/journal").text
+    assert 'href="/journal"' in page and "Rien pour l'instant" in page
+    assert 'href="/journal"' in c.get("/").text  # le lien est sur toutes les pages
+
+
+def test_le_journal_montre_les_actions_du_bot_la_plus_recente_d_abord(client):
+    from bogam import expeditions, journal, recherche
+
+    c, _, dossier = client
+    expeditions.noter("Planète A : expédition envoyée en position 16.")
+    recherche.noter("Planète B : recherche lancée.")
+    page = c.get("/journal").text
+    assert "Planète A : expédition envoyée" in page and "Planète B : recherche lancée" in page
+    assert page.index("Planète B") < page.index("Planète A")  # la plus récente d'abord
+    assert {l["source"] for l in journal.lignes()} == {"Expéditions", "Recherche"}
+    assert (dossier / "journal.json").exists()
+
+
+def test_le_journal_se_filtre_par_fonctionnalite_et_ignore_une_source_inconnue(client):
+    from bogam import expeditions, recherche
+
+    c, _, _ = client
+    expeditions.noter("ligne-expe")
+    recherche.noter("ligne-rech")
+    page = c.get("/journal?source=Expéditions").text
+    assert "ligne-expe" in page and "ligne-rech" not in page
+    toutes = c.get("/journal?source=n-importe-quoi").text
+    assert "ligne-expe" in toutes and "ligne-rech" in toutes
+
+
+def test_le_journal_survit_a_un_redemarrage_et_est_limite(client):
+    from bogam import journal
+
+    _, _, dossier = client
+    for i in range(journal.MAX + 20):
+        journal.ajouter("Bot", f"ligne {i}")
+    assert len(journal.lignes()) == journal.MAX and journal.lignes()[0]["texte"] == f"ligne {journal.MAX + 19}"
+    journal._lignes = None  # comme après un redémarrage : on relit le fichier
+    assert len(journal.lignes()) == journal.MAX and journal.lignes()[0]["texte"] == f"ligne {journal.MAX + 19}"
+    (dossier / "journal.json").write_text("pas du json", encoding="utf-8")
+    journal._lignes = None
+    assert journal.lignes() == []  # un fichier abîmé ne fait pas tomber Bogam
+
+
+def test_le_journal_echappe_le_texte(client):
+    from bogam import journal
+
+    c, _, _ = client
+    journal.ajouter("Bot", "<script>alert(1)</script>")
+    page = c.get("/journal").text
+    assert "<script>alert(1)</script>" not in page and "&lt;script&gt;" in page
+
+
+def test_bouton_bot_et_passage_force_sont_notes_au_journal(client, monkeypatch):
+    from bogam import construction, journal
+
+    c, appli, _ = client
+    c.post("/bot", data={"etat": "off"})
+    c.post("/bot", data={"etat": "on"})
+    textes = [l["texte"] for l in journal.lignes() if l["source"] == "Bot"]
+    assert textes == ["Bot allumé (bouton du bandeau).", "Bot éteint (bouton du bandeau)."]
+    construction.enregistrer_catalogue(CATALOGUE_TEST)
+    construction.enregistrer_objectifs(True, {"niveau-111-1": "50"})
+    _jeu_ouvert(appli, monkeypatch)
+    c.post("/reglages/fonctionnalites/constructions/forcer")
+    assert any(l["source"] == "Constructions" and "Passage forcé demandé" in l["texte"] for l in journal.lignes())
+    from bogam import fonctionnalites
+    fonctionnalites.reinitialiser_suivi()
+
+
+def test_un_passage_termine_est_note_mais_pas_la_verification_de_routine(client):
+    from bogam import fonctionnalites as f, journal
+
+    f.noter_passage("expeditions", "2 expédition(s) envoyée(s)")
+    f.noter_passage("surveillance", "session valide")
+    f.noter_passage("surveillance", "session perdue : relance du serveur")
+    textes = [(l["source"], l["texte"]) for l in journal.lignes()]
+    assert ("Expéditions", "Passage terminé : 2 expédition(s) envoyée(s).") in textes
+    assert ("Surveillance de la session", "Passage terminé : session perdue : relance du serveur.") in textes
+    assert not any("session valide" in t for _, t in textes)
+    f.reinitialiser_suivi()

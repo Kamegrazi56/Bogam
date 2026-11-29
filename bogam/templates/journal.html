@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block classe %}large{% endblock %}
+{% block contenu %}
+  <section class="carte">
+    <h2>Journal</h2>
+    <p class="sous-titre">Ce que Bogam a fait, de la plus récente à la plus ancienne ({{ maximum }} dernières lignes gardées).</p>
+    <form method="get" action="/journal" class="filtre-journal">
+      <label for="source-journal">Afficher</label>
+      <select id="source-journal" name="source" onchange="this.form.submit()">
+        <option value="">Toutes les actions</option>
+        {% for s in sources %}<option value="{{ s }}" {{ 'selected' if s == source }}>{{ s }}</option>{% endfor %}
+      </select>
+      <noscript><button type="submit">Afficher</button></noscript>
+      <a href="/journal{{ '?source=' ~ (source | urlencode) if source }}">Actualiser</a>
+    </form>
+    {% if lignes %}
+    <table class="tableau-journal">
+      <thead><tr><th scope="col">Quand</th><th scope="col">Fonctionnalité</th><th scope="col">Ce qui s'est passé</th></tr></thead>
+      <tbody>
+      {% for l in lignes %}<tr><td class="quand">{{ l.heure }}</td><td>{{ l.source }}</td><td>{{ l.texte }}</td></tr>{% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p><small>Rien pour l'instant : le journal se remplit quand le bot agit.</small></p>
+    {% endif %}
+  </section>
+  <style>
+    .filtre-journal { display: flex; align-items: center; gap: .8rem; flex-wrap: wrap; margin: .8rem 0; }
+    .filtre-journal label { margin: 0; }
+    .filtre-journal select { padding: .45rem .6rem; border-radius: 8px; border: 1px solid var(--bordure); background: var(--champ); color: inherit; font: inherit; }
+    .filtre-journal button { margin: 0; }
+    .tableau-journal { width: 100%; border-collapse: collapse; }
+    .tableau-journal th, .tableau-journal td { text-align: left; padding: .45rem .6rem; border-bottom: 1px solid var(--bordure); vertical-align: top; }
+    .tableau-journal th { color: var(--discret); font-weight: 600; }
+    .tableau-journal .quand { white-space: nowrap; color: var(--discret); }
+  </style>
+{% endblock %}

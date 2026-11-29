@@ -23,6 +23,7 @@ Les lunes ne sont pas gérées.
 import time
 
 from . import construction, humain, reglages
+from . import journal as journal_commun
 
 FICHIER = "recherche.json"
 BLOC_FILE = "productionboxresearchcomponent"
@@ -129,6 +130,7 @@ _derniere_decision: dict[str, str] = {}
 def noter(texte: str) -> None:
     journal.insert(0, time.strftime("%d/%m %H:%M") + " — " + texte)
     del journal[JOURNAL_MAX:]
+    journal_commun.ajouter("Recherche", texte)
 
 
 def _noter_si_change(cle: str, texte: str) -> None:

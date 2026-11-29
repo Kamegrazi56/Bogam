@@ -26,6 +26,7 @@ import random
 import time
 
 from . import construction, planning, reglages
+from . import journal as journal_commun
 
 FICHIER = "fonctionnalites.json"
 DELAI_MIN = 60  # secondes : 1 minute
@@ -222,6 +223,8 @@ def planifier(fonction_id: str, dans_secondes: float) -> None:
 def noter_passage(fonction_id: str, resume: str) -> None:
     """Note qu'un passage vient d'avoir lieu, et ce qu'il a fait."""
     _suivi.setdefault(fonction_id, {}).update(dernier=time.time(), resume=resume)
+    if not (fonction_id == "surveillance" and resume == "session valide"):  # la vérification de routine ne remplit pas le journal
+        journal_commun.ajouter(fonctionnalite(fonction_id)["titre"], f"Passage terminé : {resume}.")
 
 
 def _duree(secondes: float) -> str:

@@ -54,6 +54,16 @@ Attention : l'interface web n'a pas de mot de passe ; toute personne qui peut ou
 le port 1020 peut voir et piloter ce navigateur. Bogam est prévu pour un réseau local :
 ne pas exposer ce port sur Internet.
 
+## Onglet « Journal »
+
+L'onglet **Journal** (`/journal`) liste ce que Bogam a fait, de la plus récente à la plus ancienne :
+constructions, recherches, expéditions lancées, clics de lancement du serveur, session perdue et relance,
+passages terminés, bouton BOT On/Off et « Forcer le passage ». Un menu permet de n'afficher qu'une fonctionnalité.
+La vérification de routine « session valide » n'est pas écrite (elle remplirait le journal pour rien).
+
+Les 500 dernières lignes sont gardées dans `/data/journal.json` : elles survivent à un redémarrage du conteneur.
+La page se met à jour au rechargement (lien « Actualiser »). Le journal de chaque fonctionnalité, dans Réglages, existe toujours.
+
 ## Onglet « Réglages »
 
 L'onglet **Réglages** (`/reglages`) est un formulaire : on remplit des champs, puis on

@@ -30,6 +30,7 @@ from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
 from . import config, humain, reglages
+from . import journal as journal_commun
 
 PAGES = (
     ("supplies", "Ressources", "batiments"),
@@ -307,9 +308,10 @@ _derniere_decision: dict[tuple[str, str], str] = {}  # (planète, page) -> derni
 etat_lecture = {"texte": "", "en_cours": False}
 
 
-def noter(texte: str) -> None:
+def noter(texte: str, source: str = "Constructions") -> None:
     journal.insert(0, time.strftime("%d/%m %H:%M") + " — " + texte)
     del journal[JOURNAL_MAX:]
+    journal_commun.ajouter(source, texte)
 
 
 # --- Actions dans le jeu ----------------------------------------------------------------
