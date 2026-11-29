@@ -8,7 +8,7 @@ from fastapi import FastAPI, Form, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import PlainTextResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from . import config, construction, expeditions, fonctionnalites, jeu, lobby, planning, reglages
+from . import config, construction, expeditions, fonctionnalites, jeu, lobby, planning, recherche, reglages
 from .ecran import decoder, ecran
 
 @contextlib.asynccontextmanager
@@ -197,6 +197,13 @@ def _page_reglages(request: Request, saisies: dict | None = None, erreurs: dict 
             exp=expeditions.valeurs_formulaire(saisie["navires"] if saisie else None, saisie["planetes"] if saisie else None),
             slots=expeditions.etat_slots, suspension=expeditions.suspension["raison"], journal_exp=expeditions.journal,
         )
+    elif actif == "recherche":
+        saisie = (saisies or {}).get("recherche")
+        contexte.update(  # ce qui vient d'être tapé est gardé si c'était refusé
+            technologies=recherche.TECHNOLOGIES, planetes_connues=recherche.planetes_connues(), niveau_max=recherche.NIVEAU_MAX,
+            rech=recherche.valeurs_formulaire(saisie["niveaux"] if saisie else None, saisie["planetes"] if saisie else None),
+            niveaux_lus=recherche.etat_niveaux, journal_rech=recherche.journal,
+        )
     elif actif == "planning":
         saisie = (saisies or {}).get("planning")
         contexte.update(  # ce qui vient d'être tapé est gardé si c'était refusé
@@ -265,6 +272,20 @@ async def enregistrer_expeditions(request: Request):
         return _page_reglages(request, saisies={"expeditions": {"navires": navires, "planetes": planetes}},
                               erreurs={"expeditions": e.messages}, code=400, actif="expeditions")
     return RedirectResponse("/reglages?section=expeditions&ok=enregistre", status_code=303)
+
+
+@app.post("/reglages/recherche")
+async def enregistrer_recherche(request: Request):
+    """Enregistre les niveaux voulus et les planètes à utiliser (l'interrupteur et le délai sont dans la carte du haut)."""
+    formulaire = await request.form()
+    niveaux = {k: str(v) for k, v in formulaire.items() if k.startswith("niveau-")}
+    planetes = [str(v) for v in formulaire.getlist("planete")]
+    try:
+        recherche.enregistrer(niveaux, planetes)
+    except reglages.ErreurReglages as e:
+        return _page_reglages(request, saisies={"recherche": {"niveaux": niveaux, "planetes": planetes}},
+                              erreurs={"recherche": e.messages}, code=400, actif="recherche")
+    return RedirectResponse("/reglages?section=recherche&ok=enregistre", status_code=303)
 
 
 @app.post("/reglages/constructions/lire")

@@ -72,10 +72,10 @@ Connexion (`identifiants.json`, `session.json`) et ne sont pas affichés dans R�
 ### Interrupteur et délai aléatoire de chaque fonctionnalité
 
 Chaque fonctionnalité qui tourne en arrière-plan a **sa propre page** dans *Réglages* (menu de gauche) :
-*Lancement du serveur*, *Surveillance de la session*, *Constructions* et *Expéditions*. En haut à droite de chaque page, une
+*Lancement du serveur*, *Surveillance de la session*, *Constructions*, *Expéditions* et *Recherche*. En haut à droite de chaque page, une
 **carte** réunit :
 - l'**interrupteur** (Activée / Éteinte) ;
-- pour la surveillance et les constructions, le délai **aléatoire** : « *Relancer toutes les X h Y min à X h Y min* ».
+- pour la surveillance, les constructions, les expéditions et la recherche, le délai **aléatoire** : « *Relancer toutes les X h Y min à X h Y min* ».
   Entre deux passages, Bogam attend une durée tirée au hasard entre ces deux bornes ; même valeur aux deux = délai fixe.
   Heures entières (0 à 24), minutes de 0 à 59 ; au moins 1 minute, au plus 24 h ; le minimum ne peut pas dépasser le maximum ;
 - le **prochain passage** et le **dernier passage** avec ce qu'il a fait (par ex. « 0 construction(s) lancée(s) »,
@@ -89,6 +89,7 @@ On clique sur *Enregistrer* dans la carte ; une saisie refusée n'écrit rien et
 | Surveillance de la session | pas de vérification ni de relance (la relance passe par le lancement : il doit être allumé aussi) | réglable | allumée, 1 min |
 | Constructions | rien n'est construit (la lecture des planètes reste possible) | réglable | éteintes, 5 min |
 | Expéditions | aucune flotte n'est envoyée | réglable | éteintes, 10 min |
+| Recherche | aucune recherche n'est lancée | réglable | éteinte, 10 min |
 
 Les valeurs par défaut reprennent le fonctionnement d'avant (délais fixes). Un réglage est pris en compte au passage
 suivant, sans redémarrage. Après un échec d'un passage de construction, le nouvel essai a lieu au bout du délai tiré,
@@ -189,6 +190,22 @@ Le temps d'expédition reste celui proposé par le jeu (1 h). Rien n'est envoyé
 (vaisseaux saisis, destination, mission Expédition possible) ; au moindre doute il n'envoie rien et le dit dans le journal.
 Après un envoi il relit les compteurs : s'ils n'ont pas augmenté, ou en cas d'erreur pendant l'envoi, il se **suspend** (plus aucun envoi)
 jusqu'à ce que vous enregistriez de nouveau le formulaire, ou qu'il redémarre. Les réglages sont dans `/data/reglages/expeditions.json`.
+
+### Recherche automatique (Réglages → Recherche)
+
+Bogam lance les recherches jusqu'au niveau que vous avez réglé. **La recherche est commune à toutes les planètes** : il n'y a
+qu'une file pour tout le compte. Si une recherche est en cours, elle l'est pour toutes les planètes, et Bogam n'en lance pas
+une autre (même si le jeu laisse encore voir les boutons).
+
+À régler dans la page :
+- l'**interrupteur** et le **délai aléatoire** entre deux passages (carte en haut) ;
+- le **niveau voulu** pour chacune des 16 recherches (case vide : pas d'objectif). Elles sont traitées de haut en bas ;
+- les **planètes à utiliser** (cases à cocher, comme pour les expéditions). Les ressources d'une recherche sont prises sur la
+  planète choisie : Bogam essaie les planètes cochées dans l'ordre de la liste et lance la première recherche que le jeu autorise.
+
+À chaque passage, si la file est libre, Bogam lance **une seule** recherche (le bouton « Rechercher », jamais le bouton « +5 »),
+recharge la page et vérifie qu'une recherche est bien en cours. Planètes seulement (pas les lunes). Rien n'est lancé hors des plages
+du planning ou bouton sur Off. Les réglages sont dans `/data/reglages/recherche.json`.
 
 ## Onglet « Jeu » (expérimental)
 
