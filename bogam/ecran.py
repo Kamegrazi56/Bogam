@@ -21,7 +21,7 @@ from urllib.parse import urlsplit
 
 from playwright.async_api import async_playwright
 
-from . import config, construction, expeditions, fonctionnalites, jeu, lancement, planning, recherche, reglages
+from . import config, construction, expeditions, fonctionnalites, jeu, lancement, planning, recherche, recherche_vie, reglages
 from .rapport import Enregistreur
 
 LARGEUR, HAUTEUR = 1280, 720
@@ -61,6 +61,7 @@ class Ecran:
         self._taches: set[asyncio.Task] = set()
         self._relances: list[float] = []  # instants (monotonic) des relances automatiques récentes
         self._lecture_demandee = False  # l'utilisateur a demandé de lire ses planètes (Réglages → Constructions)
+        self._lecture_vie_demandee = False  # idem pour les recherches de formes de vie (Réglages → Recherches formes de vie)
         self._verrou_construction = asyncio.Lock()  # une lecture ou un passage à la fois
 
     @property
@@ -92,6 +93,7 @@ class Ecran:
                 self._lancer(self._boucle_constructions(self._contexte))
                 self._lancer(self._boucle_expeditions(self._contexte))
                 self._lancer(self._boucle_recherche(self._contexte))
+                self._lancer(self._boucle_recherche_vie(self._contexte))
                 self._lancer(self._boucle_surveillance(self._contexte))
                 # Le jeu s'ouvre dans un nouvel onglet : on suit toujours le dernier ouvert.
                 self._contexte.on("page", lambda page: (self._suivre_reseau(page), self._lancer(self._activer(page))))
@@ -280,6 +282,14 @@ class Ecran:
         construction.etat_lecture["texte"] = "Lecture demandée : elle démarre dans quelques secondes."
         return True
 
+    def demander_lecture_vie(self) -> bool:
+        """Demande la lecture des recherches de formes de vie. Faux si le jeu n'est pas ouvert dans le navigateur."""
+        if not (self.actif and self.hote_jeu):
+            return False
+        self._lecture_vie_demandee = True
+        recherche_vie.etat_lecture["texte"] = "Lecture demandée : elle démarre dans quelques secondes."
+        return True
+
     async def _contexte_jeu(self):
         """Un second contexte avec la même session : le travail automatique n'utilise pas l'écran de l'utilisateur."""
         etat = await self._contexte.storage_state()
@@ -406,6 +416,58 @@ class Ecran:
                     attente = min(attente, RETOUR_APRES_ECHEC) if echec else attente
                     prochain = time.monotonic() + attente
                     fonctionnalites.planifier("recherche", attente)
+                    if secondaire is not None:
+                        with contextlib.suppress(Exception):
+                            await secondaire.close()
+
+    async def _boucle_recherche_vie(self, contexte) -> None:
+        """Lecture des recherches de formes de vie à la demande, puis lancement automatique (si l'interrupteur est allumé).
+
+        Partage le verrou des constructions : jamais deux travaux automatiques en même temps sur la même session."""
+        prochain = 0.0  # instant (monotonic) du prochain passage : le premier a lieu tout de suite
+        while self._contexte is contexte and contexte is not None:
+            await asyncio.sleep(VEILLE_CONSTRUCTION)
+            hote = self.hote_jeu
+            if self._contexte is not contexte or not hote or self._verrou_construction.locked():
+                continue
+            lecture = self._lecture_vie_demandee
+            # Les passages automatiques attendent que le bot ait le droit d'agir ; une lecture demandée à la main passe toujours.
+            if not lecture and (time.monotonic() < prochain or not fonctionnalites.actif("recherche_vie")
+                                or not recherche_vie.a_lancer() or not planning.en_marche()):
+                continue
+            async with self._verrou_construction:
+                self._lecture_vie_demandee = False
+                secondaire = None
+                echec = False
+                try:
+                    secondaire = await self._contexte_jeu()
+                    if lecture:
+                        recherche_vie.etat_lecture["en_cours"] = True
+                        n = await recherche_vie.lire_tout(secondaire, hote)
+                        recherche_vie.etat_lecture["texte"] = f"{n} planète(s) lue(s) dans le jeu."
+                        recherche_vie.noter(f"Lecture des recherches : {n} planète(s).")
+                    else:
+                        lancees = await recherche_vie.passage(secondaire, hote)
+                        fonctionnalites.noter_passage("recherche_vie", f"{lancees} recherche(s) lancée(s)")
+                except construction.SessionPerdue:
+                    echec = True
+                    if not lecture:
+                        fonctionnalites.noter_passage("recherche_vie", "session de jeu perdue, rien fait")
+                    recherche_vie.etat_lecture["texte"] = "Session de jeu perdue : en attente de la relance automatique."
+                    recherche_vie.noter("Session de jeu perdue : rien n'a été fait, la relance automatique s'en charge.")
+                except Exception as erreur:  # on réessaiera au prochain passage
+                    echec = True
+                    motif = (str(erreur).splitlines() or [""])[0][:120]
+                    recherche_vie.etat_lecture["texte"] = f"La lecture ou le passage a échoué ({type(erreur).__name__})."
+                    recherche_vie.noter(f"Échec ({type(erreur).__name__} : {motif}) : nouvel essai plus tard.")
+                    if not lecture:
+                        fonctionnalites.noter_passage("recherche_vie", f"échec ({type(erreur).__name__}), nouvel essai plus tard")
+                finally:
+                    recherche_vie.etat_lecture["en_cours"] = False
+                    attente = fonctionnalites.delai("recherche_vie")  # tiré au hasard dans l'intervalle réglé
+                    attente = min(attente, RETOUR_APRES_ECHEC) if echec else attente
+                    prochain = time.monotonic() + attente
+                    fonctionnalites.planifier("recherche_vie", attente)
                     if secondaire is not None:
                         with contextlib.suppress(Exception):
                             await secondaire.close()

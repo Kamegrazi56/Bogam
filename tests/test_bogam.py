@@ -2743,3 +2743,291 @@ def test_recherche_la_boucle_respecte_l_interrupteur_et_le_delai(client, monkeyp
     assert passages == ["s288-fr.ogame.gameforge.com"]  # un seul : le délai de 100 s n'est pas écoulé
     assert fonctionnalites._suivi["recherche"]["resume"] == "1 recherche(s) lancée(s)"
     fonctionnalites.reinitialiser_suivi()
+
+
+# --- Recherches de formes de vie, une file par planète (GRAZI-80) ------------------------------
+
+
+def _rv(ident, nom, niveau, statut="on", bouton=True):
+    return {"id": ident, "nom": nom, "niveau": niveau, "statut": statut, "bouton": bouton}
+
+
+CATALOGUE_VIE = [
+    {"cp": "1", "nom": "G2-98", "coord": "[2:98:15]", "recherches": [
+        {"id": "14204", "nom": "Faisceau", "niveau": 13}, {"id": "12216", "nom": "Bouclier", "niveau": 7}]},
+    {"cp": "2", "nom": "Colonie", "coord": "[2:179:15]", "recherches": [
+        {"id": "13209", "nom": "Révision croiseur", "niveau": 0}, {"id": "14204", "nom": "Faisceau", "niveau": 13}]},
+]
+
+
+def test_recherche_vie_choisit_dans_l_ordre_de_la_page_sous_l_objectif(client):
+    from bogam import recherche_vie as v
+
+    page = [_rv("14204", "Faisceau", 13), _rv("12216", "Bouclier", 7)]
+    choix, raison = v.choisir(page, {"14204": 14, "12216": 9}, "libre")
+    assert choix["id"] == "14204" and "13 → 14" in raison
+    choix, _ = v.choisir(page, {"14204": 13, "12216": 9}, "libre")  # le premier est à son objectif
+    assert choix["id"] == "12216"
+
+
+def test_recherche_vie_ne_lance_rien_si_la_file_de_la_planete_est_occupee_meme_si_le_bouton_est_la(client):
+    """OBSERVÉ : pendant une recherche, les autres gardent data-status="on" et leur bouton."""
+    from bogam import recherche_vie as v
+
+    page = [_rv("14204", "Faisceau", 13)]
+    assert v.choisir(page, {"14204": 20}, "occupee")[0] is None
+    assert v.choisir(page, {"14204": 20}, "inconnue")[0] is None  # file illisible : on ne tente rien
+    assert "atteints" in v.choisir(page, {"14204": 13}, "libre")[1]
+    choix, raison = v.choisir([_rv("14204", "Faisceau", 13, "disabled", False)], {"14204": 20}, "libre")
+    assert choix is None and "pas assez de ressources" in raison
+
+
+def test_recherche_vie_objectifs_enregistres_relus_et_valeurs_invalides_refusees(client):
+    import pytest
+    from bogam import construction as c, recherche_vie as v, reglages
+
+    v.enregistrer_catalogue(CATALOGUE_VIE)
+    v.enregistrer_objectifs({"niveau-1-14204": "15", "niveau-2-13209": "", "niveau-9-14204": "5", "niveau-1-99999": "5", "autre": "3"})
+    assert v.objectifs() == {"1": {"14204": 15}}  # case vide, planète et recherche inconnues : ignorées
+    assert v.a_lancer()
+    with pytest.raises(reglages.ErreurReglages) as e:
+        v.enregistrer_objectifs({"niveau-1-14204": "beaucoup"})
+    assert "Faisceau" in e.value.messages[0]
+    assert v.objectifs() == {"1": {"14204": 15}}  # rien n'a été modifié
+    c._ecrire(v.FICHIER_OBJECTIFS, {"planetes": {"1": {"14204": 0, "12216": "x", "13209": True, "5": 500}, "2": "n'importe quoi"}})
+    assert v.objectifs() == {} and not v.a_lancer()
+
+
+def test_recherche_vie_matrice_une_ligne_par_recherche_et_cellule_vide_si_absente(client):
+    from bogam import recherche_vie as v
+
+    m = v.matrice({"planetes": CATALOGUE_VIE}, {"1": {"14204": 15}}, {"niveau-2-13209": "abc"})
+    assert [p["cp"] for p in m["planetes"]] == ["1", "2"]
+    lignes = m["groupes"][0]["lignes"]
+    assert [l["id"] for l in lignes] == ["14204", "13209", "12216"]  # rang dans la page (…04, …09, …16)
+    assert [c["objectif"] if c else None for c in lignes[0]["cellules"]] == [15, ""]
+    assert lignes[1]["cellules"][0] is None and lignes[2]["cellules"][1] is None
+    assert lignes[1]["cellules"][1]["objectif"] == "abc"  # saisie refusée gardée à l'écran
+    assert v.matrice({"planetes": []}, {})["groupes"] == []
+
+
+class _PageVie:
+    """Fausse page : `etats` = lectures successives ; enregistre les clics et les adresses ouvertes."""
+
+    def __init__(self, etats, clics):
+        self.etats, self.clics, self.adresses, self.url = iter(etats), clics, [], "https://s1-fr.ogame.gameforge.com/game/index.php"
+
+    async def goto(self, adresse, **_): self.adresses.append(adresse)
+    async def wait_for_timeout(self, _): pass
+    async def close(self): pass
+
+    def locator(self, selecteur):
+        page = self
+
+        class L:
+            async def count(self): return 1
+            async def click(self, **_): page.clics.append((page.adresses[-1].rsplit("cp=", 1)[-1], selecteur))
+
+        return L()
+
+
+class _ContexteVie:
+    def __init__(self, etats):
+        self.clics = []
+        self.page = _PageVie(etats, self.clics)
+
+    async def new_page(self): return self.page
+
+
+def _preparer_vie(monkeypatch, etats, objectifs):
+    from bogam import recherche_vie as v
+
+    v.journal.clear(); v._derniere_decision.clear()
+    v.enregistrer_catalogue(CATALOGUE_VIE)
+    v.enregistrer_objectifs(objectifs)
+    contexte = _ContexteVie(etats)
+
+    async def lire(page): return next(page.etats)
+    async def sans_pause(*_, **__): pass
+    async def recharger(page): pass
+
+    monkeypatch.setattr(v, "lire_page", lire)
+    monkeypatch.setattr(v.humain, "pause", sans_pause)
+    monkeypatch.setattr(v.construction, "recharger", recharger)
+    return contexte
+
+
+def test_recherche_vie_passage_lance_une_recherche_par_planete_et_verifie(client, monkeypatch):
+    import asyncio
+    from bogam import recherche_vie as v
+
+    contexte = _preparer_vie(monkeypatch, [
+        {"recherches": [_rv("14204", "Faisceau", 13), _rv("12216", "Bouclier", 7)], "file": "libre"},  # planète 1, avant le clic
+        {"recherches": [_rv("14204", "Faisceau", 13, "active"), _rv("12216", "Bouclier", 7)], "file": "occupee"},  # après
+        {"recherches": [_rv("13209", "Révision croiseur", 0)], "file": "libre"},  # planète 2, avant le clic
+        {"recherches": [_rv("13209", "Révision croiseur", 0, "active")], "file": "occupee"},  # après
+    ], {"niveau-1-14204": "14", "niveau-1-12216": "9", "niveau-2-13209": "1"})
+    assert asyncio.run(v.passage(contexte, "s1-fr.ogame.gameforge.com")) == 2  # files indépendantes : une par planète
+    assert contexte.clics == [("1", "li.technology[data-technology='14204'] button.upgrade"),
+                              ("2", "li.technology[data-technology='13209'] button.upgrade")]  # jamais le bouton « +5 »
+    assert sum("recherche lancée (en cours)" in ligne for ligne in v.journal) == 2
+    assert "component=lfresearch&cp=1" in contexte.page.adresses[1]
+
+
+def test_recherche_vie_passage_planete_occupee_n_empeche_pas_les_autres(client, monkeypatch):
+    import asyncio
+    from bogam import recherche_vie as v
+
+    contexte = _preparer_vie(monkeypatch, [
+        {"recherches": [_rv("14204", "Faisceau", 13)], "file": "occupee"},  # planète 1 : déjà une recherche
+        {"recherches": [_rv("13209", "Révision croiseur", 0)], "file": "libre"},  # planète 2 : libre
+        {"recherches": [_rv("13209", "Révision croiseur", 0, "active")], "file": "occupee"},
+    ], {"niveau-1-14204": "20", "niveau-2-13209": "1"})
+    assert asyncio.run(v.passage(contexte, "s1-fr.ogame.gameforge.com")) == 1
+    assert [c[0] for c in contexte.clics] == ["2"]
+    assert any("G2-98 : rien à rechercher — une recherche est déjà en cours" in ligne for ligne in v.journal)
+
+
+def test_recherche_vie_passage_clic_sans_effet_signale_et_ligne_non_repetee(client, monkeypatch):
+    import asyncio
+    from bogam import recherche_vie as v
+
+    libre = {"recherches": [_rv("14204", "Faisceau", 13)], "file": "libre"}
+    contexte = _preparer_vie(monkeypatch, [libre, libre, libre], {"niveau-1-14204": "20"})
+    assert asyncio.run(v.passage(contexte, "s1-fr.ogame.gameforge.com")) == 0
+    assert len(contexte.clics) == 1 and any("à vérifier dans le jeu" in ligne for ligne in v.journal)
+    occupee = {"recherches": [_rv("14204", "Faisceau", 13)], "file": "occupee"}
+    contexte = _preparer_vie(monkeypatch, [occupee] * 3, {"niveau-1-14204": "20"})
+    for _ in range(3):
+        contexte.page.etats = iter([occupee])
+        asyncio.run(v.passage(contexte, "s1-fr.ogame.gameforge.com"))
+    assert sum("déjà en cours" in ligne for ligne in v.journal) == 1  # trois passages identiques : une seule ligne
+
+
+def test_recherche_vie_passage_session_perdue_remonte(client, monkeypatch):
+    import asyncio
+    import pytest
+    from bogam import recherche_vie as v
+
+    contexte = _preparer_vie(monkeypatch, [], {"niveau-1-14204": "20"})
+    contexte.page.url = "https://lobby.ogame.gameforge.com/"
+    with pytest.raises(v.construction.SessionPerdue):
+        asyncio.run(v.passage(contexte, "s1-fr.ogame.gameforge.com"))
+    with pytest.raises(v.construction.SessionPerdue):
+        asyncio.run(v.lire_tout(contexte, "s1-fr.ogame.gameforge.com"))
+
+
+def test_recherche_vie_lecture_enregistre_le_catalogue(client, monkeypatch):
+    import asyncio
+    from bogam import recherche_vie as v
+
+    contexte = _ContexteVie([
+        {"recherches": [_rv("14204", "Faisceau", 13), {**_rv("14205", "Sans niveau", None)}], "file": "libre"},
+        {"recherches": [_rv("13209", "Révision croiseur", 0)], "file": "libre"},
+    ])
+
+    async def lire(page): return next(page.etats)
+    async def planetes(page): return [{"cp": "1", "nom": "A", "coord": "[1:1:1]"}, {"cp": "2", "nom": "B", "coord": "[1:1:2]"}]
+    async def sans_pause(*_, **__): pass
+
+    monkeypatch.setattr(v, "lire_page", lire)
+    monkeypatch.setattr(v.construction, "lire_planetes", planetes)
+    monkeypatch.setattr(v.humain, "pause", sans_pause)
+    assert asyncio.run(v.lire_tout(contexte, "s1-fr.ogame.gameforge.com")) == 2
+    cat = v.catalogue()["planetes"]
+    assert [p["cp"] for p in cat] == ["1", "2"] and cat[0]["recherches"] == [{"id": "14204", "nom": "Faisceau", "niveau": 13}]
+    assert cat[1]["recherches"][0]["id"] == "13209" and v.catalogue()["lu_le"]
+
+
+def test_recherche_vie_page_et_enregistrement_par_la_page(client):
+    from bogam import recherche_vie as v
+
+    cl, _, _ = client
+    page = cl.get("/reglages?section=recherche_vie")
+    assert page.status_code == 200 and "Lire mes recherches dans le jeu" in page.text and "Recherches formes de vie" in page.text
+    assert 'class="matrice"' not in page.text  # rien lu : pas de tableau
+    v.enregistrer_catalogue(CATALOGUE_VIE)
+    page = cl.get("/reglages?section=recherche_vie")
+    assert 'class="matrice"' in page.text and 'name="niveau-1-14204"' in page.text and 'id="form-recherche-vie"' in page.text
+    assert 'action="/reglages/recherche_vie"' in page.text and "Révision croiseur" in page.text
+    ok = cl.post("/reglages/recherche_vie", data={"niveau-1-14204": "15"}, follow_redirects=False)
+    assert ok.status_code == 303 and v.objectifs() == {"1": {"14204": 15}}
+    refus = cl.post("/reglages/recherche_vie", data={"niveau-1-14204": "beaucoup"})
+    assert refus.status_code == 400 and "Rien n'a été enregistré" in refus.text and 'value="beaucoup"' in refus.text
+    assert v.objectifs() == {"1": {"14204": 15}}
+    assert "Recherches formes de vie" in cl.get("/reglages").text  # présent dans le menu
+    # la page des constructions utilise toujours le même tableau
+    from bogam import construction as c
+
+    c.enregistrer_catalogue([{"cp": "1", "nom": "G2-98", "coord": "[2:98:15]", "batiments": [
+        {"id": "1", "nom": "Mine de métal", "page": "supplies", "niveau": 10}]}])
+    constructions = cl.get("/reglages?section=constructions").text
+    assert 'id="form-constructions"' in constructions and ">Bâtiment<" in constructions and 'name="niveau-1-1"' in constructions
+
+
+def test_recherche_vie_lecture_demandee_seulement_si_le_jeu_est_ouvert(client):
+    from bogam import ecran as module
+
+    cl, _, _ = client
+    e = module.Ecran()
+    assert e.demander_lecture_vie() is False and e._lecture_vie_demandee is False
+    class Navigateur:
+        def is_connected(self): return True
+
+    e._navigateur, e.hote_jeu = Navigateur(), "s1-fr.ogame.gameforge.com"
+    assert e.demander_lecture_vie() is True and e._lecture_vie_demandee is True
+
+
+def test_recherche_vie_interrupteur_et_delai_comme_les_autres_fonctionnalites(client):
+    from bogam import fonctionnalites as f
+
+    cl, _, _ = client
+    assert f.etat("recherche_vie") == {"actif": False, "delai_min": 600, "delai_max": 600}  # éteinte par défaut
+    r = cl.post("/reglages/fonctionnalites/recherche_vie", data={"actif": "1", "h_min": "0", "m_min": "20", "h_max": "0", "m_max": "40"}, follow_redirects=False)
+    assert r.status_code == 303 and f.etat("recherche_vie") == {"actif": True, "delai_min": 1200, "delai_max": 2400}
+    assert f.etat("recherche") == {"actif": False, "delai_min": 600, "delai_max": 600}  # l'autre recherche n'est pas touchée
+
+
+def test_recherche_vie_la_boucle_respecte_l_interrupteur_le_delai_et_la_lecture(client, monkeypatch):
+    import asyncio
+    from bogam import ecran as module, fonctionnalites, recherche_vie
+
+    recherche_vie.enregistrer_catalogue(CATALOGUE_VIE)
+    recherche_vie.enregistrer_objectifs({"niveau-1-14204": "15"})
+    fonctionnalites.reinitialiser_suivi()
+    monkeypatch.setattr(module, "VEILLE_CONSTRUCTION", 0.01)
+    monkeypatch.setattr(fonctionnalites, "delai", lambda _id: 100.0)
+    passages, lectures = [], []
+
+    async def faux_passage(contexte, hote): passages.append(hote); return 1
+    async def fausse_lecture(contexte, hote): lectures.append(hote); return 3
+
+    class Secondaire:
+        async def close(self): pass
+
+    monkeypatch.setattr(module.recherche_vie, "passage", faux_passage)
+    monkeypatch.setattr(module.recherche_vie, "lire_tout", fausse_lecture)
+
+    async def scenario(lecture=False):
+        e = module.Ecran()
+        contexte = object()
+        e._contexte, e.hote_jeu = contexte, "s288-fr.ogame.gameforge.com"
+        e._lecture_vie_demandee = lecture
+
+        async def secondaire(): return Secondaire()
+
+        e._contexte_jeu = secondaire
+        tache = asyncio.ensure_future(e._boucle_recherche_vie(contexte))
+        await asyncio.sleep(0.2)
+        e._contexte = None
+        await tache
+
+    asyncio.run(scenario())
+    assert passages == []  # éteinte par défaut
+    asyncio.run(scenario(lecture=True))
+    assert lectures == ["s288-fr.ogame.gameforge.com"] and passages == []  # une lecture demandée passe toujours, sans passage
+    fonctionnalites.enregistrer("recherche_vie", {"actif": "1", "h_min": "0", "m_min": "10", "h_max": "0", "m_max": "10"})
+    asyncio.run(scenario())
+    assert passages == ["s288-fr.ogame.gameforge.com"]  # un seul : le délai de 100 s n'est pas écoulé
+    assert fonctionnalites._suivi["recherche_vie"]["resume"] == "1 recherche(s) lancée(s)"
+    fonctionnalites.reinitialiser_suivi()

@@ -8,7 +8,7 @@ from fastapi import FastAPI, Form, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import PlainTextResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from . import config, construction, expeditions, fonctionnalites, jeu, lobby, planning, recherche, reglages
+from . import config, construction, expeditions, fonctionnalites, jeu, lobby, planning, recherche, recherche_vie, reglages
 from .ecran import decoder, ecran
 
 @contextlib.asynccontextmanager
@@ -204,6 +204,12 @@ def _page_reglages(request: Request, saisies: dict | None = None, erreurs: dict 
             rech=recherche.valeurs_formulaire(saisie["niveaux"] if saisie else None, saisie["planetes"] if saisie else None),
             niveaux_lus=recherche.etat_niveaux, journal_rech=recherche.journal,
         )
+    elif actif == "recherche_vie":
+        cat, obj = recherche_vie.catalogue(), recherche_vie.objectifs()
+        contexte.update(
+            cat=cat, matrice=recherche_vie.matrice(cat, obj, (saisies or {}).get("recherche_vie") or {}),
+            journal=recherche_vie.journal, lecture=recherche_vie.etat_lecture, jeu_ouvert=bool(ecran.actif and ecran.hote_jeu),
+        )
     elif actif == "planning":
         saisie = (saisies or {}).get("planning")
         contexte.update(  # ce qui vient d'être tapé est gardé si c'était refusé
@@ -286,6 +292,26 @@ async def enregistrer_recherche(request: Request):
         return _page_reglages(request, saisies={"recherche": {"niveaux": niveaux, "planetes": planetes}},
                               erreurs={"recherche": e.messages}, code=400, actif="recherche")
     return RedirectResponse("/reglages?section=recherche&ok=enregistre", status_code=303)
+
+
+@app.post("/reglages/recherche_vie/lire")
+def lire_les_recherches_vie():
+    if ecran.demander_lecture_vie():
+        return RedirectResponse("/reglages?section=recherche_vie&ok=lecture", status_code=303)
+    return RedirectResponse("/reglages?section=recherche_vie&ok=jeu_ferme", status_code=303)
+
+
+@app.post("/reglages/recherche_vie")
+async def enregistrer_recherche_vie(request: Request):
+    """Enregistre les niveaux voulus, planète par planète (l'interrupteur et le délai sont dans la carte du haut)."""
+    formulaire = await request.form()
+    saisie = {k: str(v) for k, v in formulaire.items() if k.startswith("niveau-")}
+    try:
+        recherche_vie.enregistrer_objectifs(saisie)
+    except reglages.ErreurReglages as e:
+        return _page_reglages(request, saisies={"recherche_vie": saisie}, erreurs={"recherche_vie": e.messages},
+                              code=400, actif="recherche_vie")
+    return RedirectResponse("/reglages?section=recherche_vie&ok=enregistre", status_code=303)
 
 
 @app.post("/reglages/constructions/lire")

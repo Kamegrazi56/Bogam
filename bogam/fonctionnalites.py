@@ -1,12 +1,13 @@
 """Fonctionnalités de Bogam : un interrupteur et un délai aléatoire, réglés dans le menu de chacune.
 
-Cinq fonctionnalités tournent en arrière-plan, chacune avec sa page dans « Réglages » :
+Six fonctionnalités tournent en arrière-plan, chacune avec sa page dans « Réglages » :
 - `lancement` : lancement automatique du serveur dans le lobby (interrupteur seulement : il regarde le lobby
   toutes les 3 secondes, un délai technique qui ne se règle pas) ;
 - `surveillance` : vérification que la session de jeu est valide, et relance du serveur si elle est perdue ;
 - `constructions` : passages des constructions automatiques ;
 - `expeditions` : envoi automatique de flottes en expédition pour remplir les slots libres ;
-- `recherche` : lancement automatique des recherches (une file commune à toutes les planètes) jusqu'au niveau voulu.
+- `recherche` : lancement automatique des recherches (une file commune à toutes les planètes) jusqu'au niveau voulu ;
+- `recherche_vie` : lancement automatique des recherches de formes de vie, une file indépendante par planète.
 
 Sur sa page, chaque fonctionnalité a une carte avec :
 - un interrupteur (allumée / éteinte) ;
@@ -71,6 +72,15 @@ FONCTIONNALITES = [
         "titre": "Recherche",
         "intro": "Lancer les recherches jusqu'au niveau voulu. La file de recherche est commune à toutes les planètes : une seule recherche à la fois.",
         "aide": "Éteinte : aucune recherche n'est lancée.",
+        "avec_delai": True,
+        "defaut": {"actif": False, "delai_min": 600, "delai_max": 600},
+    },
+    {
+        "id": "recherche_vie",
+        "rubrique": "Économie",
+        "titre": "Recherches formes de vie",
+        "intro": "Lancer les recherches des formes de vie jusqu'au niveau voulu. Chaque planète a sa propre file : une recherche à la fois par planète.",
+        "aide": "Éteintes : aucune recherche de forme de vie n'est lancée.",
         "avec_delai": True,
         "defaut": {"actif": False, "delai_min": 600, "delai_max": 600},
     },

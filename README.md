@@ -72,10 +72,10 @@ Connexion (`identifiants.json`, `session.json`) et ne sont pas affichés dans R�
 ### Interrupteur et délai aléatoire de chaque fonctionnalité
 
 Chaque fonctionnalité qui tourne en arrière-plan a **sa propre page** dans *Réglages* (menu de gauche) :
-*Lancement du serveur*, *Surveillance de la session*, *Constructions*, *Expéditions* et *Recherche*. En haut à droite de chaque page, une
+*Lancement du serveur*, *Surveillance de la session*, *Constructions*, *Expéditions*, *Recherche* et *Recherches formes de vie*. En haut à droite de chaque page, une
 **carte** réunit :
 - l'**interrupteur** (Activée / Éteinte) ;
-- pour la surveillance, les constructions, les expéditions et la recherche, le délai **aléatoire** : « *Relancer toutes les X h Y min à X h Y min* ».
+- pour la surveillance, les constructions, les expéditions et les recherches, le délai **aléatoire** : « *Relancer toutes les X h Y min à X h Y min* ».
   Entre deux passages, Bogam attend une durée tirée au hasard entre ces deux bornes ; même valeur aux deux = délai fixe.
   Heures entières (0 à 24), minutes de 0 à 59 ; au moins 1 minute, au plus 24 h ; le minimum ne peut pas dépasser le maximum ;
 - le **prochain passage** et le **dernier passage** avec ce qu'il a fait (par ex. « 0 construction(s) lancée(s) »,
@@ -90,6 +90,7 @@ On clique sur *Enregistrer* dans la carte ; une saisie refusée n'écrit rien et
 | Constructions | rien n'est construit (la lecture des planètes reste possible) | réglable | éteintes, 5 min |
 | Expéditions | aucune flotte n'est envoyée | réglable | éteintes, 10 min |
 | Recherche | aucune recherche n'est lancée | réglable | éteinte, 10 min |
+| Recherches formes de vie | aucune recherche de forme de vie n'est lancée | réglable | éteintes, 10 min |
 
 Les valeurs par défaut reprennent le fonctionnement d'avant (délais fixes). Un réglage est pris en compte au passage
 suivant, sans redémarrage. Après un échec d'un passage de construction, le nouvel essai a lieu au bout du délai tiré,
@@ -206,6 +207,23 @@ une autre (même si le jeu laisse encore voir les boutons).
 À chaque passage, si la file est libre, Bogam lance **une seule** recherche (le bouton « Rechercher », jamais le bouton « +5 »),
 recharge la page et vérifie qu'une recherche est bien en cours. Planètes seulement (pas les lunes). Rien n'est lancé hors des plages
 du planning ou bouton sur Off. Les réglages sont dans `/data/reglages/recherche.json`.
+
+### Recherches des formes de vie (Réglages → Recherches formes de vie)
+
+Bogam lance les recherches des formes de vie jusqu'au niveau que vous avez réglé. **Contrairement à la recherche de technologies,
+chaque planète a sa propre file** : une recherche en cours sur une planète n'empêche pas d'en lancer une sur une autre
+(observé sur le vrai jeu). Une planète a 18 recherches, propres à sa forme de vie ; leur niveau est propre à la planète.
+
+À régler dans la page :
+- l'**interrupteur** et le **délai aléatoire** entre deux passages (carte en haut) ;
+- cliquer sur **Lire mes recherches dans le jeu** (jeu ouvert dans l'onglet Écran) : Bogam lit les planètes et leurs recherches ;
+- dans le tableau (une colonne par planète, comme les constructions), le **niveau voulu** de chaque recherche (case vide : pas d'objectif).
+
+À chaque passage, sur chaque planète réglée dont la file est libre, Bogam lance **une seule** recherche : la première de la page dont
+le niveau est sous l'objectif et que le jeu autorise tout de suite (le bouton « Rechercher », jamais le bouton « +5 »). Il recharge
+la page et vérifie qu'une recherche est bien en cours, puis passe à la planète suivante. Si la file d'une planète est occupée ou
+illisible, il n'y touche pas. Planètes seulement (pas les lunes). Rien n'est lancé hors des plages du planning ou bouton sur Off.
+Les objectifs sont dans `/data/reglages/recherche_vie.json`, la dernière lecture dans `recherche_vie_catalogue.json`.
 
 ## Onglet « Jeu » (expérimental)
 

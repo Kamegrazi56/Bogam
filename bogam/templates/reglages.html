@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_matrice.html" import tableau %}
 {% block classe %}large{% endblock %}
 {% block contenu %}
 <div class="reglages">
@@ -84,83 +85,32 @@
       </form>
 
       {% if matrice.groupes %}
-      <form method="post" action="/reglages/constructions" id="form-constructions">
-        <p class="legende"><span class="cible">18 → 20</span> = niveau actuel → objectif à atteindre. <strong>+1</strong> sous une case : objectif +1
-          (niveau actuel + 1 si aucun objectif) ; <strong>−</strong> : objectif −1 (efface l'objectif quand il rejoint le niveau actuel) ;
-          <strong>+1</strong> devant un bâtiment : toutes les planètes. Rien n'est enregistré avant <em>Enregistrer</em> (l'interrupteur et le délai se règlent dans la carte en haut de la page).</p>
-        <div class="defile">
-          <table class="matrice">
-            <thead>
-              <tr>
-                <th class="col-batiment">Bâtiment</th>
-                {% for p in matrice.planetes %}<th class="col-planete" title="{{ p.nom }} {{ p.coord }}">{{ p.nom }}<small>{{ p.coord }}</small></th>{% endfor %}
-              </tr>
-            </thead>
-            {% for g in matrice.groupes %}
-            <tbody data-groupe="{{ g.page }}">
-              <tr class="entete-groupe"><th colspan="{{ matrice.planetes | length + 1 }}">
-                <button type="button" class="replier" aria-expanded="true">▾ {{ g.titre }} · {{ g.lignes | length }}</button></th></tr>
-              {% for l in g.lignes %}
-              <tr class="ligne">
-                <th class="col-batiment" scope="row"><button type="button" class="plus-ligne" title="Objectif +1 sur toutes les planètes">+1</button>
-                  <span>{{ l.nom }}</span></th>
-                {% for c in l.cellules %}
-                {% if c %}
-                <td class="cellule{% if c.objectif != '' and c.objectif|int > c.niveau %} a-construire{% endif %}" data-niveau="{{ c.niveau }}">
-                  <span class="valeur">{% if c.objectif != '' and c.objectif|int > c.niveau %}<span class="cible">{{ c.niveau }} → {{ c.objectif }}</span>{% else %}{{ c.niveau }}{% endif %}</span>
-                  <input type="hidden" name="{{ c.cle }}" value="{{ c.objectif }}">
-                  <span class="boutons"><button type="button" class="moins" title="Objectif −1" aria-label="Objectif −1 : {{ l.nom }}, {{ matrice.planetes[loop.index0].nom }}">−</button><button type="button" class="plus" title="Objectif +1" aria-label="Objectif +1 : {{ l.nom }}, {{ matrice.planetes[loop.index0].nom }}">+1</button></span>
-                </td>
-                {% else %}<td class="cellule vide" title="Cette planète n'a pas ce bâtiment">—</td>{% endif %}
-                {% endfor %}
-              </tr>
-              {% endfor %}
-            </tbody>
-            {% endfor %}
-          </table>
-        </div>
-        <button type="submit">Enregistrer</button>
+      {{ tableau(matrice, "/reglages/constructions", "form-constructions", "Bâtiment") }}
+      {% endif %}
+
+      <h3>Ce que Bogam a fait récemment</h3>
+      {% if journal %}<ul class="journal">{% for ligne in journal %}<li>{{ ligne }}</li>{% endfor %}</ul>
+      {% else %}<small>Rien pour l'instant.</small>{% endif %}
+    </section>
+    {% elif sec.id == "recherche_vie" %}
+    <section class="carte" id="recherche_vie">
+      <small>Pour chaque planète, indiquez le niveau à atteindre de chaque recherche de forme de vie (case vide : pas d'objectif).
+        Chaque planète a sa propre file : Bogam lance, sur chaque planète dont la file est libre, la première recherche de la
+        liste dont le niveau est sous l'objectif et que le jeu autorise tout de suite (ressources suffisantes). Une recherche à la
+        fois par planète, planètes seulement (pas les lunes).</small>
+      {% if erreurs.get(sec.id) %}
+      <ul class="etat erreur">{% for e in erreurs[sec.id] %}<li>{{ e }}</li>{% endfor %}</ul>
+      <p class="etat erreur">Rien n'a été enregistré.</p>
+      {% endif %}
+
+      <form method="post" action="/reglages/recherche_vie/lire">
+        <button type="submit" {% if not jeu_ouvert %}disabled{% endif %}>Lire mes recherches dans le jeu</button>
+        <small>{% if not jeu_ouvert %}Le jeu doit d'abord être ouvert dans le navigateur de l'onglet Écran.{% elif cat.lu_le %}Dernière lecture : {{ cat.lu_le }}.{% else %}Pas encore lu : cliquez pour récupérer vos planètes et leurs recherches.{% endif %}
+          {{ lecture.texte }}</small>
       </form>
-      <script>
-        (function () {
-          var form = document.getElementById('form-constructions');
-          function afficher(td) {
-            var niveau = parseInt(td.dataset.niveau, 10), champ = td.querySelector('input'), v = parseInt(champ.value, 10);
-            var valeur = td.querySelector('.valeur');
-            if (!isNaN(v) && v > niveau) {
-              valeur.innerHTML = '<span class="cible">' + niveau + ' → ' + v + '</span>';
-              td.classList.add('a-construire');
-            } else {
-              valeur.textContent = niveau;
-              td.classList.remove('a-construire');
-            }
-          }
-          function plus(td) {
-            var niveau = parseInt(td.dataset.niveau, 10), champ = td.querySelector('input'), v = parseInt(champ.value, 10);
-            champ.value = Math.min(200, (isNaN(v) ? niveau : Math.max(v, niveau)) + 1);
-            afficher(td);
-          }
-          function moins(td) {
-            var niveau = parseInt(td.dataset.niveau, 10), champ = td.querySelector('input'), v = parseInt(champ.value, 10);
-            if (isNaN(v)) return;
-            champ.value = v - 1 > niveau ? v - 1 : '';
-            afficher(td);
-          }
-          form.addEventListener('click', function (e) {
-            var b = e.target.closest('button');
-            if (!b) return;
-            var td = b.closest('td.cellule');
-            if (b.classList.contains('plus') && td) plus(td);
-            else if (b.classList.contains('moins') && td) moins(td);
-            else if (b.classList.contains('plus-ligne')) b.closest('tr').querySelectorAll('td.cellule:not(.vide)').forEach(plus);
-            else if (b.classList.contains('replier')) {
-              var corps = b.closest('tbody'), ferme = corps.classList.toggle('ferme');
-              b.setAttribute('aria-expanded', ferme ? 'false' : 'true');
-              b.textContent = (ferme ? '▸ ' : '▾ ') + b.textContent.slice(2);
-            }
-          });
-        })();
-      </script>
+
+      {% if matrice.groupes %}
+      {{ tableau(matrice, "/reglages/recherche_vie", "form-recherche-vie", "Recherche") }}
       {% endif %}
 
       <h3>Ce que Bogam a fait récemment</h3>
@@ -446,7 +396,7 @@
   .menu-reglages a:hover { color: var(--texte); }
   .menu-reglages a.actif { background: var(--champ); color: var(--accent); font-weight: 600; box-shadow: inset 3px 0 0 var(--accent); }
   .contenu-reglages { max-width: 640px; }
-  .contenu-reglages:has(#constructions) { max-width: none; }
+  .contenu-reglages:has(#constructions), .contenu-reglages:has(#recherche_vie) { max-width: none; }
   .defile { overflow-x: auto; border: 1px solid var(--bordure); border-radius: 10px; margin: .6rem 0 1rem; max-height: 75vh; }
   .matrice { border-collapse: separate; border-spacing: 0; width: max-content; min-width: 100%; }
   .matrice th, .matrice td { padding: .3rem .5rem; border-bottom: 1px solid var(--bordure); text-align: center; }
