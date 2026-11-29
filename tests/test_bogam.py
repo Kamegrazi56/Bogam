@@ -3068,6 +3068,195 @@ def test_recherche_vie_la_boucle_respecte_l_interrupteur_le_delai_et_la_lecture(
     fonctionnalites.reinitialiser_suivi()
 
 
+# --- Découverte des formes de vie (GRAZI-85) ------------------------------------------------------------
+
+
+def _systeme(libres=(), moi="KameGrazi", galaxie=2, systeme=179, avertissement=False, **extra):
+    """Une lecture de la vue Galaxie : 15 positions ; `libres` ont un lien de découverte ; la 15 est à moi."""
+    lignes = []
+    for p in range(1, 16):
+        lignes.append({"position": p, "lien": p in libres or p == 15, "joueur": moi if p == 15 else "", "raison": "" if p in libres or p == 15 else "Un vaisseau d'exploration est déjà en route pour cette planète."})
+    return {"galaxie": galaxie, "systeme": systeme, "moi": moi, "avertissement": avertissement, "lignes": lignes, **extra}
+
+
+def test_decouverte_vie_choisit_les_positions_libres_dans_l_ordre_sans_mes_planetes(client):
+    from bogam import decouverte_vie as d
+
+    lu = _systeme(libres=(1, 2, 3, 9))
+    assert d.choisir(lu, "[2:179:15]", 2) == ([1, 2], "")
+    assert d.choisir(lu, "[2:179:15]", 15) == ([1, 2, 3, 9], "")  # la position 15 (ma planète) n'est jamais visée
+    positions, raison = d.choisir(_systeme(libres=()), "[2:179:15]", 3)
+    assert positions == [] and "aucune position disponible" in raison and "déjà en route" in raison
+
+
+def test_decouverte_vie_ne_fait_rien_si_la_page_est_illisible_ou_sur_un_autre_systeme(client):
+    from bogam import decouverte_vie as d
+
+    assert d.choisir(None, "[2:179:15]", 1)[0] == [] and "n'a pas pu être lue" in d.choisir({"lignes": []}, "[2:179:15]", 1)[1]
+    positions, raison = d.choisir(_systeme(libres=(1,), systeme=98), "[2:179:15]", 1)
+    assert positions == [] and "ne montre pas le système" in raison
+    assert d.choisir(_systeme(libres=(1,)), "", 1)[0] == []  # coordonnées de la planète inconnues
+    positions, raison = d.choisir(_systeme(libres=(1,), avertissement=True), "[2:179:15]", 1)
+    assert positions == [] and "confirmation" in raison
+
+
+def test_decouverte_vie_reglages_enregistres_relus_et_valeurs_invalides_refusees(client):
+    from bogam import construction as c, decouverte_vie as d, reglages
+
+    c.enregistrer_catalogue([{"cp": "1", "nom": "G2-98", "coord": "[2:98:15]"}, {"cp": "2", "nom": "Colonie", "coord": "[2:179:15]"}])
+    assert d.reglage() == {"planetes": [], "max_par_planete": {}} and not d.a_lancer()
+    d.enregistrer({"max-2": "4"}, ["2", "1"])
+    assert d.reglage() == {"planetes": ["1", "2"], "max_par_planete": {"2": 4}} and d.a_lancer()  # ordre de la liste des planètes
+    assert d.valeurs_formulaire()["max"] == {"1": "", "2": "4"}
+    for mauvais in ("0", "16", "beaucoup", "-1"):
+        try:
+            d.enregistrer({"max-2": mauvais}, ["2"])
+            assert False, mauvais
+        except reglages.ErreurReglages:
+            pass
+    try:
+        d.enregistrer({}, ["99"])  # planète jamais lue dans le jeu
+        assert False
+    except reglages.ErreurReglages:
+        pass
+    assert d.reglage()["max_par_planete"] == {"2": 4}  # rien n'a été écrasé par les refus
+
+
+class _PageDecouverte:
+    """Fausse page : `systemes` = lectures successives de la vue Galaxie ; enregistre les adresses ouvertes."""
+
+    def __init__(self, systemes):
+        self.systemes, self.adresses, self.url = iter(systemes), [], "https://s1-fr.ogame.gameforge.com/game/index.php"
+
+    async def goto(self, adresse, **_): self.adresses.append(adresse)
+    async def wait_for_selector(self, *_, **__): pass
+    async def close(self): pass
+
+
+class _ContexteDecouverte:
+    def __init__(self, systemes):
+        self.page = _PageDecouverte(systemes)
+
+    async def new_page(self): return self.page
+
+
+def _preparer_decouverte(monkeypatch, systemes, maxima, confirmees=None):
+    from bogam import construction as c, decouverte_vie as d
+
+    d.journal.clear(); d._derniere_decision.clear()
+    c.enregistrer_catalogue([{"cp": "1", "nom": "G2-98", "coord": "[2:98:15]"}, {"cp": "2", "nom": "Colonie", "coord": "[2:179:15]"}])
+    d.enregistrer({f"max-{cp}": str(n) for cp, n in maxima.items()}, list(maxima))
+    contexte = _ContexteDecouverte(systemes)
+    envois = []
+
+    async def lire(page): return next(page.systemes)
+    async def envoyer(page, position):
+        envois.append((page.adresses[-1].rsplit("cp=", 1)[-1], position))
+        return confirmees is None or position in confirmees
+    async def sans_pause(*_, **__): pass
+
+    monkeypatch.setattr(d, "lire_systeme", lire)
+    monkeypatch.setattr(d, "envoyer_une", envoyer)
+    monkeypatch.setattr(d.humain, "pause", sans_pause)
+    return contexte, envois
+
+
+def test_decouverte_vie_passage_envoie_au_plus_le_maximum_par_planete_et_note(client, monkeypatch):
+    import asyncio
+    from bogam import decouverte_vie as d
+
+    contexte, envois = _preparer_decouverte(monkeypatch, [
+        _systeme(libres=(1, 2, 3), systeme=98), _systeme(libres=(4, 5, 6))], {"1": 2, "2": 1})
+    assert asyncio.run(d.passage(contexte, "s1-fr.ogame.gameforge.com")) == 3
+    assert envois == [("1", 1), ("1", 2), ("2", 4)]
+    assert "component=galaxy&cp=2" in contexte.page.adresses[-1]
+    assert sum("vaisseau d'exploration envoyé" in ligne for ligne in d.journal) == 3 and "(2/2)" in d.journal[1]
+
+
+def test_decouverte_vie_passage_s_arrete_pour_la_planete_si_le_jeu_ne_confirme_pas(client, monkeypatch):
+    import asyncio
+    from bogam import decouverte_vie as d
+
+    contexte, envois = _preparer_decouverte(monkeypatch, [_systeme(libres=(1, 2, 3), systeme=98), _systeme(libres=(7,))],
+                                            {"1": 3, "2": 1}, confirmees={7})
+    assert asyncio.run(d.passage(contexte, "s1-fr.ogame.gameforge.com")) == 1
+    assert envois == [("1", 1), ("2", 7)]  # position 1 non confirmée : on n'insiste pas sur la planète 1, on passe à la 2
+    assert any("n'a pas confirmé l'envoi" in ligne for ligne in d.journal)
+
+
+def test_decouverte_vie_passage_rien_a_envoyer_une_ligne_non_repetee_et_session_perdue_remonte(client, monkeypatch):
+    import asyncio
+    import pytest
+    from bogam import decouverte_vie as d
+
+    contexte, envois = _preparer_decouverte(monkeypatch, [_systeme(libres=(), systeme=98)], {"1": 1})
+    for _ in range(3):
+        contexte.page.systemes = iter([_systeme(libres=(), systeme=98)])
+        assert asyncio.run(d.passage(contexte, "s1-fr.ogame.gameforge.com")) == 0
+    assert envois == [] and sum("aucune position disponible" in ligne for ligne in d.journal) == 1
+    contexte, _ = _preparer_decouverte(monkeypatch, [], {"1": 1})
+    contexte.page.url = "https://lobby.ogame.gameforge.com/"
+    with pytest.raises(d.construction.SessionPerdue):
+        asyncio.run(d.passage(contexte, "s1-fr.ogame.gameforge.com"))
+
+
+def test_decouverte_vie_page_et_enregistrement_par_la_page(client):
+    from bogam import construction as c, decouverte_vie as d
+
+    cl, _, _ = client
+    c.enregistrer_catalogue([{"cp": "1", "nom": "G2-98", "coord": "[2:98:15]"}])
+    page = cl.get("/reglages?section=decouverte_vie")
+    assert page.status_code == 200 and 'action="/reglages/decouverte_vie"' in page.text and "G2-98" in page.text
+    assert "Découverte formes de vie" in page.text and "Forcer le passage" in page.text
+    ok = cl.post("/reglages/decouverte_vie", data={"planete": "1", "max-1": "3"}, follow_redirects=False)
+    assert ok.status_code == 303 and d.reglage() == {"planetes": ["1"], "max_par_planete": {"1": 3}}
+    refus = cl.post("/reglages/decouverte_vie", data={"planete": "1", "max-1": "beaucoup"})
+    assert refus.status_code == 400 and "Rien n'a été enregistré" in refus.text and 'value="beaucoup"' in refus.text
+    assert d.reglage()["max_par_planete"] == {"1": 3}
+
+
+def test_decouverte_vie_interrupteur_delai_et_la_boucle(client, monkeypatch):
+    import asyncio
+    from bogam import construction as c, decouverte_vie, ecran as module, fonctionnalites
+
+    f = fonctionnalites
+    assert f.etat("decouverte_vie") == {"actif": False, "delai_min": 1800, "delai_max": 1800}  # éteinte par défaut
+    c.enregistrer_catalogue([{"cp": "1", "nom": "G2-98", "coord": "[2:98:15]"}])
+    decouverte_vie.enregistrer({}, ["1"])
+    f.reinitialiser_suivi()
+    monkeypatch.setattr(module, "VEILLE_CONSTRUCTION", 0.01)
+    monkeypatch.setattr(f, "delai", lambda _id: 100.0)
+    passages = []
+
+    async def faux_passage(contexte, hote): passages.append(hote); return 2
+
+    class Secondaire:
+        async def close(self): pass
+
+    monkeypatch.setattr(module.decouverte_vie, "passage", faux_passage)
+
+    async def scenario():
+        e = module.Ecran()
+        contexte = object()
+        e._contexte, e.hote_jeu = contexte, "s288-fr.ogame.gameforge.com"
+
+        async def secondaire(): return Secondaire()
+
+        e._contexte_jeu = secondaire
+        tache = asyncio.ensure_future(e._boucle_decouverte_vie(contexte))
+        await asyncio.sleep(0.2)
+        e._contexte = None
+        await tache
+
+    asyncio.run(scenario())
+    assert passages == []  # éteinte
+    f.enregistrer("decouverte_vie", {"actif": "1", "h_min": "0", "m_min": "10", "h_max": "0", "m_max": "10"})
+    asyncio.run(scenario())
+    assert passages == ["s288-fr.ogame.gameforge.com"]  # un seul : le délai de 100 s n'est pas écoulé
+    assert f._suivi["decouverte_vie"]["resume"] == "2 vaisseau(x) d'exploration envoyé(s)"
+    f.reinitialiser_suivi()
+
+
 # --- Bouton « Forcer le passage » (GRAZI-83) ---------------------------------------------------------
 
 

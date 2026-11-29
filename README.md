@@ -82,7 +82,7 @@ Connexion (`identifiants.json`, `session.json`) et ne sont pas affichés dans R�
 ### Interrupteur et délai aléatoire de chaque fonctionnalité
 
 Chaque fonctionnalité qui tourne en arrière-plan a **sa propre page** dans *Réglages* (menu de gauche) :
-*Lancement du serveur*, *Surveillance de la session*, *Constructions*, *Expéditions*, *Recherche* et *Recherches formes de vie*. En haut à droite de chaque page, une
+*Lancement du serveur*, *Surveillance de la session*, *Constructions*, *Expéditions*, *Recherche*, *Recherches formes de vie* et *Découverte formes de vie*. En haut à droite de chaque page, une
 **carte** réunit :
 - l'**interrupteur** (Activée / Éteinte) ;
 - pour la surveillance, les constructions, les expéditions et les recherches, le délai **aléatoire** : « *Relancer toutes les X h Y min à X h Y min* ».
@@ -106,6 +106,7 @@ Après un passage forcé, le délai repart à zéro.
 | Expéditions | aucune flotte n'est envoyée | réglable | éteintes, 10 min |
 | Recherche | aucune recherche n'est lancée | réglable | éteinte, 10 min |
 | Recherches formes de vie | aucune recherche de forme de vie n'est lancée | réglable | éteintes, 10 min |
+| Découverte formes de vie | aucun vaisseau d'exploration n'est envoyé | réglable | éteinte, 30 min |
 
 Les valeurs par défaut reprennent le fonctionnement d'avant (délais fixes). Un réglage est pris en compte au passage
 suivant, sans redémarrage. Après un échec d'un passage de construction, le nouvel essai a lieu au bout du délai tiré,
@@ -242,6 +243,22 @@ le niveau est sous l'objectif et que le jeu autorise tout de suite (le bouton «
 la page et vérifie qu'une recherche est bien en cours, puis passe à la planète suivante. Si la file d'une planète est occupée ou
 illisible, il n'y touche pas. Planètes seulement (pas les lunes). Rien n'est lancé hors des plages du planning ou bouton sur Off.
 Les objectifs sont dans `/data/reglages/recherche_vie.json`, la dernière lecture dans `recherche_vie_catalogue.json`.
+
+### Découverte des formes de vie (Réglages → Découverte formes de vie)
+
+Bogam envoie des **vaisseaux d'exploration** (la mission « Rechercher des formes de vie » du jeu) pour trouver de nouvelles formes de vie.
+Dans le jeu, c'est le lien de découverte de chaque position de la vue Galaxie. Le vaisseau part de la planète active et revient seul.
+
+À régler dans la page :
+- l'**interrupteur** et le **délai aléatoire** entre deux passages (carte en haut ; éteinte et 30 min par défaut) ;
+- les **planètes de départ** (cases à cocher, planètes lues dans la page Constructions) ;
+- pour chacune, le **nombre maximum de vaisseaux par passage** (de 1 à 15 ; case vide : 1).
+
+À chaque passage, pour chaque planète cochée, Bogam ouvre la vue Galaxie, vérifie qu'elle montre bien le système de la planète, puis
+clique sur le lien de découverte des positions libres, de la 1 à la 15, sans dépasser le maximum. Il ignore les positions de vos propres
+planètes et celles où un vaisseau est déjà en route. Après chaque clic, il vérifie que le jeu a bien pris l'envoi ; sinon il s'arrête
+pour cette planète. **Chaque vaisseau envoyé occupe un slot de flotte** (il peut donc concurrencer les expéditions). Planètes seulement
+(pas les lunes). Rien n'est envoyé hors des plages du planning ou bouton sur Off. Les réglages sont dans `/data/reglages/decouverte_vie.json`.
 
 ## Onglet « Jeu » (expérimental)
 

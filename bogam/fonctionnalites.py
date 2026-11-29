@@ -1,13 +1,14 @@
 """Fonctionnalités de Bogam : un interrupteur et un délai aléatoire, réglés dans le menu de chacune.
 
-Six fonctionnalités tournent en arrière-plan, chacune avec sa page dans « Réglages » :
+Sept fonctionnalités tournent en arrière-plan, chacune avec sa page dans « Réglages » :
 - `lancement` : lancement automatique du serveur dans le lobby (interrupteur seulement : il regarde le lobby
   toutes les 3 secondes, un délai technique qui ne se règle pas) ;
 - `surveillance` : vérification que la session de jeu est valide, et relance du serveur si elle est perdue ;
 - `constructions` : passages des constructions automatiques ;
 - `expeditions` : envoi automatique de flottes en expédition pour remplir les slots libres ;
 - `recherche` : lancement automatique des recherches (une file commune à toutes les planètes) jusqu'au niveau voulu ;
-- `recherche_vie` : lancement automatique des recherches de formes de vie, une file indépendante par planète.
+- `recherche_vie` : lancement automatique des recherches de formes de vie, une file indépendante par planète ;
+- `decouverte_vie` : envoi de vaisseaux d'exploration (mission « Rechercher des formes de vie ») depuis la vue Galaxie.
 
 Sur sa page, chaque fonctionnalité a une carte avec :
 - un interrupteur (allumée / éteinte) ;
@@ -86,6 +87,15 @@ FONCTIONNALITES = [
         "aide": "Éteintes : aucune recherche de forme de vie n'est lancée.",
         "avec_delai": True,
         "defaut": {"actif": False, "delai_min": 600, "delai_max": 600},
+    },
+    {
+        "id": "decouverte_vie",
+        "rubrique": "Flotte",
+        "titre": "Découverte formes de vie",
+        "intro": "Envoyer des vaisseaux d'exploration depuis les planètes choisies, dans leur système, pour trouver de nouvelles formes de vie.",
+        "aide": "Éteinte : aucun vaisseau d'exploration n'est envoyé.",
+        "avec_delai": True,
+        "defaut": {"actif": False, "delai_min": 1800, "delai_max": 1800},
     },
 ]
 PAR_ID = {f["id"]: f for f in FONCTIONNALITES}

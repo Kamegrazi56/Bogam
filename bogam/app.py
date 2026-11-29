@@ -8,7 +8,7 @@ from fastapi import FastAPI, Form, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import PlainTextResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from . import config, construction, expeditions, fonctionnalites, jeu, lobby, planning, recherche, recherche_vie, reglages
+from . import config, construction, decouverte_vie, expeditions, fonctionnalites, jeu, lobby, planning, recherche, recherche_vie, reglages
 from . import journal as journal_commun
 from .ecran import decoder, ecran
 
@@ -225,6 +225,13 @@ def _page_reglages(request: Request, saisies: dict | None = None, erreurs: dict 
             cat=cat, matrice=recherche_vie.matrice(cat, obj, (saisies or {}).get("recherche_vie") or {}),
             journal=recherche_vie.journal, lecture=recherche_vie.etat_lecture, jeu_ouvert=bool(ecran.actif and ecran.hote_jeu),
         )
+    elif actif == "decouverte_vie":
+        saisie = (saisies or {}).get("decouverte_vie")
+        contexte.update(  # ce qui vient d'être tapé est gardé si c'était refusé
+            planetes_connues=decouverte_vie.planetes_connues(), max_par_planete=decouverte_vie.MAX_PAR_PLANETE,
+            par_defaut=decouverte_vie.PAR_DEFAUT, dv=decouverte_vie.valeurs_formulaire(saisie["max"] if saisie else None, saisie["planetes"] if saisie else None),
+            journal_dv=decouverte_vie.journal,
+        )
     elif actif == "planning":
         saisie = (saisies or {}).get("planning")
         contexte.update(  # ce qui vient d'être tapé est gardé si c'était refusé
@@ -275,6 +282,7 @@ def _de_quoi_passer(fonction_id: str) -> bool:
         "expeditions": expeditions.a_lancer,
         "recherche": recherche.a_lancer,
         "recherche_vie": recherche_vie.a_lancer,
+        "decouverte_vie": decouverte_vie.a_lancer,
     }[fonction_id]()
 
 
@@ -329,6 +337,20 @@ async def enregistrer_expeditions(request: Request):
         return _page_reglages(request, saisies={"expeditions": {"navires": navires, "planetes": planetes}},
                               erreurs={"expeditions": e.messages}, code=400, actif="expeditions")
     return RedirectResponse("/reglages?section=expeditions&ok=enregistre", status_code=303)
+
+
+@app.post("/reglages/decouverte_vie")
+async def enregistrer_decouverte_vie(request: Request):
+    """Enregistre les planètes de départ et le maximum de vaisseaux par passage (interrupteur et délai : carte du haut)."""
+    formulaire = await request.form()
+    maxima = {k: str(v) for k, v in formulaire.items() if k.startswith("max-")}
+    planetes = [str(v) for v in formulaire.getlist("planete")]
+    try:
+        decouverte_vie.enregistrer(maxima, planetes)
+    except reglages.ErreurReglages as e:
+        return _page_reglages(request, saisies={"decouverte_vie": {"max": maxima, "planetes": planetes}},
+                              erreurs={"decouverte_vie": e.messages}, code=400, actif="decouverte_vie")
+    return RedirectResponse("/reglages?section=decouverte_vie&ok=enregistre", status_code=303)
 
 
 @app.post("/reglages/recherche")

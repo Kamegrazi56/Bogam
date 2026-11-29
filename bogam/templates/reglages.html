@@ -175,6 +175,43 @@
       {% if journal_exp %}<ul class="journal">{% for ligne in journal_exp %}<li>{{ ligne }}</li>{% endfor %}</ul>
       {% else %}<small>Rien pour l'instant.</small>{% endif %}
     </section>
+    {% elif sec.id == "decouverte_vie" %}
+    <section class="carte" id="decouverte_vie">
+      <small>Bogam envoie des vaisseaux d'exploration (mission « Rechercher des formes de vie » du jeu) depuis chaque planète cochée.
+        Pour chacune, il ouvre la vue Galaxie sur le système de la planète et clique sur le lien de découverte des positions
+        libres, dans l'ordre de 1 à 15, sans dépasser le maximum réglé. Les positions de vos propres planètes sont ignorées,
+        ainsi que celles où un vaisseau est déjà en route. Chaque vaisseau envoyé occupe un slot de flotte. Planètes seulement (pas les lunes).</small>
+      {% if erreurs.get(sec.id) %}
+      <ul class="etat erreur">{% for e in erreurs[sec.id] %}<li>{{ e }}</li>{% endfor %}</ul>
+      <p class="etat erreur">Rien n'a été enregistré.</p>
+      {% endif %}
+      <form method="post" action="/reglages/decouverte_vie">
+        <h3>Planètes de départ</h3>
+        {% if planetes_connues %}
+        <div class="liste-planetes">
+          {% for p in planetes_connues %}
+          <label class="case"><input type="checkbox" name="planete" value="{{ p.cp }}" {% if p.cp in dv.planetes %}checked{% endif %}>
+            <span>{{ p.nom }} <small>{{ p.coord }}</small></span></label>
+          {% endfor %}
+        </div>
+        <h3>Nombre maximum de vaisseaux par passage</h3>
+        <small>Nombre de vaisseaux d'exploration que Bogam envoie au plus depuis cette planète à chaque passage (1 à {{ max_par_planete }}).
+          Case vide : {{ par_defaut }}. Sans effet sur une planète non cochée.</small>
+        <div class="grille-navires">
+          {% for p in planetes_connues %}
+          <label for="max-{{ p.cp }}">{{ p.nom }} <small>{{ p.coord }}</small></label>
+          <input id="max-{{ p.cp }}" name="max-{{ p.cp }}" type="text" inputmode="numeric" autocomplete="off" value="{{ dv.max[p.cp] }}">
+          {% endfor %}
+        </div>
+        {% else %}
+        <small>Aucune planète connue : cliquez d'abord sur « Lire mes planètes dans le jeu » dans la page <a href="/reglages?section=constructions">Constructions</a>.</small>
+        {% endif %}
+        <button type="submit">Enregistrer</button>
+      </form>
+      <h3>Journal</h3>
+      {% if journal_dv %}<ul class="journal">{% for ligne in journal_dv %}<li>{{ ligne }}</li>{% endfor %}</ul>
+      {% else %}<small>Rien pour l'instant.</small>{% endif %}
+    </section>
     {% elif sec.id == "recherche" %}
     <section class="carte" id="recherche">
       <small>Bogam lance les recherches ci-dessous jusqu'au niveau voulu. La file de recherche est commune à toutes les
