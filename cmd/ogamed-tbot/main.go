@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/alaingilbert/ogame/pkg/compte"
 	"github.com/alaingilbert/ogame/pkg/device"
 	"github.com/alaingilbert/ogame/pkg/wrapper"
 	"github.com/labstack/echo/v4"
@@ -258,10 +259,6 @@ func start(ctx context.Context, c *cli.Command) error {
 	deviceTimezone := c.String("device-timezone")
 	deviceLang := c.String("device-lang")
 	deviceUserAgent := c.String("device-user-agent")
-	if username == "" || password == "" {
-		log.Fatal("Username or Password missing.")
-	}
-
 	deviceSystem = strings.ToLower(deviceSystem)
 	var deviceSystemParam device.Os
 	switch deviceSystem {
@@ -313,29 +310,40 @@ func start(ctx context.Context, c *cli.Command) error {
 		panic(err)
 	}
 
-	params := wrapper.Params{
-		Ctx:            ctx,
-		Device:         deviceInst,
-		Universe:       universe,
-		Username:       username,
-		Password:       password,
-		Lang:           language,
-		AutoLogin:      autoLogin,
-		Proxy:          proxyAddr,
-		ProxyUsername:  proxyUsername,
-		ProxyPassword:  proxyPassword,
-		ProxyType:      proxyType,
-		ProxyLoginOnly: proxyLoginOnly,
-		Lobby:          lobby,
-		APINewHostname: apiNewHostname,
+	// Le compte (serveur, langue, identifiant, mot de passe) se saisit dans la page /compte
+	// et s'enregistre dans le dossier de données. Les variables d'environnement
+	// OGAMED_* restent un secours quand aucun compte n'est enregistré.
+	factory := func(ctx context.Context, cfg compte.Config) (*wrapper.OGame, error) {
+		params := wrapper.Params{
+			Ctx:            ctx,
+			Device:         deviceInst,
+			Universe:       cfg.Universe,
+			Username:       cfg.Username,
+			Password:       cfg.Password,
+			Lang:           cfg.Language,
+			AutoLogin:      true,
+			Proxy:          proxyAddr,
+			ProxyUsername:  proxyUsername,
+			ProxyPassword:  proxyPassword,
+			ProxyType:      proxyType,
+			ProxyLoginOnly: proxyLoginOnly,
+			Lobby:          lobby,
+			APINewHostname: apiNewHostname,
+		}
+		if njaApiKey != "" {
+			params.CaptchaSolver = TbotSolver(njaApiKey)
+		}
+		return wrapper.NewWithParams(params)
 	}
-	if njaApiKey != "" {
-		params.CaptchaSolver = TbotSolver(njaApiKey)
-	}
-
-	bot, err := wrapper.NewWithParams(params)
-	if err != nil {
-		return err
+	comptes := compte.New(ctx, compte.DossierDonnees(), factory)
+	if ok, err := comptes.Charger(); err != nil {
+		log.Println("Compte enregistré illisible :", err)
+	} else if ok {
+		comptes.Connecter()
+	} else if envCfg := (compte.Config{Universe: universe, Language: language, Username: username, Password: password}); autoLogin && envCfg.Valider(false) == nil {
+		comptes.UtiliserSansEnregistrer(envCfg)
+	} else {
+		log.Println("Aucun compte : ouvrir la page /compte pour le saisir.")
 	}
 
 	e := echo.New()
@@ -344,9 +352,9 @@ func start(ctx context.Context, c *cli.Command) error {
 	}
 	var manualModeTimeout map[string]*time.Timer = map[string]*time.Timer{}
 	var botMap map[string]wrapper.Prioritizable = map[string]wrapper.Prioritizable{}
+	e.Use(comptes.Middleware())
 	e.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(ctx echo.Context) error {
-			ctx.Set("bot", bot)
 			ctx.Set("version", version)
 			ctx.Set("commit", commit)
 			ctx.Set("date", date)
@@ -369,6 +377,7 @@ func start(ctx context.Context, c *cli.Command) error {
 	e.HideBanner = true
 	e.HidePort = true
 	e.Debug = false
+	comptes.Routes(e)
 	e.GET("/", wrapper.HomeHandler)
 	e.GET("/tasks", wrapper.TasksHandler)
 

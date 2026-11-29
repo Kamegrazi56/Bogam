@@ -21,4 +21,8 @@ services:
       CORS_ENABLED: "true"
     ports:
       - "1020:1020"
+    volumes:
+      - bogam-data:/data
     restart: unless-stopped
+volumes:
+  bogam-data:

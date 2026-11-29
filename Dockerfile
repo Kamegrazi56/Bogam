@@ -24,6 +24,10 @@ ENV OGAMED_HOST=0.0.0.0 \
     OGAMED_PORT=1020 \
     OGAMED_AUTO_LOGIN=false \
     CORS_ENABLED=true
+# Le compte saisi dans la page /compte est enregistré dans /data (volume à conserver).
+ENV BOGAM_DATA_DIR=/data
+RUN mkdir -p /data && chmod 700 /data
+VOLUME /data
 EXPOSE 1020
 # Variante standard par défaut. La variante TBot reste dans l'image : commande "ogamed-tbot".
 CMD ["ogamed"]
