@@ -1,14 +1,21 @@
 # Stack prête à coller dans le Web editor de Portainer.
 # Pas de construction dans Portainer : l'image est téléchargée depuis GHCR.
-# Aucun identifiant Ogame ici : ils se saisissent dans l'interface web.
+# Les identifiants Ogame se donnent en variables d'environnement Portainer,
+# jamais dans ce fichier.
 services:
   bogam:
     image: ghcr.io/kamegrazi56/bogam:latest
+    environment:
+      OGAMED_UNIVERSE: ${OGAMED_UNIVERSE:-}
+      OGAMED_USERNAME: ${OGAMED_USERNAME:-}
+      OGAMED_PASSWORD: ${OGAMED_PASSWORD:-}
+      OGAMED_LANGUAGE: ${OGAMED_LANGUAGE:-fr}
+      OGAMED_HOST: 0.0.0.0
+      OGAMED_PORT: "8080"
+      OGAMED_AUTO_LOGIN: ${OGAMED_AUTO_LOGIN:-true}
+      OGAMED_AUTH_USERNAME: ${OGAMED_AUTH_USERNAME:-}
+      OGAMED_AUTH_PASSWORD: ${OGAMED_AUTH_PASSWORD:-}
+      CORS_ENABLED: "true"
     ports:
-      - "1020:1020"
-    volumes:
-      - bogam-data:/data
+      - "1020:8080"
     restart: unless-stopped
-
-volumes:
-  bogam-data:
