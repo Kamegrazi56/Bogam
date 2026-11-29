@@ -327,6 +327,13 @@ Bogam la **renvoie aussitôt** vers une **autre lune choisie au hasard**, à une
 - les **types de vaisseaux** de la banque : Bogam envoie **tous** ceux de ces types présents sur la lune ; les autres restent sur place ;
 - la **vitesse** : de 10 % à 100 % (par défaut toute la plage). À chaque envoi, Bogam tire une vitesse au hasard entre vos deux valeurs ; plus elle est basse, plus le vol est long.
   La vitesse n'est réglable dans le jeu qu'une fois la mission choisie : Bogam la règle à ce moment-là et refuse l'envoi si le jeu ne l'a pas retenue ;
+- la **durée de vol** (GRAZI-92, facultatif) : une durée **minimum** et **maximum** en heures ou en jours (par exemple de 6 h à 3 jours ; les deux ou aucune).
+  Bogam demande au jeu la durée de chaque vitesse pour la destination choisie (calcul du jeu lui-même, rien n'est cliqué ni envoyé), garde les vitesses dont la
+  durée tombe dans l'intervalle (et dans la plage de vitesse ci-dessus), tire une durée au hasard dans l'intervalle et prend la vitesse la plus proche : les
+  durées varient d'un envoi à l'autre. Si aucune vitesse ne convient pour cette destination, il essaie une autre lune ; si aucune ne convient, **il n'envoie
+  rien** et l'écrit dans le journal. Exception : en **départ d'urgence** (attaque annoncée) la flotte part quand même, avec une vitesse au hasard, et le journal le dit. Après le clic sur la
+  vitesse, Bogam relit la durée affichée par le jeu et refuse l'envoi si elle sort de l'intervalle. L'**heure d'arrivée prévue** (maintenant + durée) est notée dans le journal et gardée en mémoire
+  (`banque_flotte.vols_en_cours()`) pour les fonctions suivantes. Le nombre de vaisseaux n'est pas fixe : tous les vaisseaux des types cochés sont envoyés, quel que soit leur nombre ;
 - **« Agir aussi en dehors des plages du planning »** : décoché (par défaut), la banque suit le planning comme les autres fonctionnalités ;
   coché, elle continue même hors des plages. Le bouton On/Off du bandeau l'arrête toujours.
 
@@ -353,7 +360,7 @@ destination). **Pas observé** : une vraie ligne d'attaque ennemie (aucune n'ét
 les lignes observées avec la classe `hostile`, missions 1 (attaque) et 2 (attaque groupée) ; à valider avec votre banque.
 
 Vérifié en vrai (29/11/2026, en lecture seule) : la page Mouvements de flotte (votre banque : mission Stationner, de lune à lune), la page
-Flotte d'une lune et ses champs, le sélecteur de vitesse (10 pas de 10 % à 100 %, utilisable après le choix de la mission ; la durée affichée change, rien n'a été envoyé). **Pas encore vérifié en vrai** : aucun envoi n'a été fait avec cette fonctionnalité (à valider avec le bot,
+Flotte d'une lune et ses champs, le sélecteur de vitesse (10 pas de 10 % à 100 %, utilisable après le choix de la mission ; la durée affichée change, rien n'a été envoyé). Durée (GRAZI-92, lecture seule) : `fleetDispatcher.getDuration()` (secondes), `fleetDispatcher.fleetHelper.calcDuration(distance, vitesse maximale, pas, mission)` et l'affichage `#duration` (« 73:02:05 h », heures non coupées à 24). **Pas encore vérifié en vrai** : aucun envoi n'a été fait avec cette fonctionnalité (à valider avec le bot,
 d'abord avec une petite flotte).
 Les réglages sont dans `/data/reglages/banque_flotte.json`.
 

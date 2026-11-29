@@ -40,6 +40,18 @@ Le pas choisi est lu dans `fleetDispatcher.speedPercent` (1 à 10) et la durée 
 pas mis à jour à l'écran : c'est `speedPercent` qui fait foi. Bogam règle donc la vitesse APRÈS la mission et AVANT le chargement des
 ressources (par prudence : la consommation de deutérium dépend normalement de la vitesse ; non vérifié avec une vraie flotte), et refuse l'envoi si le pas n'a pas été retenu.
 
+Durées de vol variables (GRAZI-92) : le joueur règle une durée MINIMUM et MAXIMUM de vol (en heures, saisie possible en jours). OBSERVÉ
+(29/11/2026, lecture seule) : `fleetDispatcher.getDuration()` donne la durée en secondes et `#duration` l'affiche (« 73:02:05 h », les
+heures ne sont pas coupées à 24) ; `fleetDispatcher.fleetHelper.calcDuration(distance, vitesseMax, pas, mission)` est le calcul du jeu
+lui-même (pas = 1 à 10). Une fois destination et mission choisies, Bogam demande donc au jeu la durée de CHAQUE pas de vitesse (sans
+cliquer ni rien envoyer), garde les pas dont la durée tombe dans l'intervalle, tire une durée cible au hasard dans l'intervalle et prend
+le pas dont la durée en est la plus proche. Si aucun pas ne convient pour cette destination, il essaie une autre lune ; si aucune lune ne
+convient, il n'envoie rien et le dit dans le journal. Après le clic sur le pas, la durée affichée par le jeu est relue et doit tomber dans
+l'intervalle, sinon l'envoi est refusé. L'heure d'arrivée prévue (maintenant + durée) est gardée en mémoire (`vols_en_cours`) et notée dans
+le journal. Sans durée réglée, l'ancien comportement reste : vitesse au hasard entre le minimum et le maximum de vitesse. Quand les deux
+sont réglés, la durée doit être respectée avec un pas dans la plage de vitesse.
+NON OBSERVÉ : la durée affichée avec une vraie banque (la flotte est composée de millions de vaisseaux : la vitesse maximale du jeu est celle du plus lent).
+
 Sécurité contre les attaques (GRAZI-91) : tant que la banque est À QUAI (des vaisseaux des types cochés sont sur une lune du trajet),
 Bogam regarde toutes les 20 à 40 secondes si le jeu annonce une attaque sur cette lune. OBSERVÉ (29/11/2026, lecture seule, aucune
 flotte hostile à ce moment-là) : `component=eventlist&action=fetchEventBox&asJson=1` renvoie un petit JSON avec les compteurs
@@ -76,6 +88,7 @@ PAS_VITESSE = 10  # OBSERVÉ : la vitesse va de 1 à 10 (10 % à 100 %)
 SURVEILLANCE_MIN, SURVEILLANCE_MAX = 20, 40  # secondes entre deux regards sur les attaques (tirées au hasard : pas d'habitude lisible)
 MISSIONS_ATTAQUE = (1, 2)  # Attaquer, Attaque groupée (numéros du jeu ; 4, 15 et 18 vus sur les lignes observées)
 ALERTES_MAX = 200
+DUREE_HEURES_MAX = 24 * 60  # 60 jours : au-delà, la saisie est refusée (probablement une faute de frappe)
 TITRE = "Banque flotte"  # nom de la fonctionnalité, aussi utilisé dans le journal commun
 NAVIRES = expeditions.NAVIRES  # vaisseaux que la page Flotte propose (OBSERVÉ le 29/11/2026)
 NOM_NAVIRE = dict(NAVIRES)
@@ -105,12 +118,23 @@ _SCRIPT_ENVOI = """
     depart: p ? {galaxy: p.galaxy, system: p.system, position: p.position, type: p.type} : null,
     mission: d ? d.mission : null,
     vitesse: d ? d.speedPercent : null,
+    duree: d ? d.getDuration() : null,
+    duree_affichee: (document.getElementById('duration') || {}).textContent || null,
     mission_possible: actif('button%(mission)d'),
     envoi_possible: actif('sendFleet'),
     chargement: d ? {metal: d.cargoMetal, crystal: d.cargoCrystal, deuterium: d.cargoDeuterium} : null,
   };
 }
 """ % {"mission": MISSION}
+
+_SCRIPT_DUREES = """
+() => {
+  const d = window.fleetDispatcher, h = d.fleetHelper;
+  const distance = d.getDistance(), vitesseMax = d.getMaxSpeed(), durees = {};
+  for (let pas = 1; pas <= %d; pas++) durees[pas] = h.calcDuration(distance, vitesseMax, pas, d.mission);
+  return durees;
+}
+""" % PAS_VITESSE
 
 # --- Réglages ---------------------------------------------------------------------------------
 
@@ -129,8 +153,9 @@ def lunes_connues() -> list[dict]:
 
 
 def reglage() -> dict:
-    """{"lunes": [cp, ...], "vaisseaux": [id, ...], "hors_planning": bool, "vitesse_min": 1..10, "vitesse_max": 1..10} — les valeurs
-    invalides du fichier sont ignorées (vitesse : en pas de 10 %, par défaut de 10 % à 100 %)."""
+    """{"lunes": [cp, ...], "vaisseaux": [id, ...], "hors_planning": bool, "vitesse_min": 1..10, "vitesse_max": 1..10,
+    "duree_min": heures ou None, "duree_max": heures ou None} — les valeurs invalides du fichier sont ignorées (vitesse : en pas de 10 %,
+    par défaut de 10 % à 100 % ; durée : les deux ou aucune, aucune par défaut)."""
     f = reglages._lire_fichier(FICHIER)
     brutes = f.get("lunes") if isinstance(f.get("lunes"), list) else []
     lunes = list(dict.fromkeys(str(cp) for cp in brutes if isinstance(cp, (str, int)) and not isinstance(cp, bool) and str(cp).isdigit()))
@@ -139,12 +164,18 @@ def reglage() -> dict:
     mini, maxi = f.get("vitesse_min"), f.get("vitesse_max")
     valides = all(isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= PAS_VITESSE for v in (mini, maxi)) and mini <= maxi
     mini, maxi = (mini, maxi) if valides else (1, PAS_VITESSE)
-    return {"lunes": lunes, "vaisseaux": vaisseaux, "hors_planning": f.get("hors_planning") is True, "vitesse_min": mini, "vitesse_max": maxi}
+    d_min, d_max = f.get("duree_min"), f.get("duree_max")
+    durees_ok = all(isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= DUREE_HEURES_MAX for v in (d_min, d_max)) and d_min <= d_max
+    d_min, d_max = (d_min, d_max) if durees_ok else (None, None)
+    return {"lunes": lunes, "vaisseaux": vaisseaux, "hors_planning": f.get("hors_planning") is True, "vitesse_min": mini, "vitesse_max": maxi,
+            "duree_min": d_min, "duree_max": d_max}
 
 
-def enregistrer(lunes: list[str], vaisseaux: list[str], hors_planning: bool, vitesse_min: int = 1, vitesse_max: int = PAS_VITESSE) -> None:
+def enregistrer(lunes: list[str], vaisseaux: list[str], hors_planning: bool, vitesse_min: int = 1, vitesse_max: int = PAS_VITESSE,
+                duree_min: int | None = None, duree_max: int | None = None) -> None:
     """`lunes` : identifiants des lunes cochées ; `vaisseaux` : types de vaisseaux cochés ; `hors_planning` : agir même hors des
-    plages du planning ; `vitesse_min` / `vitesse_max` : pas de vitesse (1 à 10 = 10 % à 100 %), tirée au hasard entre les deux. Refuse tout (rien d'écrit) si une valeur est mauvaise. Enregistrer lève aussi la suspension de sécurité.
+    plages du planning ; `vitesse_min` / `vitesse_max` : pas de vitesse (1 à 10 = 10 % à 100 %), tirée au hasard entre les deux ;
+    `duree_min` / `duree_max` : durée de vol voulue, en heures (les deux ou aucune). Refuse tout (rien d'écrit) si une valeur est mauvaise. Enregistrer lève aussi la suspension de sécurité.
 
     Aucune lune cochée = rien n'est réglé (la fonctionnalité n'a alors rien à faire). Sinon il en faut au moins deux (la flotte
     doit voler d'une lune à une autre) et au moins un type de vaisseau."""
@@ -165,13 +196,20 @@ def enregistrer(lunes: list[str], vaisseaux: list[str], hors_planning: bool, vit
         erreurs.append("La vitesse doit aller de 10 % à 100 %.")
     elif vitesse_min > vitesse_max:
         erreurs.append("La vitesse minimum ne peut pas dépasser la vitesse maximum.")
+    if (duree_min is None) != (duree_max is None):
+        erreurs.append("Réglez la durée minimum ET la durée maximum de vol (ou laissez les deux vides).")
+    elif duree_min is not None:
+        if not all(isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= DUREE_HEURES_MAX for v in (duree_min, duree_max)):
+            erreurs.append(f"La durée de vol doit être un nombre entier d'heures, de 1 h à {DUREE_HEURES_MAX // 24} jours.")
+        elif duree_min > duree_max:
+            erreurs.append("La durée minimum ne peut pas dépasser la durée maximum.")
     if erreurs:
         raise reglages.ErreurReglages(erreurs)
     donnees = reglages._lire_fichier(FICHIER)  # on garde les clés qui ne sont pas dans la page
     donnees.update(
         lunes=[cp for cp in connues if cp in choisies],  # ordre de la liste des planètes
         vaisseaux=[i for i, _ in NAVIRES if i in types],
-        hors_planning=bool(hors_planning), vitesse_min=vitesse_min, vitesse_max=vitesse_max,
+        hors_planning=bool(hors_planning), vitesse_min=vitesse_min, vitesse_max=vitesse_max, duree_min=duree_min, duree_max=duree_max,
     )
     reglages._ecrire_fichier(FICHIER, donnees)
     lever_suspension()
@@ -189,6 +227,7 @@ def valeurs_formulaire(saisie: dict | None = None) -> dict:
     return {
         "lunes": list(saisie["lunes"]), "vaisseaux": list(saisie["vaisseaux"]), "hors_planning": bool(saisie["hors_planning"]),
         "vitesse_min": saisie["vitesse_min"], "vitesse_max": saisie["vitesse_max"],
+        "duree_min": saisie.get("duree_min"), "duree_max": saisie.get("duree_max"),
     }
 
 
@@ -207,7 +246,14 @@ _derniere_decision: dict[str, str] = {}  # lune -> dernière raison notée, pour
 _a_quai: set[str] = set()  # lunes où le dernier passage a vu la banque (à quai) : tant qu'il y en a, la surveillance des attaques tourne
 _alertes_vues: list[str] = []  # numéros des lignes d'attaque déjà notées dans le journal (pas deux fois la même alerte)
 verrou = asyncio.Lock()  # un seul envoi de la banque à la fois (passage normal ou départ d'urgence)
+_vols: dict[str, dict] = {}  # lune d'arrivée -> {depuis, duree (s), arrivee (heure UNIX prévue), vitesse} du dernier envoi (en mémoire)
 _venue_de: dict[str, str] = {}  # lune d'arrivée -> lune d'où la flotte vient d'être envoyée (en mémoire : oubliée au redémarrage)
+
+
+def vols_en_cours() -> dict[str, dict]:
+    """Copie des vols envoyés depuis le démarrage et dont l'arrivée est notée : {cp de la lune d'arrivée: {depuis, duree, arrivee, vitesse}}
+    (heure d'arrivée = heure UNIX prévue au moment de l'envoi). Utile aux fonctions qui suivent la banque."""
+    return {cp: dict(v) for cp, v in _vols.items()}
 
 
 def noter(texte: str) -> None:
@@ -255,6 +301,43 @@ def choisir_vitesse(vitesse_min: int, vitesse_max: int, tirer=random.randint) ->
     return tirer(vitesse_min, vitesse_max)
 
 
+def contrainte_duree(r: dict) -> dict | None:
+    """Intervalle de durée voulu, en secondes, avec la plage de vitesse : {min, max, pas_min, pas_max} ; None si aucune durée n'est réglée."""
+    if r.get("duree_min") is None or r.get("duree_max") is None:
+        return None
+    return {"min": r["duree_min"] * 3600, "max": r["duree_max"] * 3600, "pas_min": r["vitesse_min"], "pas_max": r["vitesse_max"]}
+
+
+def choisir_pas(durees: dict, contrainte: dict, tirer=random.uniform) -> int | None:
+    """Pas de vitesse (1 à 10) dont la durée tombe dans l'intervalle voulu, ou None s'il n'y en a aucun.
+
+    `durees` : {pas: durée en secondes}, telle que le jeu la calcule pour la destination choisie. On tire une durée cible au hasard dans
+    l'intervalle puis on prend le pas permis dont la durée en est la plus proche : les durées varient d'un envoi à l'autre."""
+    permis = {}
+    for pas, duree in durees.items():
+        if (isinstance(pas, int) and contrainte["pas_min"] <= pas <= contrainte["pas_max"] and isinstance(duree, (int, float))
+                and contrainte["min"] <= duree <= contrainte["max"]):
+            permis[pas] = duree
+    if not permis:
+        return None
+    cible = tirer(contrainte["min"], contrainte["max"])
+    return min(permis, key=lambda pas: (abs(permis[pas] - cible), pas))
+
+
+def duree_affichee_secondes(texte) -> int | None:
+    """« 73:02:05 h » (affichage du jeu) → 262925 secondes ; None si le texte n'a pas cette forme."""
+    m = re.fullmatch(r"\s*(\d+):(\d{2}):(\d{2})\s*h?\s*", str(texte or ""))
+    return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + int(m.group(3)) if m else None
+
+
+def texte_duree(secondes: float) -> str:
+    """Durée lisible : « 1 j 4 h 05 min », « 6 h 30 min »."""
+    minutes = int(round(secondes / 60))
+    jours, minutes = divmod(minutes, 1440)
+    heures, minutes = divmod(minutes, 60)
+    return " ".join(([f"{jours} j"] if jours else []) + ([f"{heures} h"] if jours or heures else []) + [f"{minutes:02d} min" if (jours or heures) else f"{minutes} min"])
+
+
 def decider(lu: dict | None, cp: str, vaisseaux: list[str]) -> tuple[dict[str, int], str]:
     """Renvoie ({id: nombre à envoyer}, explication). Le dictionnaire est vide s'il n'y a rien à faire (avec la raison)."""
     if not isinstance(lu, dict) or not isinstance(lu.get("navires"), dict) or not isinstance(lu.get("planete"), dict):
@@ -293,7 +376,7 @@ def resume_chargement(chargement: dict | None) -> str:
     return ", ".join(f"{libelle} {_nombre(int(chargement.get(cle) or 0))}" for cle, libelle, _ in RESSOURCES)
 
 
-def envoi_conforme(lu: dict | None, plan: dict[str, int], coord: tuple[int, int, int], vitesse: int | None = None) -> str:
+def envoi_conforme(lu: dict | None, plan: dict[str, int], coord: tuple[int, int, int], vitesse: int | None = None, contrainte: dict | None = None) -> str:
     """Vérification AVANT « Envoyer » : renvoie le motif du refus, ou « » si tout est conforme (vaisseaux, destination = une
     LUNE aux coordonnées voulues, mission Stationner retenue, vitesse voulue retenue, bouton d'envoi actif)."""
     if not isinstance(lu, dict):
@@ -309,6 +392,12 @@ def envoi_conforme(lu: dict | None, plan: dict[str, int], coord: tuple[int, int,
         return "la mission Stationner n'a pas été retenue"
     if vitesse is not None and lu.get("vitesse") != vitesse:
         return f"la vitesse voulue ({vitesse * 10} %) n'a pas été retenue par le jeu"
+    if contrainte is not None:  # durée voulue : celle que le jeu calcule ET celle qu'il affiche doivent être dans l'intervalle
+        duree, affichee = lu.get("duree"), duree_affichee_secondes(lu.get("duree_affichee"))
+        if not isinstance(duree, (int, float)) or isinstance(duree, bool) or not contrainte["min"] <= duree <= contrainte["max"]:
+            return f"la durée de vol du jeu ({duree}) n'est pas dans l'intervalle réglé"
+        if affichee is None or abs(affichee - duree) > 1 or not contrainte["min"] <= affichee <= contrainte["max"]:
+            return f"la durée affichée par le jeu ({lu.get('duree_affichee')}) n'est pas celle attendue"
     if not lu.get("envoi_possible"):
         return "le bouton « Envoyer la flotte » n'est pas actif (le jeu refuse cet envoi)"
     return ""
@@ -339,8 +428,14 @@ class EnvoiRefuse(Exception):
     """Une vérification a échoué AVANT le clic sur « Envoyer » : rien n'est parti."""
 
 
-async def preparer_envoi(page, plan: dict[str, int], coord: tuple[int, int, int], vitesse: int | None = None) -> dict:
-    """Étapes 1 et 2 jusqu'au bouton « Envoyer » (non cliqué). Renvoie le dernier état lu ; lève EnvoiRefuse si une vérification échoue."""
+class AucuneDuree(EnvoiRefuse):
+    """Aucun pas de vitesse ne donne une durée de vol dans l'intervalle réglé pour cette destination : on peut essayer une autre lune."""
+
+
+async def preparer_envoi(page, plan: dict[str, int], coord: tuple[int, int, int], vitesse: int | None = None, contrainte: dict | None = None) -> dict:
+    """Étapes 1 et 2 jusqu'au bouton « Envoyer » (non cliqué). Renvoie le dernier état lu ; lève EnvoiRefuse si une vérification échoue.
+    `contrainte` (voir `contrainte_duree`) : la vitesse est alors choisie ici, d'après les durées calculées par le jeu pour cette destination
+    (AucuneDuree si aucune ne convient) ; `vitesse` est ignorée."""
     for ident, nombre in plan.items():
         selecteur = f"#shipsChosen li.technology[data-technology='{ident}'] input"
         if await page.locator(selecteur).count() != 1:
@@ -379,6 +474,11 @@ async def preparer_envoi(page, plan: dict[str, int], coord: tuple[int, int, int]
         await page.wait_for_function("() => window.fleetDispatcher && window.fleetDispatcher.mission === %d" % MISSION, timeout=8000)
     except Exception:
         raise EnvoiRefuse("la mission Stationner n'a pas été retenue")
+    if contrainte is not None:
+        durees = await construction._evaluer(page, _SCRIPT_DUREES)
+        vitesse = choisir_pas(durees, contrainte) if isinstance(durees, dict) else None
+        if vitesse is None:
+            raise AucuneDuree("aucune vitesse ne donne une durée de vol dans l'intervalle réglé pour cette destination")
     if vitesse is not None:  # OBSERVÉ : la vitesse ne se règle qu'une fois la mission choisie, et avant le chargement (consommation)
         pas = page.locator(f"#speedPercentage .step[data-step='{vitesse}']")
         if await pas.count() != 1:
@@ -394,15 +494,16 @@ async def preparer_envoi(page, plan: dict[str, int], coord: tuple[int, int, int]
             await bouton.click(timeout=8000)
             await page.wait_for_timeout(300)
     lu = await construction._evaluer(page, _SCRIPT_ENVOI)
-    motif = envoi_conforme(lu, plan, coord, vitesse)
+    motif = envoi_conforme(lu, plan, coord, vitesse, contrainte)
     if motif:
         raise EnvoiRefuse(motif)
     return lu
 
 
-async def envoyer(page, plan: dict[str, int], coord: tuple[int, int, int], vitesse: int | None = None) -> dict:
-    """Prépare puis envoie UNE flotte. Après le clic, le jeu recharge la page. Renvoie le chargement envoyé."""
-    lu = await preparer_envoi(page, plan, coord, vitesse)
+async def envoyer(page, plan: dict[str, int], coord: tuple[int, int, int], vitesse: int | None = None, contrainte: dict | None = None) -> dict:
+    """Prépare puis envoie UNE flotte. Après le clic, le jeu recharge la page.
+    Renvoie {"chargement": …, "vitesse": pas retenu (1 à 10), "duree": durée de vol en secondes (None si illisible)}."""
+    lu = await preparer_envoi(page, plan, coord, vitesse, contrainte)
     await humain.pause()
     await page.locator("#sendFleet").click(timeout=8000)
     await page.wait_for_timeout(4000)
@@ -410,7 +511,9 @@ async def envoyer(page, plan: dict[str, int], coord: tuple[int, int, int], vites
         await page.wait_for_load_state("load", timeout=20000)
     except Exception:
         pass
-    return lu.get("chargement") or {}
+    duree = lu.get("duree")
+    return {"chargement": lu.get("chargement") or {}, "vitesse": lu.get("vitesse"),
+            "duree": duree if isinstance(duree, (int, float)) and not isinstance(duree, bool) else None}
 
 
 def presents(lu: dict | None, cp: str, vaisseaux: list[str]) -> dict[str, int]:
@@ -428,23 +531,47 @@ async def _renvoyer(page, hote: str, lunes: list[dict], lune: dict, r: dict, lu:
     `motif` : précision ajoutée à la ligne du journal (par exemple l'attaque qui a déclenché le départ)."""
     cp, nom = lune["cp"], lune["nom"]
     suivante = choisir_destination(lunes, cp, _venue_de.get(cp))
-    vitesse = choisir_vitesse(r["vitesse_min"], r["vitesse_max"])
-    coord = coordonnees(suivante["coord"]) if suivante else None
-    if suivante is None or coord is None:
+    contrainte = contrainte_duree(r)
+    vitesse = None if contrainte else choisir_vitesse(r["vitesse_min"], r["vitesse_max"])
+    if suivante is None or coordonnees(suivante["coord"]) is None:
         _noter_si_change(cp, f"{nom} : la flotte est là mais aucune autre lune n'est connue : rien n'est envoyé.")
         return "refus"
+    # Avec une durée voulue : si cette destination ne donne aucune durée dans l'intervalle, on essaie les autres lunes (au hasard).
+    autres = [m for m in lunes if m["cp"] not in (cp, suivante["cp"]) and coordonnees(m["coord"])]
+    essais = [(m, contrainte) for m in [suivante] + random.sample(autres, k=len(autres))] if contrainte else [(suivante, None)]
+    urgence = bool(motif)  # départ d'urgence (attaque) : mieux vaut une durée hors intervalle qu'une flotte qui reste sous le feu
+    if contrainte and urgence:
+        essais.append((suivante, None))
     _derniere_decision.pop(cp, None)
-    try:
-        chargement = await envoyer(page, plan, coord, vitesse)
-    except EnvoiRefuse as refus:
-        _noter_si_change(f"refus-{cp}", f"{nom} : la flotte est là mais rien n'est envoyé — {refus}.")
+    envoi = None
+    for essai, (suivante, contrainte_essai) in enumerate(essais):
+        try:
+            if essai:  # nouvel essai : on repart d'une page Flotte propre
+                await page.goto(adresse_flotte(hote, cp), wait_until="load", timeout=45000)
+                construction.verifier_jeu(page, hote)
+            vitesse_essai = vitesse if contrainte_essai is None else None
+            if contrainte_essai is None and vitesse_essai is None:
+                vitesse_essai = choisir_vitesse(r["vitesse_min"], r["vitesse_max"])
+            envoi = await envoyer(page, plan, coordonnees(suivante["coord"]), vitesse_essai, contrainte_essai)
+            if contrainte and contrainte_essai is None:
+                motif += " (durée de vol hors de l'intervalle réglé : aucune ne convenait et la flotte est attaquée)"
+            break
+        except AucuneDuree:
+            continue
+        except EnvoiRefuse as refus:
+            _noter_si_change(f"refus-{cp}", f"{nom} : la flotte est là mais rien n'est envoyé — {refus}.")
+            return "refus"
+        except construction.SessionPerdue:
+            raise
+        except Exception as erreur:  # le clic a peut-être eu lieu : on ne réessaie pas sans avoir relu les compteurs
+            detail = (str(erreur).splitlines() or [""])[0][:100]
+            suspendre(f"erreur pendant l'envoi depuis {nom} ({type(erreur).__name__} : {detail}).")
+            return "suspendu"
+    if envoi is None:
+        _noter_si_change(f"refus-{cp}", f"{nom} : la flotte est là mais rien n'est envoyé — aucune lune du trajet ne permet une durée de vol "
+                                       f"entre {texte_duree(contrainte['min'])} et {texte_duree(contrainte['max'])} (avec la plage de vitesse réglée).")
         return "refus"
-    except construction.SessionPerdue:
-        raise
-    except Exception as erreur:  # le clic a peut-être eu lieu : on ne réessaie pas sans avoir relu les compteurs
-        detail = (str(erreur).splitlines() or [""])[0][:100]
-        suspendre(f"erreur pendant l'envoi depuis {nom} ({type(erreur).__name__} : {detail}).")
-        return "suspendu"
+    chargement, vitesse, duree = envoi["chargement"], envoi["vitesse"] or vitesse, envoi.get("duree")
     _derniere_decision.pop(f"refus-{cp}", None)
     # Contrôle : le nombre de flottes en vol doit avoir augmenté, et les vaisseaux envoyés ne sont plus sur la lune.
     await humain.pause(1.0, 2.5)
@@ -456,7 +583,13 @@ async def _renvoyer(page, hote: str, lunes: list[dict], lune: dict, r: dict, lu:
         return "suspendu"
     _venue_de[suivante["cp"]] = cp
     _a_quai.discard(cp)
-    noter(f"{nom} : flotte renvoyée vers {suivante['nom']} {suivante['coord']} à {vitesse * 10} % de vitesse "
+    _vols.pop(cp, None)  # la flotte qui était arrivée ici est repartie
+    arrivee = None
+    if duree:
+        arrivee = int(time.time() + duree)
+        _vols[suivante["cp"]] = {"depuis": cp, "duree": int(duree), "arrivee": arrivee, "vitesse": vitesse}
+    vol = f", vol de {texte_duree(duree)}, arrivée prévue vers {time.strftime('%d/%m %H:%M', time.localtime(arrivee))}" if duree else ""
+    noter(f"{nom} : flotte renvoyée vers {suivante['nom']} {suivante['coord']} à {vitesse * 10} % de vitesse{vol} "
           f"({resume_flotte(plan)} ; chargement : {resume_chargement(chargement)}){motif}.")
     return "envoyee"
 

@@ -405,6 +405,16 @@ def _pas_vitesse(valeur, defaut: int):
     return int(texte) // 10 if texte.isascii() and texte.isdigit() and int(texte) % 10 == 0 else -1
 
 
+def _duree_heures(valeur, unite):
+    """Durée saisie → heures : « 6 » + « h » → 6, « 3 » + « j » → 72 ; vide → None ; autre chose → -1 (refusé à l'enregistrement)."""
+    texte = str(valeur if valeur is not None else "").strip()
+    if not texte:
+        return None
+    if not (texte.isascii() and texte.isdigit()) or str(unite) not in ("h", "j"):
+        return -1
+    return int(texte) * (24 if unite == "j" else 1)
+
+
 @app.post("/reglages/banque_flotte")
 async def enregistrer_banque_flotte(request: Request):
     """Enregistre les lunes du trajet, les types de vaisseaux de la banque et « même hors planning » (l'interrupteur et le délai sont dans la carte du haut)."""
@@ -413,9 +423,12 @@ async def enregistrer_banque_flotte(request: Request):
         "lunes": [str(v) for v in formulaire.getlist("lune")], "vaisseaux": [str(v) for v in formulaire.getlist("navire")],
         "hors_planning": formulaire.get("hors_planning") == "1",
         "vitesse_min": _pas_vitesse(formulaire.get("vitesse_min"), 1), "vitesse_max": _pas_vitesse(formulaire.get("vitesse_max"), banque_flotte.PAS_VITESSE),
+        "duree_min": _duree_heures(formulaire.get("duree_min"), formulaire.get("duree_min_unite", "h")),
+        "duree_max": _duree_heures(formulaire.get("duree_max"), formulaire.get("duree_max_unite", "h")),
     }
     try:
-        banque_flotte.enregistrer(saisie["lunes"], saisie["vaisseaux"], saisie["hors_planning"], saisie["vitesse_min"], saisie["vitesse_max"])
+        banque_flotte.enregistrer(saisie["lunes"], saisie["vaisseaux"], saisie["hors_planning"], saisie["vitesse_min"], saisie["vitesse_max"],
+                                  saisie["duree_min"], saisie["duree_max"])
     except reglages.ErreurReglages as e:
         return _page_reglages(request, saisies={"banque_flotte": saisie}, erreurs={"banque_flotte": e.messages},
                               code=400, actif="banque_flotte")

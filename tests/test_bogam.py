@@ -4213,7 +4213,7 @@ def test_banque_reglages_validation_et_ordre(client):
 
     c.enregistrer_catalogue(CATALOGUE_LUNES)
     assert [m["cp"] for m in bf.lunes_connues()] == ["11", "12", "14"]  # la planète sans lune n'a pas de lune
-    assert bf.reglage() == {"lunes": [], "vaisseaux": [], "hors_planning": False, "vitesse_min": 1, "vitesse_max": 10} and not bf.a_lancer()
+    assert bf.reglage() == {"lunes": [], "vaisseaux": [], "hors_planning": False, "vitesse_min": 1, "vitesse_max": 10, "duree_min": None, "duree_max": None} and not bf.a_lancer()
     for mauvais in (["11"], ["11", "99"]):
         with pytest.raises(reglages.ErreurReglages):
             bf.enregistrer(mauvais, ["202"], False)
@@ -4226,16 +4226,16 @@ def test_banque_reglages_validation_et_ordre(client):
         with pytest.raises(reglages.ErreurReglages):
             bf.enregistrer(["11", "12"], ["202"], False, *mauvaise)  # vitesse hors de 10-100 % ou minimum > maximum
     bf.enregistrer(["14", "11"], ["203", "202"], True, 2, 8)
-    assert bf.reglage() == {"lunes": ["11", "14"], "vaisseaux": ["202", "203"], "hors_planning": True, "vitesse_min": 2, "vitesse_max": 8} and bf.a_lancer()
+    assert bf.reglage() == {"lunes": ["11", "14"], "vaisseaux": ["202", "203"], "hors_planning": True, "vitesse_min": 2, "vitesse_max": 8, "duree_min": None, "duree_max": None} and bf.a_lancer()
     bf.enregistrer([], [], False)  # tout décocher est permis
-    assert bf.reglage() == {"lunes": [], "vaisseaux": [], "hors_planning": False, "vitesse_min": 1, "vitesse_max": 10}
+    assert bf.reglage() == {"lunes": [], "vaisseaux": [], "hors_planning": False, "vitesse_min": 1, "vitesse_max": 10, "duree_min": None, "duree_max": None}
 
 
 class _PageBanque(_PageDecouverte):
     pass
 
 
-def _preparer_banque(monkeypatch, etats, apres=None, refus=None):
+def _preparer_banque(monkeypatch, etats, apres=None, refus=None, sans_duree=()):
     """`etats` : {cp de la lune: lecture de sa page Flotte} ; `apres` : lecture faite après l'envoi (par lune)."""
     from bogam import banque_flotte as bf, construction as c
 
@@ -4250,13 +4250,17 @@ def _preparer_banque(monkeypatch, etats, apres=None, refus=None):
         actions.append(("lire", cp))
         return (apres or {}).get(cp, etats[cp]) if cp in envoyees else etats[cp]
 
-    async def envoyer(page, plan, coord, vitesse=None):
+    async def envoyer(page, plan, coord, vitesse=None, contrainte=None):
         cp = page.adresses[-1].split("cp=")[-1]
         if refus:
             raise bf.EnvoiRefuse(refus)
-        actions.append(("envoyer", cp, dict(plan), coord, vitesse))
+        if contrainte and coord in sans_duree:  # le jeu n'a aucun pas de vitesse dans l'intervalle pour cette destination
+            actions.append(("sans_duree", cp, coord))
+            raise bf.AucuneDuree("aucune vitesse")
+        actions.append(("envoyer", cp, dict(plan), coord, vitesse, contrainte))
         envoyees.add(cp)
-        return {"metal": 31750798001, "crystal": 1636578078, "deuterium": 18078647231}
+        duree = (contrainte["min"] + contrainte["max"]) // 2 if contrainte else 7200
+        return {"chargement": {"metal": 31750798001, "crystal": 1636578078, "deuterium": 18078647231}, "vitesse": vitesse or 4, "duree": duree}
 
     async def sans_pause(*_, **__): pass
 
@@ -4367,7 +4371,7 @@ def test_banque_page_et_enregistrement_par_la_page(client):
     assert 'name="vitesse_min"' in page.text and 'name="vitesse_max"' in page.text and "tirée au hasard" in page.text
     ok = cl.post("/reglages/banque_flotte", data={"lune": ["11", "14"], "navire": ["203", "202"], "hors_planning": "1", "vitesse_min": "30", "vitesse_max": "80"},
                  follow_redirects=False)
-    assert ok.status_code == 303 and bf.reglage() == {"lunes": ["11", "14"], "vaisseaux": ["202", "203"], "hors_planning": True, "vitesse_min": 3, "vitesse_max": 8}
+    assert ok.status_code == 303 and bf.reglage() == {"lunes": ["11", "14"], "vaisseaux": ["202", "203"], "hors_planning": True, "vitesse_min": 3, "vitesse_max": 8, "duree_min": None, "duree_max": None}
     assert '<option value="30" selected>' in cl.get("/reglages?section=banque_flotte").text
     cochee = cl.get("/reglages?section=banque_flotte").text
     assert 'name="lune" value="11" checked' in cochee and 'name="hors_planning" value="1" checked' in cochee
@@ -4510,6 +4514,175 @@ def test_banque_preparer_envoi_regle_la_vitesse_apres_la_mission_et_avant_le_cha
     etat["vitesse"] = 3  # le jeu affiche une autre vitesse que celle voulue : refusé avant d'envoyer
     with pytest.raises(bf.EnvoiRefuse, match="60 %"):
         asyncio.run(bf.preparer_envoi(_PageEnvoiBanque(), {"202": 5}, (3, 190, 15), 6))
+
+
+# --- Banque flotte : durées de vol variables (GRAZI-92) -----------------------------------------------------------------
+
+H = 3600
+# Durées (en secondes) que le jeu calcule pour les 10 pas de vitesse : elles sont proportionnelles à 1 / pas (comme calcDuration).
+DUREES_JEU = {pas: round(36 * H / pas) for pas in range(1, 11)}  # 36 h à 10 %, 3 h 36 min à 100 %
+
+
+def test_banque_duree_choix_du_pas_dans_l_intervalle_et_variete():
+    from bogam import banque_flotte as bf
+
+    contrainte = {"min": 6 * H, "max": 24 * H, "pas_min": 1, "pas_max": 10}
+    pas = {bf.choisir_pas(DUREES_JEU, contrainte) for _ in range(500)}
+    assert pas <= {2, 3, 4, 5, 6} and len(pas) >= 3  # 36/2 = 18 h … 36/6 = 6 h : seuls ces pas rentrent, et ils varient
+    assert all(contrainte["min"] <= DUREES_JEU[p] <= contrainte["max"] for p in pas)
+    assert bf.choisir_pas(DUREES_JEU, contrainte, tirer=lambda a, b: a) == 6 and bf.choisir_pas(DUREES_JEU, contrainte, tirer=lambda a, b: b) == 2
+    assert bf.choisir_pas(DUREES_JEU, {**contrainte, "pas_min": 4, "pas_max": 10}, tirer=lambda a, b: b) == 4  # la plage de vitesse reste respectée
+    assert bf.choisir_pas(DUREES_JEU, {**contrainte, "min": 40 * H, "max": 60 * H}) is None  # plus long que le plus lent
+    assert bf.choisir_pas(DUREES_JEU, {**contrainte, "min": 1 * H, "max": 2 * H}) is None  # plus court que le plus rapide
+    assert bf.choisir_pas({}, contrainte) is None and bf.choisir_pas({1: "x", 2: None}, contrainte) is None
+
+
+def test_banque_duree_textes_et_contrainte():
+    from bogam import banque_flotte as bf
+
+    assert bf.duree_affichee_secondes("73:02:05 h") == 262925 and bf.duree_affichee_secondes("0:00:00 h") == 0
+    assert bf.duree_affichee_secondes("-") is None and bf.duree_affichee_secondes(None) is None
+    assert bf.texte_duree(30 * 60) == "30 min" and bf.texte_duree(6 * H + 1800) == "6 h 30 min" and bf.texte_duree(100 * H + 5 * 60) == "4 j 4 h 05 min"
+    assert bf.contrainte_duree({"duree_min": None, "duree_max": None, "vitesse_min": 1, "vitesse_max": 10}) is None
+    assert bf.contrainte_duree({"duree_min": 6, "duree_max": 72, "vitesse_min": 2, "vitesse_max": 9}) == {"min": 6 * H, "max": 72 * H, "pas_min": 2, "pas_max": 9}
+
+
+def test_banque_duree_reglages_validation_et_page(client):
+    from bogam import banque_flotte as bf, construction as c, reglages
+
+    cl, _, _ = client
+    c.enregistrer_catalogue(CATALOGUE_LUNES)
+    for mauvaises in ((6, None), (None, 6), (0, 5), (10, 5), (5, 24 * 60 + 1), (True, 5)):
+        with pytest.raises(reglages.ErreurReglages):
+            bf.enregistrer(["11", "12"], ["202"], False, 1, 10, *mauvaises)
+    assert bf.reglage()["duree_min"] is None  # rien n'a été écrit
+    bf.enregistrer(["11", "12"], ["202"], False, 1, 10, 6, 72)
+    assert (bf.reglage()["duree_min"], bf.reglage()["duree_max"]) == (6, 72)
+    reglages._ecrire_fichier(bf.FICHIER, {**reglages._lire_fichier(bf.FICHIER), "duree_min": 90, "duree_max": 5})  # fichier abîmé : ignoré
+    assert (bf.reglage()["duree_min"], bf.reglage()["duree_max"]) == (None, None)
+    base = {"lune": ["11", "14"], "navire": ["202"]}
+    page = cl.get("/reglages?section=banque_flotte").text
+    assert 'name="duree_min"' in page and 'name="duree_max"' in page and 'name="duree_min_unite"' in page
+    ok = cl.post("/reglages/banque_flotte", data={**base, "duree_min": "6", "duree_min_unite": "h", "duree_max": "3", "duree_max_unite": "j"}, follow_redirects=False)
+    assert ok.status_code == 303 and (bf.reglage()["duree_min"], bf.reglage()["duree_max"]) == (6, 72)
+    page = cl.get("/reglages?section=banque_flotte").text
+    assert 'name="duree_max" min="1" step="1" value="3"' in page and 'name="duree_min" min="1" step="1" value="6"' in page and '<option value="j" selected>' in page
+    vide = cl.post("/reglages/banque_flotte", data={**base, "duree_min": "", "duree_max": ""}, follow_redirects=False)
+    assert vide.status_code == 303 and bf.reglage()["duree_min"] is None  # les deux vides : pas de durée voulue
+    for mauvaise in ({"duree_min": "6"}, {"duree_min": "abc", "duree_max": "5"}, {"duree_min": "9", "duree_max": "5"}, {"duree_min": "2", "duree_max": "5", "duree_max_unite": "x"},
+                     {"duree_min": "1", "duree_max": "100", "duree_max_unite": "j"}):
+        refus = cl.post("/reglages/banque_flotte", data={**base, **mauvaise})
+        assert refus.status_code == 400 and "durée" in refus.text.lower() and "Rien n'a été enregistré" in refus.text
+
+
+def test_banque_duree_passage_envoie_avec_l_intervalle_et_garde_l_heure_d_arrivee(client, monkeypatch):
+    import asyncio
+    import time
+    from bogam import banque_flotte as bf
+
+    contexte, actions = _preparer_banque(
+        monkeypatch, {"11": _lu_banque(), "12": _lu_banque(cp="12", navires={}), "14": _lu_banque(cp="14", navires={})},
+        apres={"11": _lu_banque(navires={"202": 0, "203": 0})})
+    bf.enregistrer(["11", "12", "14"], ["202", "203"], False, 1, 10, 6, 72)
+    bf._vols.clear()
+    avant = int(time.time())
+    assert asyncio.run(bf.passage(contexte, "s1-fr.ogame.gameforge.com")) == 1
+    envoi = [a for a in actions if a[0] == "envoyer"][0]
+    assert envoi[5] == {"min": 6 * H, "max": 72 * H, "pas_min": 1, "pas_max": 10} and envoi[4] is None  # le pas est choisi dans la page, d'après le jeu
+    vols = bf.vols_en_cours()
+    destination = "12" if envoi[3] == (2, 179, 15) else "14"
+    assert list(vols) == [destination] and vols[destination]["depuis"] == "11" and vols[destination]["duree"] == 39 * H
+    assert avant + 39 * H <= vols[destination]["arrivee"] <= time.time() + 39 * H
+    assert any("vol de 1 j 15 h 00 min" in l and "arrivée prévue vers" in l for l in bf.journal)
+
+
+def test_banque_duree_essaie_une_autre_lune_puis_n_envoie_rien_et_le_dit(client, monkeypatch):
+    import asyncio
+    from bogam import banque_flotte as bf
+
+    etats = {"11": _lu_banque(), "12": _lu_banque(cp="12", navires={}), "14": _lu_banque(cp="14", navires={})}
+    # Une seule des deux destinations n'a pas de durée possible : l'envoi se fait vers l'autre, quel que soit le tirage.
+    for _ in range(12):
+        contexte, actions = _preparer_banque(monkeypatch, etats, apres={"11": _lu_banque(navires={"202": 0, "203": 0})}, sans_duree={(2, 179, 15)})
+        bf.enregistrer(["11", "12", "14"], ["202", "203"], False, 1, 10, 6, 72)
+        assert asyncio.run(bf.passage(contexte, "s1-fr.ogame.gameforge.com")) == 1
+        assert [a[3] for a in actions if a[0] == "envoyer"] == [(3, 190, 15)] and not bf.suspension["raison"]
+    # Aucune destination n'a de durée possible : rien n'est envoyé, pas de suspension, un message clair (une seule fois).
+    bf._vols.clear()
+    contexte, actions = _preparer_banque(monkeypatch, etats, sans_duree={(2, 179, 15), (3, 190, 15)})
+    bf.enregistrer(["11", "12", "14"], ["202", "203"], False, 1, 10, 6, 72)
+    assert asyncio.run(bf.passage(contexte, "s1-fr.ogame.gameforge.com")) == 0
+    assert not [a for a in actions if a[0] == "envoyer"] and len([a for a in actions if a[0] == "sans_duree"]) == 2
+    assert not bf.suspension["raison"] and bf.vols_en_cours() == {}
+    assert any("rien n'est envoyé" in l and "entre 6 h 00 min et 3 j" in l for l in bf.journal)
+    asyncio.run(bf.passage(contexte, "s1-fr.ogame.gameforge.com"))
+    assert sum("rien n'est envoyé" in l for l in bf.journal) == 1
+    assert [a for a in contexte.page.adresses if a.endswith("component=fleetdispatch&cp=11")]  # chaque essai repart d'une page Flotte propre
+
+
+def test_banque_duree_depart_d_urgence_part_meme_sans_duree_possible(client, monkeypatch):
+    import asyncio
+    from bogam import banque_flotte as bf
+
+    contexte, actions = _preparer_banque(
+        monkeypatch, {"11": _lu_banque(), "12": _lu_banque(cp="12", navires={}), "14": _lu_banque(cp="14", navires={})},
+        apres={"11": _lu_banque(navires={"202": 0, "203": 0})}, sans_duree={(2, 179, 15), (3, 190, 15)})
+    bf.enregistrer(["11", "12", "14"], ["202", "203"], False, 1, 10, 6, 72)
+    lunes = [m for m in bf._lunes_connues()]
+
+    async def urgence():
+        page = await contexte.new_page()
+        await page.goto(bf.adresse_flotte("s1-fr.ogame.gameforge.com", "11"))
+        return await bf._renvoyer(page, "s1-fr.ogame.gameforge.com", lunes, lunes[0], bf.reglage(), _lu_banque(), {"202": 767990, "203": 1406088}, " — départ immédiat : attaque annoncée")
+
+    assert asyncio.run(urgence()) == "envoyee"
+    envoi = [a for a in actions if a[0] == "envoyer"]
+    assert len(envoi) == 1 and envoi[0][5] is None and 1 <= envoi[0][4] <= 10  # vitesse au hasard, sans intervalle
+    assert any("hors de l'intervalle" in l and "départ immédiat" in l for l in bf.journal)
+
+
+def test_banque_duree_preparer_envoi_choisit_le_pas_d_apres_les_durees_du_jeu(client, monkeypatch):
+    import asyncio
+    from bogam import banque_flotte as bf, construction
+
+    etat = {"navires": {"202": 5}, "cible": {"galaxy": 3, "system": 190, "position": 15, "type": 3}, "mission": 4, "vitesse": 2,
+            "duree": 18 * H, "duree_affichee": "18:00:00 h", "envoi_possible": True, "chargement": {"metal": 1, "crystal": 2, "deuterium": 3}}
+    durees = {"valeurs": DUREES_JEU}
+
+    async def evaluer(page, script, argument=None): return durees["valeurs"] if "calcDuration" in script else etat
+
+    async def taper(page, selecteur, valeur): page.actions.append(("saisie", selecteur, valeur))
+
+    monkeypatch.setattr(construction, "_evaluer", evaluer)
+    monkeypatch.setattr(bf.expeditions, "_taper", taper)
+    contrainte = {"min": 17 * H, "max": 19 * H, "pas_min": 1, "pas_max": 10}  # seul le pas 2 (18 h) convient
+    page = _PageEnvoiBanque()
+    lu = asyncio.run(bf.preparer_envoi(page, {"202": 5}, (3, 190, 15), None, contrainte))
+    clics = [a[1] for a in page.actions if a[0] == "clic"]
+    assert clics.index("#missionButton4") < clics.index("#speedPercentage .step[data-step='2']") < clics.index("#selectMaxMetal") and lu["duree"] == 18 * H
+    assert "#sendFleet" not in clics
+    with pytest.raises(bf.AucuneDuree):  # aucun pas ne rentre : refus avant tout réglage de vitesse ou de chargement
+        refuse = _PageEnvoiBanque()
+        asyncio.run(bf.preparer_envoi(refuse, {"202": 5}, (3, 190, 15), None, {**contrainte, "min": 100 * H, "max": 200 * H}))
+    assert not [a for a in refuse.actions if a[0] == "clic" and ("speedPercentage" in a[1] or "selectMax" in a[1])]
+    for mauvais in ({"duree_affichee": "20:00:00 h"}, {"duree_affichee": "-"}, {"duree": 30 * H, "duree_affichee": "30:00:00 h"}):
+        etat.update(mauvais)  # la durée relue après le clic sort de l'intervalle ou ne correspond pas : l'envoi est refusé
+        with pytest.raises(bf.EnvoiRefuse, match="durée"):
+            asyncio.run(bf.preparer_envoi(_PageEnvoiBanque(), {"202": 5}, (3, 190, 15), None, contrainte))
+        etat.update(duree=18 * H, duree_affichee="18:00:00 h")
+
+
+def test_banque_duree_composition_variable_envoie_tout_quel_que_soit_le_nombre(client, monkeypatch):
+    import asyncio
+    from bogam import banque_flotte as bf
+
+    for navires in ({"202": 3}, {"202": 12, "203": 1}, {"203": 5_000_000, "210": 9}):
+        contexte, actions = _preparer_banque(
+            monkeypatch, {"11": _lu_banque(navires=navires), "12": _lu_banque(cp="12", navires={}), "14": _lu_banque(cp="14", navires={})},
+            apres={"11": _lu_banque(navires={i: 0 for i in navires})})
+        bf.enregistrer(["11", "12", "14"], ["202", "203"], False, 1, 10, 6, 72)
+        assert asyncio.run(bf.passage(contexte, "s1-fr.ogame.gameforge.com")) == 1
+        assert [a[2] for a in actions if a[0] == "envoyer"] == [{i: n for i, n in navires.items() if i in ("202", "203")}]  # types cochés seulement, tous
 
 
 # --- Banque flotte : sécurité, repartir si la lune est attaquée (GRAZI-91) ---------------------------------------------
