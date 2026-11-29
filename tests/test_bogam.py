@@ -3066,3 +3066,167 @@ def test_recherche_vie_la_boucle_respecte_l_interrupteur_le_delai_et_la_lecture(
     assert passages == ["s288-fr.ogame.gameforge.com"]  # un seul : le délai de 100 s n'est pas écoulé
     assert fonctionnalites._suivi["recherche_vie"]["resume"] == "1 recherche(s) lancée(s)"
     fonctionnalites.reinitialiser_suivi()
+
+
+# --- Bouton « Forcer le passage » (GRAZI-83) ---------------------------------------------------------
+
+
+def _jeu_ouvert(appli, monkeypatch, ouvert=True):
+    from bogam import ecran as module
+
+    faux = module.Ecran()
+    faux.hote_jeu = "s288-fr.ogame.gameforge.com" if ouvert else None
+    monkeypatch.setattr(type(faux), "actif", property(lambda self: ouvert))
+    monkeypatch.setattr(appli, "ecran", faux)
+
+
+def test_bouton_forcer_est_a_cote_d_enregistrer_pour_les_fonctionnalites_a_delai(client):
+    c, _, _ = client
+    for section in ("surveillance", "constructions", "expeditions", "recherche", "recherche_vie"):
+        page = c.get(f"/reglages?section={section}").text
+        assert f'formaction="/reglages/fonctionnalites/{section}/forcer"' in page and "Forcer le passage" in page
+        assert page.index("Enregistrer</button>") < page.index("Forcer le passage")
+    assert "Forcer le passage" not in c.get("/reglages?section=lancement").text  # pas de délai : rien à forcer
+
+
+def test_forcer_refuse_sans_rien_changer(client, monkeypatch):
+    from bogam import construction, fonctionnalites as f
+
+    c, appli, _ = client
+    f.reinitialiser_suivi()
+    assert c.post("/reglages/fonctionnalites/nimporte/forcer").status_code == 404
+    assert c.post("/reglages/fonctionnalites/lancement/forcer").status_code == 400  # pas de délai
+    r = c.post("/reglages/fonctionnalites/constructions/forcer")  # éteinte
+    assert r.status_code == 400 and "éteinte" in r.text
+    f.enregistrer("constructions", _carte())
+    _jeu_ouvert(appli, monkeypatch, ouvert=False)
+    r = c.post("/reglages/fonctionnalites/constructions/forcer", follow_redirects=False)
+    assert r.headers["location"] == "/reglages?section=constructions&ok=jeu_ferme"
+    _jeu_ouvert(appli, monkeypatch)
+    r = c.post("/reglages/fonctionnalites/constructions/forcer")  # rien à construire
+    assert r.status_code == 400 and "rien à faire" in r.text
+    assert not f.forcage_demande("constructions")
+
+
+def test_forcer_demande_un_passage_et_l_annonce(client, monkeypatch):
+    from bogam import construction, fonctionnalites as f
+
+    c, appli, _ = client
+    f.reinitialiser_suivi()
+    construction.enregistrer_catalogue(CATALOGUE_TEST)
+    construction.enregistrer_objectifs(True, {"niveau-111-1": "50"})
+    _jeu_ouvert(appli, monkeypatch)
+    avant = f.etat("constructions")
+    r = c.post("/reglages/fonctionnalites/constructions/forcer", data={"actif": "", "h_min": "9"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/reglages?section=constructions&ok=force"
+    assert f.forcage_demande("constructions") and f.etat("constructions") == avant  # aucun réglage touché
+    page = c.get(r.headers["location"]).text
+    assert "Passage forcé demandé" in page and "Prochain passage : forcé" in page
+    f.reinitialiser_suivi()
+
+
+def test_forcage_oublie_apres_dix_minutes(client, monkeypatch):
+    from bogam import fonctionnalites as f
+
+    f.reinitialiser_suivi()
+    f.forcer("recherche")
+    assert f.forcage_demande("recherche")
+    instant = f.time.monotonic()
+    monkeypatch.setattr(f.time, "monotonic", lambda: instant + f.FORCAGE_VALIDITE + 1)
+    assert not f.forcage_demande("recherche")
+    f.reinitialiser_suivi()
+
+
+def test_un_passage_force_n_attend_pas_le_delai(client, monkeypatch):
+    from bogam import construction, ecran as module, fonctionnalites
+
+    construction.enregistrer_catalogue(CATALOGUE_TEST)
+    construction.enregistrer_objectifs(True, {"niveau-111-1": "50"})
+    fonctionnalites.reinitialiser_suivi()
+    monkeypatch.setattr(module, "VEILLE_CONSTRUCTION", 0.01)
+    monkeypatch.setattr(fonctionnalites, "delai", lambda _id: 100.0)  # délai très long
+    passages = []
+
+    async def faux_passage(contexte, hote): passages.append(1); return 1
+
+    class Secondaire:
+        async def close(self): pass
+
+    monkeypatch.setattr(module.construction, "passage", faux_passage)
+
+    async def scenario():
+        e = module.Ecran()
+        contexte = object()
+        e._contexte, e.hote_jeu = contexte, "s288-fr.ogame.gameforge.com"
+
+        async def secondaire(): return Secondaire()
+
+        e._contexte_jeu = secondaire
+        tache = asyncio.ensure_future(e._boucle_constructions(contexte))
+        await asyncio.sleep(0.2)
+        assert len(passages) == 1  # le premier passage a lieu tout de suite, puis 100 s d'attente
+        fonctionnalites.forcer("constructions")
+        await asyncio.sleep(0.2)
+        assert len(passages) == 2 and not fonctionnalites.forcage_demande("constructions")  # forcé, une seule fois
+        await asyncio.sleep(0.2)
+        assert len(passages) == 2
+        e._contexte = None
+        await tache
+
+    asyncio.run(scenario())
+    fonctionnalites.reinitialiser_suivi()
+
+
+def test_un_passage_force_respecte_l_interrupteur(client, monkeypatch):
+    from bogam import ecran as module, expeditions, fonctionnalites
+
+    fonctionnalites.reinitialiser_suivi()
+    monkeypatch.setattr(module, "VEILLE_CONSTRUCTION", 0.01)
+    monkeypatch.setattr(expeditions, "a_lancer", lambda: True)
+    passages = []
+
+    async def faux_passage(contexte, hote): passages.append(1); return 0
+
+    monkeypatch.setattr(module.expeditions, "passage", faux_passage)
+
+    async def scenario():
+        e = module.Ecran()
+        contexte = object()
+        e._contexte, e.hote_jeu = contexte, "s288-fr.ogame.gameforge.com"
+        fonctionnalites.forcer("expeditions")  # expéditions éteintes (par défaut)
+        tache = asyncio.ensure_future(e._boucle_expeditions(contexte))
+        await asyncio.sleep(0.2)
+        e._contexte = None
+        await tache
+
+    asyncio.run(scenario())
+    assert passages == []
+    fonctionnalites.reinitialiser_suivi()
+
+
+def test_forcer_reveille_la_surveillance(client, monkeypatch):
+    from bogam import ecran as module, fonctionnalites, reglages
+
+    reglages.enregistrer("compte", {"alias": "P", "serveur": "Galileo"})
+    fonctionnalites.reinitialiser_suivi()
+    monkeypatch.setattr(fonctionnalites, "delai", lambda _id: 100.0)
+
+    async def scenario():
+        e = module.Ecran()
+        contexte = object()
+        e._contexte, e.hote_jeu, verifs = contexte, "s288-fr.ogame.gameforge.com", []
+
+        async def valide(hote): verifs.append(hote); return False
+
+        e.session_jeu_perdue = valide
+        tache = asyncio.ensure_future(e._boucle_surveillance(contexte))
+        await asyncio.sleep(0.2)
+        assert verifs == []  # le délai de 100 s court
+        fonctionnalites.forcer("surveillance")
+        await asyncio.sleep(1.3)
+        assert verifs == ["s288-fr.ogame.gameforge.com"] and not fonctionnalites.forcage_demande("surveillance")
+        e._contexte = None
+        tache.cancel()
+
+    asyncio.run(scenario())
+    fonctionnalites.reinitialiser_suivi()

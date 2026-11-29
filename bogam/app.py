@@ -230,7 +230,8 @@ def page_reglages(request: Request, ok: str = "", section: str = ""):
     texte = {
         "enregistre": "Réglages enregistrés.", "defaut": "Valeurs par défaut remises.",
         "lecture": "Lecture des planètes demandée : elle démarre dans quelques secondes (rechargez la page pour suivre).",
-        "jeu_ferme": "Le jeu n'est pas ouvert dans le navigateur de l'onglet Écran : rien à lire.",
+        "jeu_ferme": "Le jeu n'est pas ouvert dans le navigateur de l'onglet Écran : rien à lire ni à forcer.",
+        "force": "Passage forcé demandé : il démarre dans quelques secondes (si le bot est en marche). Rechargez la page pour suivre.",
     }.get(ok, "")
     return _page_reglages(request, message=texte, actif=section)
 
@@ -249,6 +250,40 @@ async def enregistrer_fonctionnalite(request: Request, fonction_id: str):
     except reglages.ErreurReglages as e:
         return _page_reglages(request, saisies={"carte": saisie}, erreurs={"carte": e.messages}, code=400, actif=fonction_id)
     return RedirectResponse(f"/reglages?section={fonction_id}&ok=enregistre", status_code=303)
+
+
+def _de_quoi_passer(fonction_id: str) -> bool:
+    """Y a-t-il de quoi faire pour cette fonctionnalité ? (objectifs, planètes, flotte, serveur réglés)"""
+    return {
+        "surveillance": lambda: bool(reglages.serveur()),
+        "constructions": lambda: bool(construction.planetes_a_gerer()),
+        "expeditions": expeditions.a_lancer,
+        "recherche": recherche.a_lancer,
+        "recherche_vie": recherche_vie.a_lancer,
+    }[fonction_id]()
+
+
+@app.post("/reglages/fonctionnalites/{fonction_id}/forcer")
+async def forcer_fonctionnalite(request: Request, fonction_id: str):
+    """« Forcer le passage » : le prochain passage a lieu tout de suite, sans attendre la fin du délai.
+
+    Ne change aucun réglage (ce qui est tapé dans la carte sans « Enregistrer » est ignoré) et respecte l'interrupteur enregistré."""
+    try:
+        f = fonctionnalites.fonctionnalite(fonction_id)
+    except reglages.ErreurReglages:
+        return _page_reglages(request, erreurs={"": ["Fonctionnalité inconnue."]}, code=404)
+    if not f["avec_delai"]:
+        return _page_reglages(request, erreurs={"": ["Cette fonctionnalité n'a pas de délai : rien à forcer."]}, code=400, actif=fonction_id)
+    if not fonctionnalites.actif(fonction_id):
+        return _page_reglages(request, erreurs={"": [f"« {f['titre']} » est éteinte : allumez-la et enregistrez avant de forcer le passage."]},
+                              code=400, actif=fonction_id)
+    if not (ecran.actif and ecran.hote_jeu):
+        return RedirectResponse(f"/reglages?section={fonction_id}&ok=jeu_ferme", status_code=303)
+    if not _de_quoi_passer(fonction_id):
+        return _page_reglages(request, erreurs={"": ["Il n'y a rien à faire : réglez d'abord les objectifs de cette fonctionnalité."]},
+                              code=400, actif=fonction_id)
+    fonctionnalites.forcer(fonction_id)
+    return RedirectResponse(f"/reglages?section={fonction_id}&ok=force", status_code=303)
 
 
 @app.post("/reglages/planning")

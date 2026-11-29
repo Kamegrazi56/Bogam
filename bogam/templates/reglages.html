@@ -44,7 +44,13 @@
         <ul class="etat erreur">{% for e in erreurs["carte"] %}<li>{{ e }}</li>{% endfor %}</ul>
         <p class="etat erreur">Rien n'a été enregistré.</p>
         {% endif %}
-        <button type="submit">Enregistrer</button>
+        <div class="boutons-carte">
+          <button type="submit">Enregistrer</button>
+          {% if fonction.avec_delai %}
+          <button type="submit" class="discret" formaction="/reglages/fonctionnalites/{{ fonction.id }}/forcer" formnovalidate
+                  title="Lance un passage tout de suite, sans attendre la fin du délai. Ne change aucun réglage.">Forcer le passage</button>
+          {% endif %}
+        </div>
       </form>
     </header>
     <script>
@@ -480,6 +486,7 @@
   .relance input { width: 4.2rem; text-align: left; }
   .suivi { margin: .6rem 0 0; font-size: .85rem; color: var(--discret); }
   .carte-fonction button { margin-top: .8rem; }
+  .carte-fonction .boutons-carte { display: flex; flex-wrap: wrap; gap: .6rem; }
   @media (max-width: 900px) { .entete-fonction { grid-template-columns: 1fr; } }
   .contenu-reglages .carte { margin-top: 0; }
   .contenu-reglages > .etat { margin-top: 0; }

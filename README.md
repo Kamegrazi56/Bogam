@@ -83,6 +83,11 @@ Chaque fonctionnalité qui tourne en arrière-plan a **sa propre page** dans *R�
 
 On clique sur *Enregistrer* dans la carte ; une saisie refusée n'écrit rien et la raison s'affiche.
 
+À côté de *Enregistrer*, le bouton **Forcer le passage** (pages à délai) lance un passage **tout de suite**, sans attendre la fin du délai.
+Il ne change aucun réglage (ce qui est tapé sans *Enregistrer* est ignoré). Il respecte l'interrupteur enregistré, le bouton On/Off et le planning :
+refusé si la fonctionnalité est éteinte, si le jeu n'est pas ouvert ou s'il n'y a rien à faire. Une demande non prise en compte est oubliée après 10 min.
+Après un passage forcé, le délai repart à zéro.
+
 | Fonctionnalité | Interrupteur éteint | Délai entre deux passages | Par défaut |
 |---|---|---|---|
 | Lancement du serveur | rien n'est lancé (ni à l'ouverture du navigateur, ni au démarrage du conteneur, ni après une session perdue) | non réglable (Bogam regarde le lobby toutes les 3 secondes) | allumé |

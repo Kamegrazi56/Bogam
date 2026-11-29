@@ -225,7 +225,8 @@ class Ecran:
         while self._contexte is contexte and contexte is not None:
             attente = fonctionnalites.delai("surveillance")  # tiré au hasard dans l'intervalle réglé
             fonctionnalites.planifier("surveillance", attente)
-            await asyncio.sleep(attente)
+            await self._attendre_sauf_forcage("surveillance", attente, contexte)
+            fonctionnalites.consommer_forcage("surveillance")
             hote = self.hote_jeu
             if self._contexte is not contexte or not hote or not reglages.serveur():
                 continue
@@ -245,6 +246,12 @@ class Ecran:
                 continue
             fonctionnalites.noter_passage("surveillance", "session perdue : relance du serveur")
             await self.relancer(contexte)
+
+    async def _attendre_sauf_forcage(self, fonction_id: str, attente: float, contexte) -> None:
+        """Attend `attente` secondes, mais s'arrête dès que « Forcer le passage » est demandé (ou que le navigateur est fermé)."""
+        fin = time.monotonic() + attente
+        while self._contexte is contexte and not fonctionnalites.forcage_demande(fonction_id) and (reste := fin - time.monotonic()) > 0:
+            await asyncio.sleep(min(1.0, reste))
 
     async def relancer(self, contexte) -> bool:
         """Retourne au lobby et refait le lancement du serveur. Renvoie False si la relance est refusée (trop fréquente)."""
@@ -307,10 +314,13 @@ class Ecran:
                 continue
             lecture = self._lecture_demandee
             # Les passages automatiques attendent que le bot ait le droit d'agir ; une lecture demandée à la main passe toujours.
-            if not lecture and (time.monotonic() < prochain or not construction.planetes_a_gerer() or not planning.en_marche()):
+            forcee = fonctionnalites.forcage_demande("constructions")  # bouton « Forcer le passage » : on n'attend pas le délai
+            if not lecture and ((time.monotonic() < prochain and not forcee) or not construction.planetes_a_gerer() or not planning.en_marche()):
                 continue
             async with self._verrou_construction:
                 self._lecture_demandee = False
+                if not lecture:
+                    fonctionnalites.consommer_forcage("constructions")
                 secondaire = None
                 echec = False
                 try:
@@ -356,9 +366,11 @@ class Ecran:
             hote = self.hote_jeu
             if self._contexte is not contexte or not hote or self._verrou_construction.locked():
                 continue
-            if time.monotonic() < prochain or not fonctionnalites.actif("expeditions") or not expeditions.a_lancer() or not planning.en_marche():
+            forcee = fonctionnalites.forcage_demande("expeditions")  # bouton « Forcer le passage » : on n'attend pas le délai
+            if (time.monotonic() < prochain and not forcee) or not fonctionnalites.actif("expeditions") or not expeditions.a_lancer() or not planning.en_marche():
                 continue
             async with self._verrou_construction:
+                fonctionnalites.consommer_forcage("expeditions")
                 secondaire = None
                 echec = False
                 try:
@@ -393,9 +405,11 @@ class Ecran:
             hote = self.hote_jeu
             if self._contexte is not contexte or not hote or self._verrou_construction.locked():
                 continue
-            if time.monotonic() < prochain or not fonctionnalites.actif("recherche") or not recherche.a_lancer() or not planning.en_marche():
+            forcee = fonctionnalites.forcage_demande("recherche")  # bouton « Forcer le passage » : on n'attend pas le délai
+            if (time.monotonic() < prochain and not forcee) or not fonctionnalites.actif("recherche") or not recherche.a_lancer() or not planning.en_marche():
                 continue
             async with self._verrou_construction:
+                fonctionnalites.consommer_forcage("recherche")
                 secondaire = None
                 echec = False
                 try:
@@ -432,11 +446,14 @@ class Ecran:
                 continue
             lecture = self._lecture_vie_demandee
             # Les passages automatiques attendent que le bot ait le droit d'agir ; une lecture demandée à la main passe toujours.
-            if not lecture and (time.monotonic() < prochain or not fonctionnalites.actif("recherche_vie")
+            forcee = fonctionnalites.forcage_demande("recherche_vie")  # bouton « Forcer le passage » : on n'attend pas le délai
+            if not lecture and ((time.monotonic() < prochain and not forcee) or not fonctionnalites.actif("recherche_vie")
                                 or not recherche_vie.a_lancer() or not planning.en_marche()):
                 continue
             async with self._verrou_construction:
                 self._lecture_vie_demandee = False
+                if not lecture:
+                    fonctionnalites.consommer_forcage("recherche_vie")
                 secondaire = None
                 echec = False
                 try:

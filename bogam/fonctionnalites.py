@@ -13,7 +13,9 @@ Sur sa page, chaque fonctionnalité a une carte avec :
 - un interrupteur (allumée / éteinte) ;
 - pour la surveillance et les constructions, un délai **aléatoire** : « Relancer toutes les X h Y min à X h Y min ».
   Entre deux passages, Bogam attend une durée tirée au hasard entre ces deux bornes (même valeur : délai fixe) ;
-- le prochain et le dernier passage, avec ce qui a été fait.
+- le prochain et le dernier passage, avec ce qui a été fait ;
+- pour celles qui ont un délai, un bouton « Forcer le passage » : le prochain passage a lieu tout de suite au lieu
+  d'attendre la fin du délai (interrupteur, bot On/Off et planning toujours respectés).
 
 Les valeurs sont dans `<données>/reglages/fonctionnalites.json` (délais en secondes), relues à chaque utilisation.
 L'interrupteur des constructions reste dans `constructions.json` : un seul endroit où il est enregistré.
@@ -183,6 +185,33 @@ _suivi: dict[str, dict] = {}
 
 def reinitialiser_suivi() -> None:
     _suivi.clear()
+    _forces.clear()
+
+
+# --- Forcer le passage : ne pas attendre la fin du délai ---------------------------------------
+
+FORCAGE_VALIDITE = 600  # secondes : une demande non prise en compte (jeu fermé, bot en pause...) est oubliée après 10 min
+_forces: dict[str, float] = {}  # fonctionnalité -> instant (monotonic) de la demande
+
+
+def forcer(fonction_id: str) -> None:
+    """Demande un passage tout de suite, sans attendre la fin du délai. Les interrupteurs, le bot On/Off et le planning restent respectés."""
+    if not fonctionnalite(fonction_id)["avec_delai"]:
+        raise reglages.ErreurReglages(["Cette fonctionnalité n'a pas de délai à passer."])
+    _forces[fonction_id] = time.monotonic()
+
+
+def forcage_demande(fonction_id: str) -> bool:
+    demande = _forces.get(fonction_id)
+    if demande is not None and time.monotonic() - demande > FORCAGE_VALIDITE:
+        del _forces[fonction_id]
+        return False
+    return demande is not None
+
+
+def consommer_forcage(fonction_id: str) -> None:
+    """Le passage forcé a commencé : la demande est faite."""
+    _forces.pop(fonction_id, None)
 
 
 def planifier(fonction_id: str, dans_secondes: float) -> None:
@@ -211,6 +240,8 @@ def texte_suivi(fonction_id: str, maintenant: float | None = None) -> str:
         prochain = "aucun (éteinte)"
     elif pause := planning.raison_pause():
         prochain = f"en pause ({pause})"
+    elif forcage_demande(fonction_id):
+        prochain = "forcé, dans quelques secondes"
     elif s.get("prochain") is None:
         prochain = "dès que le jeu est ouvert"
     elif s["prochain"] <= maintenant:
