@@ -21,21 +21,18 @@ from urllib.parse import urlsplit
 
 from playwright.async_api import async_playwright
 
-from . import config, construction, jeu, lancement, reglages
+from . import config, construction, fonctionnalites, jeu, lancement, reglages
 from .rapport import Enregistreur
 
 LARGEUR, HAUTEUR = 1280, 720
 INTERVALLE_SAUVEGARDE = 60  # secondes
-INTERVALLE_LANCEMENT = 3  # secondes entre deux recherches du serveur dans le lobby
 DUREE_LANCEMENT = 600  # on cherche pendant 10 minutes après l'ouverture du navigateur, puis on abandonne
 APRES_CLIC = 8  # secondes d'attente après un clic : la page change (lobby, puis liste « Vos comptes », puis le jeu)
 CLICS_MAX = 4  # au-delà, on s'arrête plutôt que de cliquer sans fin
-SURVEILLANCE = 60  # secondes entre deux vérifications que la session de jeu est toujours valide
 CONFIRMATION = 15  # on revérifie avant de conclure à une perte (une erreur passagère ne doit pas déclencher de relance)
 RELANCES_MAX = 3  # relances automatiques par fenêtre ; au-delà, Bogam s'arrête (une autre connexion occupe peut-être le jeu)
 RELANCES_FENETRE = 3600  # secondes
-INTERVALLE_CONSTRUCTION = 300  # secondes entre deux passages des constructions automatiques
-RETOUR_APRES_ECHEC = 60  # après un échec, nouvel essai au bout de ce délai (au lieu de l'intervalle complet)
+RETOUR_APRES_ECHEC = 60  # après un échec, nouvel essai au bout de ce délai (au plus : jamais plus long que le délai réglé)
 VEILLE_CONSTRUCTION = 15  # secondes entre deux regards pour savoir s'il y a quelque chose à faire
 BOUTONS = {"left", "right", "middle"}
 MODIFICATEURS = (("ctrl", "Control"), ("alt", "Alt"), ("meta", "Meta"))
@@ -108,10 +105,11 @@ class Ecran:
         """Au démarrage de Bogam : ouvre le navigateur tout seul si l'on est connecté ET qu'un serveur est réglé.
 
         « Connecté » = une session Gameforge a été enregistrée (voir `sauvegarder_session`).
+        Sans le lancement automatique allumé (Réglages → Fonctionnalités), rien n'est ouvert.
         Le lancement du serveur dans le lobby est ensuite fait par `_boucle_lancement`.
         Renvoie True si le navigateur a été ouvert.
         """
-        if not reglages.serveur() or not config.fichier_session().exists():
+        if not fonctionnalites.actif("lancement") or not reglages.serveur() or not config.fichier_session().exists():
             return False
         await self.demarrer()
         return self.actif
@@ -155,11 +153,14 @@ class Ecran:
         nom = reglages.serveur()
         if not nom:
             return
+        if not fonctionnalites.actif("lancement"):
+            self.lancement_etat = "Lancement automatique éteint (Réglages → Fonctionnalités) : rien n'est lancé."
+            return
         self.lancement_etat = f"Lancement automatique du serveur « {nom} » : en attente de la connexion au lobby."
         fin = time.monotonic() + DUREE_LANCEMENT
         clics = 0
         while self._contexte is contexte and contexte is not None and time.monotonic() < fin and clics < CLICS_MAX:
-            await asyncio.sleep(INTERVALLE_LANCEMENT)
+            await asyncio.sleep(fonctionnalites.delai("lancement"))
             page = self._page
             if self._contexte is not contexte or page is None or page.is_closed():
                 continue
@@ -205,11 +206,14 @@ class Ecran:
     async def _boucle_surveillance(self, contexte) -> None:
         """Si le jeu était ouvert et que la session est perdue (ex. inactivité), relance le serveur réglé.
 
-        Ne fait rien sans « Serveur à lancer » dans les réglages (même condition que le lancement automatique)."""
+        Ne fait rien sans « Serveur à lancer » dans les réglages, ni si la surveillance ou le lancement
+        automatique est éteint (Réglages → Fonctionnalités) : la relance passe par le lancement."""
         while self._contexte is contexte and contexte is not None:
-            await asyncio.sleep(SURVEILLANCE)
+            await asyncio.sleep(fonctionnalites.delai("surveillance"))
             hote = self.hote_jeu
             if self._contexte is not contexte or not hote or not reglages.serveur():
+                continue
+            if not (fonctionnalites.actif("surveillance") and fonctionnalites.actif("lancement")):
                 continue
             if await self.session_jeu_perdue(hote) is not True:
                 continue
@@ -263,14 +267,14 @@ class Ecran:
 
     async def _boucle_constructions(self, contexte) -> None:
         """Lecture des planètes à la demande, puis constructions automatiques (si l'interrupteur est allumé)."""
-        dernier = -INTERVALLE_CONSTRUCTION
+        prochain = 0.0  # instant (monotonic) du prochain passage : le premier a lieu tout de suite
         while self._contexte is contexte and contexte is not None:
             await asyncio.sleep(VEILLE_CONSTRUCTION)
             hote = self.hote_jeu
             if self._contexte is not contexte or not hote or self._verrou_construction.locked():
                 continue
             lecture = self._lecture_demandee
-            if not lecture and (time.monotonic() - dernier < INTERVALLE_CONSTRUCTION or not construction.planetes_a_gerer()):
+            if not lecture and (time.monotonic() < prochain or not construction.planetes_a_gerer()):
                 continue
             async with self._verrou_construction:
                 self._lecture_demandee = False
@@ -296,7 +300,8 @@ class Ecran:
                     construction.noter(f"Échec ({type(erreur).__name__} : {motif}) : rien n'a été cassé, nouvel essai plus tard.")
                 finally:
                     construction.etat_lecture["en_cours"] = False
-                    dernier = time.monotonic() - (INTERVALLE_CONSTRUCTION - RETOUR_APRES_ECHEC if echec else 0)
+                    attente = fonctionnalites.delai("constructions")  # tiré au hasard dans l'intervalle réglé
+                    prochain = time.monotonic() + (min(attente, RETOUR_APRES_ECHEC) if echec else attente)
                     if secondaire is not None:
                         with contextlib.suppress(Exception):
                             await secondaire.close()

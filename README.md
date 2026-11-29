@@ -69,6 +69,25 @@ sans qu'il soit nécessaire d'ouvrir ces fichiers. Aujourd'hui, l'**adresse du l
 compte** est seulement enregistré. L'e-mail et le mot de passe restent dans l'onglet
 Connexion (`identifiants.json`, `session.json`) et ne sont pas affichés dans Réglages.
 
+### Fonctionnalités : interrupteurs et délai aléatoire (Réglages → Fonctionnalités)
+
+Chaque fonctionnalité qui tourne en arrière-plan a son **interrupteur** (allumée / éteinte) et son **délai
+aléatoire** : entre deux passages, Bogam attend une durée tirée au hasard entre un *minimum* et un *maximum*
+(en secondes entières, de 1 à 86 400) ; même valeur aux deux = délai fixe. Le minimum ne peut pas dépasser le
+maximum ; une saisie refusée n'écrit rien.
+
+| Fonctionnalité | Interrupteur éteint | Le délai est celui entre… | Par défaut |
+|---|---|---|---|
+| Lancement automatique du serveur | rien n'est lancé (ni au démarrage du conteneur, ni après une session perdue) | deux recherches du serveur dans le lobby | allumé, 3 s |
+| Surveillance de la session de jeu | pas de vérification ni de relance (la relance passe aussi par le lancement : il doit être allumé) | deux vérifications | allumé, 60 s |
+| Constructions automatiques | rien n'est construit (la lecture des planètes reste possible) | deux passages de construction | éteint, 300 s |
+
+Les valeurs par défaut reprennent le fonctionnement d'avant (délais fixes) : rien ne change tant qu'on n'a pas
+réglé d'intervalle. Un réglage est pris en compte au passage suivant, sans redémarrage. L'interrupteur des
+constructions est le même que celui de *Réglages → Constructions*. Après un échec d'un passage de construction,
+le nouvel essai a lieu au bout du délai tiré, mais au plus 60 s. Les valeurs sont dans
+`/data/reglages/fonctionnalites.json`.
+
 ### Lancement automatique du serveur
 
 Dans **Réglages → Compte principal**, le champ *Serveur à lancer* contient le nom du serveur

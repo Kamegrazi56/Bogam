@@ -705,7 +705,7 @@ def _ecran_pour_lancement(monkeypatch, tmp_path, serveur, clics):
     from bogam import ecran as module, lancement, reglages
 
     monkeypatch.setenv("BOGAM_DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(module, "INTERVALLE_LANCEMENT", 0.01)
+    monkeypatch.setattr(module.fonctionnalites, "delai", lambda _id: 0.01)  # attente très courte pour le test
     monkeypatch.setattr(module, "APRES_CLIC", 0.01)
     if serveur:
         reglages.enregistrer("compte", {"alias": "Principal", "serveur": serveur})
@@ -1445,7 +1445,7 @@ def test_surveillance_relance_apres_deux_constats_et_pas_sans_serveur(client, mo
     import asyncio
     from bogam import ecran as module, reglages
 
-    monkeypatch.setattr(module, "SURVEILLANCE", 0.01)
+    monkeypatch.setattr(module.fonctionnalites, "delai", lambda _id: 0.01)
     monkeypatch.setattr(module, "CONFIRMATION", 0.01)
 
     async def scenario(serveur, verdicts):
@@ -1662,3 +1662,197 @@ def test_verification_tolerante_quand_le_jeu_navigue_apres_le_clic(client, monke
     etat.update(clique=False, echecs=99)
     assert asyncio.run(c.passage(Contexte(), "s1-fr.ogame.gameforge.com")) == 0
     assert any("la vérification a échoué" in l and "à vérifier dans le jeu" in l for l in c.journal)
+
+
+# --- Fonctionnalités : interrupteur + délai aléatoire (GRAZI-76) -------------------------------
+
+
+def _saisie_fonctions(**changements):
+    """Saisie complète du formulaire « Fonctionnalités » (valeurs d'avant), modifiée par `changements`."""
+    saisie = {
+        "actif-lancement": "1", "delai_min-lancement": "3", "delai_max-lancement": "3",
+        "actif-surveillance": "1", "delai_min-surveillance": "60", "delai_max-surveillance": "60",
+        "delai_min-constructions": "300", "delai_max-constructions": "300",
+    }
+    saisie.update(changements)
+    return saisie
+
+
+def test_fonctionnalites_valeurs_par_defaut_gardent_le_comportement_d_avant(client):
+    from bogam import fonctionnalites as f
+
+    assert f.etats() == {
+        "lancement": {"actif": True, "delai_min": 3, "delai_max": 3},
+        "surveillance": {"actif": True, "delai_min": 60, "delai_max": 60},
+        "constructions": {"actif": False, "delai_min": 300, "delai_max": 300},
+    }
+
+
+def test_fonctionnalites_page_et_enregistrement(client):
+    from bogam import construction, fonctionnalites as f
+
+    c, _, dossier = client
+    page = c.get("/reglages?section=fonctionnalites").text
+    assert 'href="/reglages?section=fonctionnalites" class="actif"' in page
+    for nom in ("actif-lancement", "delai_min-surveillance", "delai_max-constructions"):
+        assert f'name="{nom}"' in page
+    saisie = _saisie_fonctions(**{"actif-constructions": "1", "delai_min-constructions": "240", "delai_max-constructions": "420"})
+    del saisie["actif-surveillance"]  # case décochée : absente du formulaire
+    r = c.post("/reglages/fonctionnalites", data=saisie, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/reglages?section=fonctionnalites&ok=enregistre"
+    assert f.etat("surveillance")["actif"] is False and f.etat("lancement")["actif"] is True
+    assert f.etat("constructions") == {"actif": True, "delai_min": 240, "delai_max": 420}
+    assert construction.objectifs()["actif"] is True  # même interrupteur que Réglages → Constructions
+    assert 'name="actif-constructions" value="1" checked' in c.get("/reglages?section=fonctionnalites").text
+
+
+def test_fonctionnalites_l_interrupteur_des_constructions_garde_les_objectifs(client):
+    from bogam import construction, fonctionnalites as f
+
+    c, _, _ = client
+    construction.enregistrer_catalogue(CATALOGUE_TEST)
+    construction.enregistrer_objectifs(True, {"niveau-111-1": "50"})
+    c.post("/reglages/fonctionnalites", data=_saisie_fonctions())  # constructions décochées
+    assert construction.objectifs() == {"actif": False, "planetes": {"111": {"1": 50}}}
+    assert f.actif("constructions") is False
+
+
+@pytest.mark.parametrize("changements,morceau", [
+    ({"delai_min-lancement": "0"}, "Lancement automatique du serveur : le délai minimum"),
+    ({"delai_max-surveillance": "abc"}, "Surveillance de la session de jeu : le délai maximum"),
+    ({"delai_min-constructions": ""}, "Constructions automatiques : le délai minimum"),
+    ({"delai_max-lancement": "86401"}, "le délai maximum doit être un nombre entier"),
+    ({"delai_min-surveillance": "90", "delai_max-surveillance": "30"}, "ne peut pas dépasser"),
+    ({"delai_min-lancement": "1.5"}, "le délai minimum doit être un nombre entier"),
+])
+def test_fonctionnalites_saisie_refusee_n_ecrit_rien(client, changements, morceau):
+    from bogam import fonctionnalites as f
+
+    c, _, dossier = client
+    avant = f.etats()
+    r = c.post("/reglages/fonctionnalites", data=_saisie_fonctions(**changements))
+    assert r.status_code == 400 and morceau in r.text and "Rien n'a été enregistré" in r.text
+    assert f.etats() == avant and not (dossier / "reglages" / "fonctionnalites.json").exists()
+
+
+def test_fonctionnalites_defaut_et_valeurs_illisibles(client):
+    from bogam import fonctionnalites as f, reglages
+
+    c, _, dossier = client
+    c.post("/reglages/fonctionnalites", data=_saisie_fonctions(**{"actif-constructions": "1", "delai_min-lancement": "5", "delai_max-lancement": "9"}))
+    assert f.etat("lancement")["delai_max"] == 9 and f.actif("constructions")
+    assert c.post("/reglages/fonctionnalites/defaut", follow_redirects=False).status_code == 303
+    assert f.etat("lancement") == {"actif": True, "delai_min": 3, "delai_max": 3} and not f.actif("constructions")
+    # un fichier abîmé (min > max, texte, booléen) ne casse rien : valeurs par défaut
+    reglages._ecrire_fichier("fonctionnalites.json", {
+        "lancement": {"actif": "oui", "delai_min": 9, "delai_max": 2},
+        "surveillance": {"actif": False, "delai_min": True, "delai_max": "x"},
+        "constructions": "n'importe quoi",
+    })
+    assert f.etat("lancement") == {"actif": True, "delai_min": 3, "delai_max": 3}
+    assert f.etat("surveillance") == {"actif": False, "delai_min": 60, "delai_max": 60}
+
+
+def test_fonctionnalites_delai_est_tire_au_hasard_dans_l_intervalle(client):
+    from bogam import fonctionnalites as f
+
+    c, _, _ = client
+    c.post("/reglages/fonctionnalites", data=_saisie_fonctions(**{"delai_min-surveillance": "10", "delai_max-surveillance": "20"}))
+    tirages = {f.delai("surveillance") for _ in range(50)}
+    assert all(10 <= t <= 20 for t in tirages) and len(tirages) > 1  # bornes respectées, pas toujours la même valeur
+    assert {f.delai("lancement") for _ in range(10)} == {3.0}  # min = max : délai fixe
+
+
+def test_lancement_eteint_ne_clique_rien_et_le_dit(monkeypatch, tmp_path):
+    from bogam import fonctionnalites
+
+    clics = []
+    e = _ecran_pour_lancement(monkeypatch, tmp_path, "Andromeda", clics)
+    fonctionnalites.enregistrer(_saisie_fonctions(**{"actif-lancement": ""}))
+    asyncio.run(e._boucle_lancement(e._contexte))
+    assert clics == [] and "Lancement automatique éteint" in e.lancement_etat
+
+
+@pytest.mark.parametrize("lancement,attendu", [("1", 1), ("", 0)])
+def test_redemarrage_respecte_l_interrupteur_du_lancement(monkeypatch, tmp_path, lancement, attendu):
+    from bogam import fonctionnalites
+
+    e, ouvertures = _ecran_redemarrage(monkeypatch, tmp_path, "Galileo", True)
+    fonctionnalites.enregistrer(_saisie_fonctions(**{"actif-lancement": lancement}))
+    asyncio.run(e.demarrer_apres_redemarrage())
+    assert len(ouvertures) == attendu
+
+
+@pytest.mark.parametrize("reglage,relances", [
+    ({}, 1),
+    ({"actif-surveillance": ""}, 0),  # surveillance éteinte : pas de relance
+    ({"actif-lancement": ""}, 0),  # la relance passe par le lancement : éteint, pas de relance
+])
+def test_surveillance_respecte_les_interrupteurs(client, monkeypatch, reglage, relances):
+    from bogam import ecran as module, fonctionnalites, reglages
+
+    monkeypatch.setattr(module.fonctionnalites, "delai", lambda _id: 0.01)
+    monkeypatch.setattr(module, "CONFIRMATION", 0.01)
+    reglages.enregistrer("compte", {"alias": "P", "serveur": "Galileo"})
+    fonctionnalites.enregistrer(_saisie_fonctions(**reglage))
+
+    async def scenario():
+        e = _ecran_factice((200, {}, b""))
+        contexte = object()
+        e._contexte, e.hote_jeu, faits = contexte, "s288-fr.ogame.gameforge.com", []
+
+        async def perdue(hote): return True
+
+        async def relancer(ctx): faits.append(ctx); e._contexte = None
+
+        e.session_jeu_perdue, e.relancer = perdue, relancer
+        tache = asyncio.ensure_future(e._boucle_surveillance(contexte))
+        await asyncio.sleep(0.3)
+        e._contexte = None
+        await tache
+        return faits
+
+    assert len(asyncio.run(scenario())) == relances
+
+
+def test_constructions_attendent_un_delai_aleatoire_entre_deux_passages(client, monkeypatch):
+    """Premier passage tout de suite ; ensuite on attend le délai tiré ; après un échec, au plus 60 s."""
+    from bogam import construction, ecran as module, fonctionnalites
+
+    c, _, _ = client
+    construction.enregistrer_catalogue(CATALOGUE_TEST)
+    construction.enregistrer_objectifs(True, {"niveau-111-1": "50"})
+    monkeypatch.setattr(module, "VEILLE_CONSTRUCTION", 0.01)
+    monkeypatch.setattr(module, "RETOUR_APRES_ECHEC", 0.05)
+    tirages = []
+    monkeypatch.setattr(fonctionnalites, "delai", lambda _id: tirages.append(1) or 100.0)  # un délai très long
+    passages = []
+
+    async def faux_passage(contexte, hote): passages.append(1)
+
+    class Secondaire:
+        async def close(self): pass
+
+    monkeypatch.setattr(module.construction, "passage", faux_passage)
+
+    async def scenario(echec):
+        e = module.Ecran()
+        contexte = object()
+        e._contexte, e.hote_jeu = contexte, "s288-fr.ogame.gameforge.com"
+
+        async def secondaire(): return Secondaire()
+
+        e._contexte_jeu = secondaire
+        if echec:
+            async def casse(contexte, hote): passages.append(1); raise RuntimeError("panne")
+            monkeypatch.setattr(module.construction, "passage", casse)
+        tache = asyncio.ensure_future(e._boucle_constructions(contexte))
+        await asyncio.sleep(0.4)
+        e._contexte = None
+        await tache
+
+    asyncio.run(scenario(False))
+    assert len(passages) == 1 and len(tirages) == 1  # un seul passage : le délai de 100 s n'est pas écoulé
+    passages.clear()
+    asyncio.run(scenario(True))
+    assert len(passages) > 1  # échec : nouvel essai après RETOUR_APRES_ECHEC (0,05 s), pas après 100 s

@@ -257,6 +257,14 @@ def enregistrer_objectifs(actif: bool, saisie: dict) -> None:
     _ecrire(FICHIER_OBJECTIFS, {"actif": bool(actif), "planetes": nouveaux})
 
 
+def enregistrer_actif(actif: bool) -> None:
+    """Allume ou éteint l'interrupteur seul : les objectifs enregistrés ne changent pas."""
+    f = _lire(FICHIER_OBJECTIFS)
+    f["actif"] = bool(actif)
+    f.setdefault("planetes", {})
+    _ecrire(FICHIER_OBJECTIFS, f)
+
+
 def planetes_a_gerer() -> dict:
     """Objectifs à suivre maintenant : {} si l'interrupteur est éteint."""
     o = objectifs()

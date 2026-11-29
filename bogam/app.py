@@ -8,7 +8,7 @@ from fastapi import FastAPI, Form, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import PlainTextResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from . import config, construction, jeu, lobby, reglages
+from . import config, construction, fonctionnalites, jeu, lobby, reglages
 from .ecran import decoder, ecran
 
 @contextlib.asynccontextmanager
@@ -152,17 +152,23 @@ async def ecran_flux(websocket: WebSocket):
 
 
 SECTION_CONSTRUCTIONS = {"id": "constructions", "titre": "Constructions"}
+SECTION_FONCTIONNALITES = {"id": "fonctionnalites", "titre": "Fonctionnalités"}
 
 
 def _page_reglages(request: Request, saisies: dict | None = None, erreurs: dict | None = None,
                    message: str = "", code: int = 200, actif: str = ""):
     """`saisies` : ce que l'utilisateur vient de taper (gardé à l'écran si refusé).
     `actif` : section affichée à droite (la première si elle est vide ou inconnue)."""
-    menu = [*reglages.SECTIONS, SECTION_CONSTRUCTIONS]
+    menu = [*reglages.SECTIONS, SECTION_FONCTIONNALITES, SECTION_CONSTRUCTIONS]
     ids = [sec["id"] for sec in menu]
     actif = actif if actif in ids else ids[0]
     contexte = {"onglet": "reglages", "menu": menu, "actif": actif, "erreurs": erreurs or {}, "message": message}
-    if actif == "constructions":
+    if actif == "fonctionnalites":
+        contexte.update(
+            sec=SECTION_FONCTIONNALITES, fonctions=fonctionnalites.FONCTIONNALITES, bornes=(fonctionnalites.DELAI_MIN, fonctionnalites.DELAI_MAX),
+            valeurs=(saisies or {}).get("fonctionnalites") or fonctionnalites.saisie_depuis(fonctionnalites.etats()),
+        )
+    elif actif == "constructions":
         cat, obj = construction.catalogue(), construction.objectifs()
         saisie = (saisies or {}).get("constructions") or {}
         contexte.update(
@@ -183,6 +189,24 @@ def page_reglages(request: Request, ok: str = "", section: str = ""):
         "jeu_ferme": "Le jeu n'est pas ouvert dans le navigateur de l'onglet Écran : rien à lire.",
     }.get(ok, "")
     return _page_reglages(request, message=texte, actif=section)
+
+
+@app.post("/reglages/fonctionnalites")
+async def enregistrer_fonctionnalites(request: Request):
+    formulaire = await request.form()
+    saisie = {k: str(v) for k, v in formulaire.items()}
+    try:
+        fonctionnalites.enregistrer(saisie)
+    except reglages.ErreurReglages as e:
+        return _page_reglages(request, saisies={"fonctionnalites": saisie}, erreurs={"fonctionnalites": e.messages},
+                              code=400, actif="fonctionnalites")
+    return RedirectResponse("/reglages?section=fonctionnalites&ok=enregistre", status_code=303)
+
+
+@app.post("/reglages/fonctionnalites/defaut")
+def fonctionnalites_par_defaut():
+    fonctionnalites.restaurer_defaut()
+    return RedirectResponse("/reglages?section=fonctionnalites&ok=defaut", status_code=303)
 
 
 @app.post("/reglages/constructions/lire")

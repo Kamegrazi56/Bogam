@@ -13,7 +13,38 @@
     {% if message %}<p class="etat connecte">{{ message }}</p>{% endif %}
     {% if erreurs.get("") %}<p class="etat erreur">{{ erreurs[""] | join(" · ") }}</p>{% endif %}
 
-    {% if sec.id == "constructions" %}
+    {% if sec.id == "fonctionnalites" %}
+    <section class="carte" id="fonctionnalites">
+      <h2>Fonctionnalités</h2>
+      <small>Pour chaque fonctionnalité : un interrupteur, et un délai <strong>aléatoire</strong>. Entre deux passages, Bogam attend
+        une durée tirée au hasard entre le minimum et le maximum (en secondes) ; mettez la même valeur pour un délai fixe.
+        Une modification est prise en compte au passage suivant, sans redémarrage.</small>
+      {% if erreurs.get(sec.id) %}
+      <ul class="etat erreur">{% for e in erreurs[sec.id] %}<li>{{ e }}</li>{% endfor %}</ul>
+      <p class="etat erreur">Rien n'a été enregistré.</p>
+      {% endif %}
+      <form method="post" action="/reglages/fonctionnalites">
+        {% for f in fonctions %}
+        <fieldset class="fonction">
+          <legend>{{ f.titre }}</legend>
+          <label class="interrupteur"><input type="checkbox" name="actif-{{ f.id }}" value="1" {% if valeurs["actif-" ~ f.id] %}checked{% endif %}>
+            Allumée</label>
+          <div class="delais">
+            <label for="delai_min-{{ f.id }}">Délai minimum (secondes)</label>
+            <input id="delai_min-{{ f.id }}" name="delai_min-{{ f.id }}" type="number" inputmode="numeric" step="1" min="{{ bornes[0] }}" max="{{ bornes[1] }}" required value="{{ valeurs['delai_min-' ~ f.id] }}">
+            <label for="delai_max-{{ f.id }}">Délai maximum (secondes)</label>
+            <input id="delai_max-{{ f.id }}" name="delai_max-{{ f.id }}" type="number" inputmode="numeric" step="1" min="{{ bornes[0] }}" max="{{ bornes[1] }}" required value="{{ valeurs['delai_max-' ~ f.id] }}">
+          </div>
+          <small>{{ f.aide }}</small>
+        </fieldset>
+        {% endfor %}
+        <button type="submit">Enregistrer</button>
+      </form>
+      <form method="post" action="/reglages/fonctionnalites/defaut">
+        <button class="discret" type="submit">Remettre les valeurs par défaut</button>
+      </form>
+    </section>
+    {% elif sec.id == "constructions" %}
     <section class="carte" id="constructions">
       <h2>Constructions automatiques</h2>
       <small>Pour chaque planète, indiquez le niveau à atteindre (case vide : pas d'objectif). Bogam améliore, quand la file de
@@ -176,6 +207,10 @@
   .interrupteur input { width: auto; flex: none; }
   .interrupteur small { font-weight: 400; color: var(--discret); }
   .journal { padding-left: 1.1rem; }
+  .fonction { border: 1px solid var(--bordure); border-radius: 10px; margin: .8rem 0; padding: .4rem 1rem .8rem; }
+  .fonction legend { padding: 0 .4rem; font-weight: 700; color: var(--accent); }
+  .delais { display: grid; grid-template-columns: max-content minmax(6rem, 10rem); gap: .3rem .8rem; align-items: center; margin: .4rem 0; }
+  .delais label { margin: 0; }
   .contenu-reglages .carte { margin-top: 0; }
   .contenu-reglages > .etat { margin-top: 0; }
   @media (max-width: 700px) {
