@@ -1,32 +1,49 @@
 {% extends "base.html" %}
 {% block classe %}large{% endblock %}
 {% block contenu %}
-    <section class="carte">
-    <h2>Jeu</h2>
-    <p class="sous-titre">Le jeu dans votre navigateur, relayé par Bogam (expérimental).</p>
     {% if pret %}
     <div class="barre-jeu">
-      <span class="etat connecte">Univers {{ hote }}</span>
-      <a href="/game/index.php?page=ingame&amp;component=overview" target="_blank" rel="noopener">Ouvrir dans un nouvel onglet</a>
+      <div class="titre-jeu"><h2>Jeu</h2><span class="etat connecte pastille">Univers {{ hote }}</span></div>
+      <a class="bouton discret" href="/game/index.php?page=ingame&amp;component=overview" target="_blank" rel="noopener">Ouvrir dans un nouvel onglet</a>
     </div>
     <iframe id="jeu" title="Jeu" src="/game/index.php?page=ingame&amp;component=overview"></iframe>
+    <details class="pliable note-jeu">
+      <summary>Comment le jeu est affiché ici</summary>
+      <div class="corps">Le jeu est relayé par Bogam (expérimental). Il utilise la session du navigateur de l'Écran, qui doit rester ouvert :
+        votre navigateur ne reçoit pas les cookies du jeu. Les images et scripts viennent directement des serveurs du jeu.
+        Le temps réel (chat, notifications) n'est pas relayé. Toute personne qui atteint ce port peut jouer avec votre session.</div>
+    </details>
     <style>
-      .barre-jeu { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .4rem; margin: .8rem 0 .6rem; }
-      .barre-jeu a { font-size: .9rem; }
-      #jeu { display: block; width: 100%; height: calc(100vh - 14rem); min-height: 520px; border: 1px solid var(--bordure); border-radius: 8px; background: #070e18; }
+      .barre-jeu { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .5rem 1rem; margin: 0 0 .6rem; }
+      .titre-jeu { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+      .titre-jeu h2 { margin: 0; font-size: 1.5rem; }
+      .barre-jeu .bouton { margin: 0; }
+      #jeu { display: block; width: 100%; height: calc(100vh - 11rem); min-height: 520px; border: 1px solid var(--bordure); border-radius: 10px; background: #070e18; }
+      .note-jeu { margin-top: .8rem; }
     </style>
     {% else %}
-    <p class="etat erreur">Le jeu n'est pas prêt.</p>
-    <ol>
-      <li>Onglet <a href="/ecran">Écran</a> : {{ "le navigateur est ouvert." if navigateur_ouvert else "cliquez sur « Ouvrir le navigateur »." }}</li>
-      <li>Connectez-vous et entrez dans votre univers (le jeu doit s'afficher dans l'Écran).</li>
-      <li>Revenez ici : le jeu s'affiche dans cette page.</li>
+    <header class="entete-page">
+      <h2>Jeu</h2>
+      <p class="sous-titre">Le jeu dans votre navigateur, relayé par Bogam (expérimental).</p>
+    </header>
+    <section class="carte">
+    <p class="etat erreur pastille">Le jeu n'est pas prêt.</p>
+    <ol class="etapes">
+      <li><span>Onglet <a href="/ecran">Écran</a> : {{ "le navigateur est ouvert." if navigateur_ouvert else "cliquez sur « Ouvrir le navigateur »." }}</span></li>
+      <li><span>Connectez-vous et entrez dans votre univers (le jeu doit s'afficher dans l'Écran).</span></li>
+      <li><span>Revenez ici : le jeu s'affiche dans cette page.</span></li>
     </ol>
-    {% endif %}
+    <a class="bouton" href="/ecran">Aller à l'Écran</a>
     <small>
       Le jeu s'affiche ici. Il utilise la session du navigateur de l'Écran, qui doit rester ouvert :
       votre navigateur ne reçoit pas les cookies du jeu. Les images et scripts viennent directement des serveurs du jeu.
       Le temps réel (chat, notifications) n'est pas relayé. Toute personne qui atteint ce port peut jouer avec votre session.
     </small>
-  </section>
+    </section>
+    <style>
+      .etapes { list-style: none; counter-reset: etape; margin: .8rem 0 1rem; padding: 0; display: grid; gap: .5rem; }
+      .etapes li { counter-increment: etape; display: flex; align-items: flex-start; gap: .8rem; padding: .6rem .8rem; background: var(--champ); border: 1px solid var(--bordure); border-radius: 8px; }
+      .etapes li::before { content: counter(etape); flex: none; width: 1.6rem; height: 1.6rem; border-radius: 50%; background: var(--accent); color: var(--sur-accent); font-weight: 700; display: grid; place-items: center; font-size: .9rem; }
+    </style>
+    {% endif %}
 {% endblock %}

@@ -3596,6 +3596,50 @@ def test_le_journal_survit_a_un_redemarrage_et_est_limite(client):
     assert journal.lignes() == []  # un fichier abîmé ne fait pas tomber Bogam
 
 
+def test_le_journal_est_pagine_et_signale_les_echecs(client):
+    from bogam import journal
+
+    c, _, _ = client
+    for i in range(120):
+        journal.ajouter("Bot", f"ligne {i}")
+    journal.ajouter("Import / export", "Passage terminé : échec (TimeoutError), nouvel essai plus tard.")
+    journal.ajouter("Surveillance de la session", "Session de jeu perdue : relance automatique.")
+    p1 = c.get("/journal").text
+    assert "Page 1 sur 3" in p1 and "page=2" in p1 and p1.count('<tr class="') == 50
+    assert 'class="etiquette echec">Échec' in p1 and 'class="etiquette alerte">Alerte' in p1  # texte + couleur, pas la couleur seule
+    assert 'class="badge-source c' in p1 and "<thead>" in p1
+    p3 = c.get("/journal?page=3").text
+    assert "Page 3 sur 3" in p3 and p3.count('<tr class="') == 22
+    assert "Page 3 sur 3" in c.get("/journal?page=99").text and "Page 1 sur 3" in c.get("/journal?page=-4").text  # page hors limites : ramenée
+    filtre = c.get("/journal?source=Import / export&page=1").text
+    assert "Page 1 sur 1" in filtre and "TimeoutError" in filtre and "ligne 5" not in filtre
+
+
+def test_reglages_menu_compact_pour_mobile_et_cartes_banque_flotte(client):
+    c, _, _ = client
+    page = c.get("/reglages?section=banque_flotte").text
+    assert 'id="choix-section"' in page and 'value="banque_flotte" selected' in page  # sélecteur compact des sections
+    assert page.count('<option value="') >= 13
+    for carte in ("bf-lunes", "bf-vaisseaux", "bf-vitesse", "bf-regroupement", "bf-depense", "bf-planning"):
+        assert f'id="{carte}"' in page
+    assert 'class="barre-actions seule"' in page and page.count("<details") >= 4  # enregistrement accessible, explications repliables
+    assert page.index('class="entete-fonction"') < page.index('id="carte-fonction"')  # titre d'abord, pilotage en dessous
+
+
+def test_ferrailleur_un_seul_panneau_visible_mais_toutes_les_planetes_dans_le_formulaire(client):
+    from bogam import construction
+
+    c, _, _ = client
+    construction.enregistrer_catalogue([
+        {"cp": "111", "nom": "A", "coord": "[1:1:1]", "batiments": []},
+        {"cp": "222", "nom": "B", "coord": "[1:2:1]", "batiments": []},
+    ])
+    page = c.get("/reglages?section=ferrailleur").text
+    assert 'id="choix-planete"' in page and page.count('class="panneau-planete"') == 2
+    assert 'data-cp="111"' in page and 'data-cp="222" hidden' in page  # la première planète est affichée, les autres repliées
+    assert 'name="garder-111-203"' in page and 'name="garder-222-203"' in page  # tous les champs restent envoyés à l'enregistrement
+
+
 def test_le_journal_echappe_le_texte(client):
     from bogam import journal
 

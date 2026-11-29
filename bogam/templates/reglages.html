@@ -9,6 +9,13 @@
     <a href="/reglages?section={{ s.id }}" class="{{ 'actif' if s.id == actif }}" {% if s.id == actif %}aria-current="page"{% endif %}>{{ s.titre }}</a>
     {% endfor %}
   </nav>
+  <form class="menu-compact" method="get" action="/reglages">
+    <label for="choix-section">Section des réglages</label>
+    <select id="choix-section" name="section" onchange="this.form.submit()">
+      {% for s in menu %}<option value="{{ s.id }}" {{ 'selected' if s.id == actif }}>Réglages / {{ s.titre }}</option>{% endfor %}
+    </select>
+    <noscript><button type="submit">Afficher</button></noscript>
+  </form>
 
   <div class="contenu-reglages">
     {% if message %}<p class="etat connecte">{{ message }}</p>{% endif %}
@@ -16,43 +23,55 @@
 
     {% if fonction %}
     <header class="entete-fonction">
-      <div>
-        <p class="rubrique">{{ fonction.rubrique }}</p>
-        <h2>{{ fonction.titre }}</h2>
-        <p class="intro">{{ fonction.intro }}</p>
-      </div>
-      <form class="carte-fonction{{ ' allumee' if etat_fonction.actif }}" method="post" action="/reglages/fonctionnalites/{{ fonction.id }}" id="carte-fonction">
+      <p class="rubrique">{{ fonction.rubrique }}</p>
+      <h2>{{ fonction.titre }}</h2>
+      <p class="intro">{{ fonction.intro }}</p>
+    </header>
+    <form class="carte-fonction{{ ' allumee' if etat_fonction.actif }}" method="post" action="/reglages/fonctionnalites/{{ fonction.id }}" id="carte-fonction">
+      <div class="bloc-activation">
+        <span class="titre-bloc">Activation</span>
         <div class="haut">
           <label class="bascule"><input type="checkbox" name="actif" value="1" {% if valeurs.actif %}checked{% endif %}>
             <span class="piste" aria-hidden="true"></span><span class="nom-etat">{{ 'Activée' if valeurs.actif else 'Éteinte' }}</span></label>
           <span class="badge{{ ' on' if etat_fonction.actif }}">{{ 'Activée' if etat_fonction.actif else 'Éteinte' }}</span>
         </div>
-        {% if fonction.avec_delai %}
+      </div>
+      {% if fonction.avec_delai %}
+      <div class="bloc-delai">
+        <span class="titre-bloc">Relancer toutes les</span>
         <div class="relance">
-          <span>Relancer toutes les</span>
-          <input name="h_min" type="number" inputmode="numeric" min="0" max="24" step="1" required value="{{ valeurs.h_min }}" aria-label="Délai minimum, heures"> <span>h</span>
-          <input name="m_min" type="number" inputmode="numeric" min="0" max="59" step="1" required value="{{ valeurs.m_min }}" aria-label="Délai minimum, minutes"> <span>min&nbsp;à</span>
-          <input name="h_max" type="number" inputmode="numeric" min="0" max="24" step="1" required value="{{ valeurs.h_max }}" aria-label="Délai maximum, heures"> <span>h</span>
-          <input name="m_max" type="number" inputmode="numeric" min="0" max="59" step="1" required value="{{ valeurs.m_max }}" aria-label="Délai maximum, minutes"> <span>min</span>
+          <span class="champ-unite"><input name="h_min" type="number" inputmode="numeric" min="0" max="24" step="1" required value="{{ valeurs.h_min }}" aria-label="Délai minimum, heures"><span>h</span></span>
+          <span class="champ-unite"><input name="m_min" type="number" inputmode="numeric" min="0" max="59" step="1" required value="{{ valeurs.m_min }}" aria-label="Délai minimum, minutes"><span>min</span></span>
+          <span>à</span>
+          <span class="champ-unite"><input name="h_max" type="number" inputmode="numeric" min="0" max="24" step="1" required value="{{ valeurs.h_max }}" aria-label="Délai maximum, heures"><span>h</span></span>
+          <span class="champ-unite"><input name="m_max" type="number" inputmode="numeric" min="0" max="59" step="1" required value="{{ valeurs.m_max }}" aria-label="Délai maximum, minutes"><span>min</span></span>
         </div>
         <p class="suivi">Entre deux passages, Bogam attend une durée tirée au hasard entre ces deux bornes.</p>
+      </div>
+      <div class="bloc-suivi">
+        <span class="titre-bloc">Suivi</span>
         <p class="suivi">{{ suivi }}</p>
-        {% elif lancement_etat %}
+      </div>
+      {% elif lancement_etat %}
+      <div class="bloc-suivi">
+        <span class="titre-bloc">Suivi</span>
         <p class="suivi">{{ lancement_etat }}</p>
-        {% endif %}
-        {% if erreurs.get("carte") %}
+      </div>
+      {% endif %}
+      {% if erreurs.get("carte") %}
+      <div class="bloc-erreur">
         <ul class="etat erreur">{% for e in erreurs["carte"] %}<li>{{ e }}</li>{% endfor %}</ul>
         <p class="etat erreur">Rien n'a été enregistré.</p>
+      </div>
+      {% endif %}
+      <div class="boutons-carte">
+        <button type="submit">Enregistrer</button>
+        {% if fonction.avec_delai %}
+        <button type="submit" class="discret" formaction="/reglages/fonctionnalites/{{ fonction.id }}/forcer" formnovalidate
+                title="Lance un passage tout de suite, sans attendre la fin du délai. Ne change aucun réglage.">Forcer le passage</button>
         {% endif %}
-        <div class="boutons-carte">
-          <button type="submit">Enregistrer</button>
-          {% if fonction.avec_delai %}
-          <button type="submit" class="discret" formaction="/reglages/fonctionnalites/{{ fonction.id }}/forcer" formnovalidate
-                  title="Lance un passage tout de suite, sans attendre la fin du délai. Ne change aucun réglage.">Forcer le passage</button>
-          {% endif %}
-        </div>
-      </form>
-    </header>
+      </div>
+    </form>
     <script>
       (function () {
         var carte = document.getElementById('carte-fonction'), c = carte.querySelector('input[name=actif]'), nom = carte.querySelector('.nom-etat');
@@ -75,10 +94,12 @@
         le serveur, au plus 3 fois par heure. {{ fonction.aide }}</small>
     </section>
     {% elif sec.id == "constructions" %}
-    <section class="carte" id="constructions">
-      <small>Pour chaque planète, indiquez le niveau à atteindre (case vide : pas d'objectif). Bogam améliore, quand la file de
+    <div class="pile" id="constructions">
+    <section class="carte">
+      <p class="consigne">Indiquez, pour chaque planète, le niveau à atteindre (case vide : pas d'objectif), puis enregistrez.</p>
+      <details class="pliable"><summary>Comprendre le fonctionnement</summary><div class="corps">Pour chaque planète, indiquez le niveau à atteindre (case vide : pas d'objectif). Bogam améliore, quand la file de
         construction est libre, le premier bâtiment de la liste dont le niveau est sous l'objectif et que le jeu autorise
-        tout de suite (ressources suffisantes). Une construction à la fois par file, planètes seulement (pas les lunes).</small>
+        tout de suite (ressources suffisantes). Une construction à la fois par file, planètes seulement (pas les lunes).</div></details>
       {% if erreurs.get(sec.id) %}
       <ul class="etat erreur">{% for e in erreurs[sec.id] %}<li>{{ e }}</li>{% endfor %}</ul>
       <p class="etat erreur">Rien n'a été enregistré.</p>
@@ -94,17 +115,22 @@
       {{ tableau(matrice, "/reglages/constructions", "form-constructions", "Bâtiment") }}
       {% endif %}
 
+    </section>
+    <section class="carte carte-journal">
       <h3>Ce que Bogam a fait récemment</h3>
       {% if journal %}<ul class="journal">{% for ligne in journal %}<li>{{ ligne }}</li>{% endfor %}</ul>
       {% else %}<small>Rien pour l'instant.</small>{% endif %}
     </section>
+    </div>
     {% elif sec.id == "recherche_vie" %}
-    <section class="carte" id="recherche_vie">
-      <small>Page « Évolution de la forme de vie » du jeu : 3 niveaux de 6 emplacements par planète. Pour chaque planète, indiquez le
+    <div class="pile" id="recherche_vie">
+    <section class="carte">
+      <p class="consigne">Indiquez le niveau à atteindre de chaque emplacement, planète par planète (case vide : pas d'objectif), puis enregistrez.</p>
+      <details class="pliable"><summary>Comprendre le fonctionnement</summary><div class="corps">Page « Évolution de la forme de vie » du jeu : 3 niveaux de 6 emplacements par planète. Pour chaque planète, indiquez le
         niveau à atteindre de chaque emplacement (case vide : pas d'objectif). Les emplacements comptent, pas les noms des recherches :
         le nom change avec la forme de vie de la planète (il s'affiche au survol de la case). Chaque planète a sa propre file : Bogam
         lance, sur chaque planète dont la file est libre, la première recherche de la liste dont le niveau est sous l'objectif et que le
-        jeu autorise tout de suite (ressources suffisantes). Une recherche à la fois par planète, planètes seulement (pas les lunes).</small>
+        jeu autorise tout de suite (ressources suffisantes). Une recherche à la fois par planète, planètes seulement (pas les lunes).</div></details>
       {% if erreurs.get(sec.id) %}
       <ul class="etat erreur">{% for e in erreurs[sec.id] %}<li>{{ e }}</li>{% endfor %}</ul>
       <p class="etat erreur">Rien n'a été enregistré.</p>
@@ -120,18 +146,23 @@
       {{ tableau(matrice, "/reglages/recherche_vie", "form-recherche-vie", "Emplacement") }}
       {% endif %}
 
+    </section>
+    <section class="carte carte-journal">
       <h3>Ce que Bogam a fait récemment</h3>
       {% if journal %}<ul class="journal">{% for ligne in journal %}<li>{{ ligne }}</li>{% endfor %}</ul>
       {% else %}<small>Rien pour l'instant.</small>{% endif %}
     </section>
+    </div>
     {% elif sec.id == "expeditions" %}
-    <section class="carte" id="expeditions">
-      <small>Bogam envoie en expédition, en position {{ position }} de la galaxie et du système de la planète de départ, la flotte
+    <div class="pile" id="expeditions">
+    <section class="carte">
+      <p class="consigne">Réglez la flotte envoyée à chaque expédition et cochez les planètes de départ.</p>
+      <details class="pliable"><summary>Comprendre le fonctionnement</summary><div class="corps">Bogam envoie en expédition, en position {{ position }} de la galaxie et du système de la planète de départ, la flotte
         réglée ci-dessous, tant qu'il reste des slots d'expédition libres et assez de vaisseaux sur la planète (et sans dépasser le maximum réglé pour
         la planète). Chaque expédition emporte la flotte entière réglée : s'il manque un seul vaisseau de la flotte sur la
         planète, plus rien ne part de cette planète. Les planètes de
         départ sont utilisées dans l'ordre de la liste. Planètes seulement (pas les lunes). Le temps d'expédition reste celui
-        proposé par le jeu.</small>
+        proposé par le jeu.</div></details>
       <p class="slots-exp"><strong>Slots d'expédition :</strong>
         {% if slots.expeditions %}{{ slots.expeditions[0] }} / {{ slots.expeditions[1] }} utilisés
         (slots de flotte : {{ slots.flottes[0] }} / {{ slots.flottes[1] }}) — lu le {{ slots.lu_le }}.
@@ -144,47 +175,53 @@
       <form method="post" action="/reglages/expeditions">
         <h3>Flotte à envoyer à chaque expédition</h3>
         <small>Nombre de vaisseaux de chaque type. Case vide : aucun.</small>
-        <div class="grille-navires">
+        <div class="grille-champs">
           {% for ident, nom in navires %}
-          <label for="navire-{{ ident }}">{{ nom }}</label>
-          <input id="navire-{{ ident }}" name="navire-{{ ident }}" type="text" inputmode="numeric" autocomplete="off" value="{{ exp.flotte[ident] }}">
+          <div class="champ"><label for="navire-{{ ident }}">{{ nom }}</label> <input id="navire-{{ ident }}" name="navire-{{ ident }}" type="text" inputmode="numeric" autocomplete="off" value="{{ exp.flotte[ident] }}"></div>
           {% endfor %}
         </div>
         <h3>Planètes de départ</h3>
         {% if planetes_connues %}
-        <div class="liste-planetes">
+        <div class="puces">
           {% for p in planetes_connues %}
-          <label class="case"><input type="checkbox" name="planete" value="{{ p.cp }}" {% if p.cp in exp.planetes %}checked{% endif %}>
-            <span>{{ p.nom }} <small>{{ p.coord }}</small></span></label>
+          <label class="puce"><input type="checkbox" name="planete" value="{{ p.cp }}" {% if p.cp in exp.planetes %}checked{% endif %}><span class="puce-corps">{{ p.nom }} <small>{{ p.coord }}</small></span></label>
           {% endfor %}
         </div>
         <h3>Nombre maximum d'expéditions par planète</h3>
         <small>Nombre d'expéditions que Bogam envoie au plus depuis cette planète à chaque passage. Case vide : pas de limite
           (seuls les slots libres et les vaisseaux présents comptent). Sans effet sur une planète non cochée.</small>
-        <div class="grille-navires">
+        <div class="grille-champs">
           {% for p in planetes_connues %}
-          <label for="max-{{ p.cp }}">{{ p.nom }} <small>{{ p.coord }}</small></label>
-          <input id="max-{{ p.cp }}" name="max-{{ p.cp }}" type="text" inputmode="numeric" autocomplete="off" value="{{ exp.max[p.cp] }}">
+          <div class="champ"><label for="max-{{ p.cp }}">{{ p.nom }} <small>{{ p.coord }}</small></label> <input id="max-{{ p.cp }}" name="max-{{ p.cp }}" type="text" inputmode="numeric" autocomplete="off" value="{{ exp.max[p.cp] }}"></div>
           {% endfor %}
         </div>
         {% else %}
         <small>Aucune planète connue : cliquez d'abord sur « Lire mes planètes dans le jeu » dans la page <a href="/reglages?section=constructions">Constructions</a>.</small>
         {% endif %}
-        <button type="submit">Enregistrer</button>
+        <div class="barre-actions">
+          <span class="suivi-modif">Aucune modification en attente.</span>
+          <a class="bouton discret" href="/reglages?section=expeditions">Annuler</a>
+          <button type="submit">Enregistrer</button>
+        </div>
       </form>
+    </section>
+    <section class="carte carte-journal">
       <h3>Journal</h3>
       {% if journal_exp %}<ul class="journal">{% for ligne in journal_exp %}<li>{{ ligne }}</li>{% endfor %}</ul>
       {% else %}<small>Rien pour l'instant.</small>{% endif %}
     </section>
+    </div>
     {% elif sec.id == "decouverte_vie" %}
-    <section class="carte" id="decouverte_vie">
-      <small>Cette fonction fait gagner des artefacts : le jeu envoie un seul vaisseau d'exploration par position (le nombre de vaisseaux
+    <div class="pile" id="decouverte_vie">
+    <section class="carte">
+      <p class="consigne">Choisissez la planète de départ et le nombre maximum de slots par boucle.</p>
+      <details class="pliable"><summary>Comprendre le fonctionnement</summary><div class="corps">Cette fonction fait gagner des artefacts : le jeu envoie un seul vaisseau d'exploration par position (le nombre de vaisseaux
         ne se choisit pas). Bogam part du système de la planète choisie, dans sa galaxie, et parcourt les systèmes un par un : dans chacun,
         il envoie un vaisseau sur chaque position que le jeu propose, dans l'ordre de 1 à 15. Les positions déjà découvertes (le jeu les
         bloque pendant plusieurs jours), celles où un vaisseau est déjà en route et vos propres planètes sont sautées. Chaque envoi occupe un
         slot de flotte. À chaque boucle, Bogam s'arrête dès que le maximum de slots réglé est atteint, quand il n'y a plus de slot libre
         sur le compte, ou après {{ systemes_par_boucle }} systèmes parcourus ; la boucle suivante reprend au système où il s'est arrêté.
-        Planète seulement (pas les lunes).</small>
+        Planète seulement (pas les lunes).</div></details>
       {% if erreurs.get(sec.id) %}
       <ul class="etat erreur">{% for e in erreurs[sec.id] %}<li>{{ e }}</li>{% endfor %}</ul>
       <p class="etat erreur">Rien n'a été enregistré.</p>
@@ -193,36 +230,43 @@
         {% if planetes_connues %}
         <h3>Planète de départ</h3>
         <small>Les vaisseaux partent de cette planète et le parcours commence dans son système. Changer de planète remet le parcours à zéro.</small>
-        <div class="grille-navires">
-          <label for="planete">Planète</label>
-          <select id="planete" name="planete">
+        <div class="grille-champs">
+          <div class="champ"><label for="planete">Planète</label> <select id="planete" name="planete">
             <option value="" {% if not dv.planete %}selected{% endif %}>— aucune (rien n'est envoyé) —</option>
             {% for p in planetes_connues %}
             <option value="{{ p.cp }}" {% if p.cp == dv.planete %}selected{% endif %}>{{ p.nom }} {{ p.coord }}</option>
             {% endfor %}
-          </select>
+          </select></div>
         </div>
         <h3>Nombre maximum de slots par boucle</h3>
         <small>Nombre d'envois (un slot de flotte chacun) que Bogam fait au plus à chaque boucle, de 1 à {{ max_slots }}. Case vide : {{ slots_par_defaut }}.
           Bogam ne dépasse jamais les slots libres du compte : gardez ce nombre assez bas pour laisser des slots aux expéditions.</small>
-        <div class="grille-navires">
-          <label for="max_slots">Slots maximum par boucle</label>
-          <input id="max_slots" name="max_slots" type="text" inputmode="numeric" autocomplete="off" value="{{ dv.max_slots }}">
+        <div class="grille-champs">
+          <div class="champ"><label for="max_slots">Slots maximum par boucle</label> <input id="max_slots" name="max_slots" type="text" inputmode="numeric" autocomplete="off" value="{{ dv.max_slots }}"></div>
         </div>
         {% else %}
         <small>Aucune planète connue : cliquez d'abord sur « Lire mes planètes dans le jeu » dans la page <a href="/reglages?section=constructions">Constructions</a>.</small>
         {% endif %}
-        <button type="submit">Enregistrer</button>
+        <div class="barre-actions">
+          <span class="suivi-modif">Aucune modification en attente.</span>
+          <a class="bouton discret" href="/reglages?section=decouverte_vie">Annuler</a>
+          <button type="submit">Enregistrer</button>
+        </div>
       </form>
+    </section>
+    <section class="carte carte-journal">
       <h3>Journal</h3>
       {% if journal_dv %}<ul class="journal">{% for ligne in journal_dv %}<li>{{ ligne }}</li>{% endfor %}</ul>
       {% else %}<small>Rien pour l'instant.</small>{% endif %}
     </section>
+    </div>
     {% elif sec.id == "import_export" %}
-    <section class="carte" id="import_export">
-      <small>Bogam suit le même chemin que vous dans le jeu : Marchands → Import / export → il attribue la ressource choisie à l'offre du jour →
+    <div class="pile" id="import_export">
+    <section class="carte">
+      <p class="consigne">Choisissez la planète et la ressource à utiliser. Sans l'une des deux, rien n'est payé.</p>
+      <details class="pliable"><summary>Comprendre le fonctionnement</summary><div class="corps">Bogam suit le même chemin que vous dans le jeu : Marchands → Import / export → il attribue la ressource choisie à l'offre du jour →
         « Payer » → « Prendre l'objet ». La ressource est prise sur la planète choisie, et seulement si elle en a assez pour atteindre le prix de l'offre.
-        Bogam ne clique jamais sur « Échanger » (qui coûte de l'antimatière) et fait au plus un achat par passage. Planète seulement (pas les lunes).</small>
+        Bogam ne clique jamais sur « Échanger » (qui coûte de l'antimatière) et fait au plus un achat par passage. Planète seulement (pas les lunes).</div></details>
       {% if erreurs.get(sec.id) %}
       <ul class="etat erreur">{% for e in erreurs[sec.id] %}<li>{{ e }}</li>{% endfor %}</ul>
       <p class="etat erreur">Rien n'a été enregistré.</p>
@@ -231,37 +275,45 @@
         {% if planetes_connues %}
         <h3>Planète et ressource à utiliser</h3>
         <small>Sans planète ou sans ressource choisie, rien n'est payé.</small>
-        <div class="grille-navires">
-          <label for="planete">Planète</label>
-          <select id="planete" name="planete">
+        <div class="grille-champs">
+          <div class="champ"><label for="planete">Planète</label> <select id="planete" name="planete">
             <option value="" {% if not ie.planete %}selected{% endif %}>— aucune (rien n'est payé) —</option>
             {% for p in planetes_connues %}
             <option value="{{ p.cp }}" {% if p.cp == ie.planete %}selected{% endif %}>{{ p.nom }} {{ p.coord }}</option>
             {% endfor %}
-          </select>
-          <label for="ressource">Ressource</label>
-          <select id="ressource" name="ressource">
+          </select></div>
+          <div class="champ"><label for="ressource">Ressource</label> <select id="ressource" name="ressource">
             <option value="" {% if not ie.ressource %}selected{% endif %}>— aucune (rien n'est payé) —</option>
             {% for ident, libelle in ressources_ie %}
             <option value="{{ ident }}" {% if ident == ie.ressource %}selected{% endif %}>{{ libelle }}</option>
             {% endfor %}
-          </select>
+          </select></div>
         </div>
         {% else %}
         <small>Aucune planète connue : cliquez d'abord sur « Lire mes planètes dans le jeu » dans la page <a href="/reglages?section=constructions">Constructions</a>.</small>
         {% endif %}
-        <button type="submit">Enregistrer</button>
+        <div class="barre-actions">
+          <span class="suivi-modif">Aucune modification en attente.</span>
+          <a class="bouton discret" href="/reglages?section=import_export">Annuler</a>
+          <button type="submit">Enregistrer</button>
+        </div>
       </form>
+    </section>
+    <section class="carte carte-journal">
       <h3>Journal</h3>
       {% if journal_ie %}<ul class="journal">{% for ligne in journal_ie %}<li>{{ ligne }}</li>{% endfor %}</ul>
       {% else %}<small>Rien pour l'instant.</small>{% endif %}
     </section>
+    </div>
     {% elif sec.id == "ferrailleur" %}
-    <section class="carte" id="ferrailleur">
-      <small>Bogam suit le même chemin que vous dans le jeu : Marchands → Ferrailleur → il écrit le nombre de vaisseaux à ferrailler → « Mettre à la
+    <div class="pile" id="ferrailleur">
+    <section class="carte">
+      <p class="consigne avertissement"><strong>Vous réglez le nombre de vaisseaux à GARDER sur chaque planète : Bogam ferraille tous les autres.</strong>
+        Case vide : ce type de vaisseau n'est jamais touché (0 = tout ferrailler). Un ferraillage ne se rattrape pas : le jeu rend seulement 35 % du coût.</p>
+      <details class="pliable"><summary>Comprendre le fonctionnement</summary><div class="corps">Bogam suit le même chemin que vous dans le jeu : Marchands → Ferrailleur → il écrit le nombre de vaisseaux à ferrailler → « Mettre à la
         ferraille » → « Oui ». Vous réglez ci-dessous le nombre de vaisseaux à <strong>GARDER</strong> sur chaque planète : Bogam ferraille tous les autres.
         <strong>Case vide : ce type de vaisseau n'est jamais touché</strong> (laissez vide les vaisseaux que vous ne voulez pas perdre ; 0 = tout ferrailler).
-        Un ferraillage ne se rattrape pas : le jeu rend seulement 35 % du coût. Bogam ne ferraille jamais de défenses, ni sur les lunes.</small>
+        Un ferraillage ne se rattrape pas : le jeu rend seulement 35 % du coût. Bogam ne ferraille jamais de défenses, ni sur les lunes.</div></details>
       {% if suspension_fe %}<p class="etat erreur">Suspendu : {{ suspension_fe }} Enregistrez ce formulaire pour relancer.</p>{% endif %}
       {% if erreurs.get(sec.id) %}
       <ul class="etat erreur">{% for e in erreurs[sec.id] %}<li>{{ e }}</li>{% endfor %}</ul>
@@ -269,158 +321,205 @@
       {% endif %}
       <form method="post" action="/reglages/ferrailleur">
         {% if planetes_connues %}
-        {% for p in planetes_connues %}
-        <h3>{{ p.nom }} <small>{{ p.coord }}</small></h3>
-        <small>Nombre de vaisseaux à garder sur cette planète. Case vide : ce type n'est jamais ferraillé.</small>
-        <div class="grille-navires">
-          {% for ident, nom in navires %}
-          <label for="garder-{{ p.cp }}-{{ ident }}">{{ nom }}</label>
-          <input id="garder-{{ p.cp }}-{{ ident }}" name="garder-{{ p.cp }}-{{ ident }}" type="text" inputmode="numeric" autocomplete="off" value="{{ fe[p.cp][ident] }}">
+        <div class="choix-planete">
+          <label for="choix-planete">Planète à régler</label>
+          <select id="choix-planete" aria-controls="panneaux-planetes">
+            {% for p in planetes_connues %}
+            {% set n = namespace(v=0) %}{% for ident, nom in navires %}{% if fe[p.cp][ident] != '' %}{% set n.v = n.v + 1 %}{% endif %}{% endfor %}
+            <option value="{{ p.cp }}">{{ p.nom }} {{ p.coord }}{% if n.v %} · {{ n.v }} réglé{{ 's' if n.v > 1 }}{% endif %}</option>
+            {% endfor %}
+          </select>
+          <small>Une seule planète est affichée à la fois ; toutes sont enregistrées ensemble avec le bouton « Enregistrer ».</small>
+        </div>
+        <div id="panneaux-planetes">
+          {% for p in planetes_connues %}
+          <div class="panneau-planete" data-cp="{{ p.cp }}"{% if not loop.first %} hidden{% endif %}>
+            <h3>{{ p.nom }} <small>{{ p.coord }}</small></h3>
+            <small>Nombre de vaisseaux à garder sur cette planète. Case vide : ce type n'est jamais ferraillé.</small>
+            <div class="grille-champs">
+              {% for ident, nom in navires %}
+              <div class="champ"><label for="garder-{{ p.cp }}-{{ ident }}">{{ nom }}</label> <input id="garder-{{ p.cp }}-{{ ident }}" name="garder-{{ p.cp }}-{{ ident }}" type="text" inputmode="numeric" autocomplete="off" value="{{ fe[p.cp][ident] }}"></div>
+              {% endfor %}
+            </div>
+          </div>
           {% endfor %}
         </div>
-        {% endfor %}
+        <script>
+          (function () {
+            var choix = document.getElementById('choix-planete');
+            function montrer() {
+              document.querySelectorAll('#panneaux-planetes .panneau-planete').forEach(function (d) { d.hidden = d.dataset.cp !== choix.value; });
+            }
+            choix.addEventListener('change', montrer); montrer();
+          })();
+        </script>
         {% else %}
         <small>Aucune planète connue : cliquez d'abord sur « Lire mes planètes dans le jeu » dans la page <a href="/reglages?section=constructions">Constructions</a>.</small>
         {% endif %}
-        <button type="submit">Enregistrer</button>
+        <div class="barre-actions">
+          <span class="suivi-modif">Aucune modification en attente.</span>
+          <a class="bouton discret" href="/reglages?section=ferrailleur">Annuler</a>
+          <button type="submit">Enregistrer</button>
+        </div>
       </form>
+    </section>
+    <section class="carte carte-journal">
       <h3>Journal</h3>
       {% if journal_fe %}<ul class="journal">{% for ligne in journal_fe %}<li>{{ ligne }}</li>{% endfor %}</ul>
       {% else %}<small>Rien pour l'instant.</small>{% endif %}
     </section>
+    </div>
     {% elif sec.id == "banque_flotte" %}
-    <section class="carte" id="banque_flotte">
-      <small>La « banque » est votre grosse flotte qui vole de lune à lune pour protéger vos ressources : tant qu'elle vole de lune à lune,
+    <div class="pile" id="banque_flotte">
+    <section class="carte">
+      <p class="consigne">La banque est votre flotte qui vole de lune en lune, à une vitesse tirée au hasard. Réglez les lunes, les vaisseaux et la vitesse ci-dessous.</p>
+      <details class="pliable"><summary>Comprendre le fonctionnement</summary><div class="corps">La « banque » est votre grosse flotte qui vole de lune à lune pour protéger vos ressources : tant qu'elle vole de lune à lune,
         un autre joueur ne peut ni la voir ni voir son chargement. Bogam regarde les lunes choisies ci-dessous : dès que des vaisseaux des types cochés sont
         arrivés sur l'une d'elles, il les renvoie (mission « Stationner », avec tout le métal, le cristal et le deutérium que le jeu permet de charger) vers
         <strong>une autre lune de la liste, tirée au hasard</strong> (jamais celle où ils sont, et si possible pas celle d'où ils viennent), à une
         <strong>vitesse tirée au hasard</strong> pour que les durées de vol varient. La destination est toujours une lune, jamais une planète.
         Chaque lune est traitée à part : plusieurs flottes sont possibles. Les vaisseaux d'un type non coché restent sur place.
-        Une flotte envoyée peut être rappelée, mais ne se rattrape pas autrement : vérifiez vos choix.</small>
+        Une flotte envoyée peut être rappelée, mais ne se rattrape pas autrement : vérifiez vos choix.</div></details>
       {% if suspension_bf %}<p class="etat erreur">Suspendue : {{ suspension_bf }} Enregistrez ce formulaire pour relancer.</p>{% endif %}
       {% if erreurs.get(sec.id) %}
       <ul class="etat erreur">{% for e in erreurs[sec.id] %}<li>{{ e }}</li>{% endfor %}</ul>
       <p class="etat erreur">Rien n'a été enregistré.</p>
       {% endif %}
-      <form method="post" action="/reglages/banque_flotte">
+    </section>
+      <form method="post" action="/reglages/banque_flotte" class="pile-formulaire">
+
+      <section class="carte" id="bf-lunes">
         <h3>Lunes du trajet</h3>
         {% if lunes_connues %}
-        <small>Cochez au moins deux lunes : la flotte part toujours vers une autre lune de cette liste.</small>
-        <div class="liste-planetes">
+        <p class="consigne">Cochez au moins deux lunes : la flotte part toujours vers une autre lune de cette liste.</p>
+        <div class="puces">
           {% for m in lunes_connues %}
-          <label class="case"><input type="checkbox" name="lune" value="{{ m.cp }}" {% if m.cp in bf.lunes %}checked{% endif %}>
-            <span>{{ m.nom }} <small>{{ m.coord }}</small></span></label>
+          <label class="puce"><input type="checkbox" name="lune" value="{{ m.cp }}" {% if m.cp in bf.lunes %}checked{% endif %}><span class="puce-corps">{{ m.nom }} <small>{{ m.coord }}</small></span></label>
           {% endfor %}
         </div>
         {% else %}
         <small>Aucune lune connue : cliquez d'abord sur « Lire mes planètes dans le jeu » dans la page <a href="/reglages?section=constructions">Constructions</a>
           (la lecture repère aussi les lunes).</small>
         {% endif %}
+      </section>
+
+      <div class="deux-colonnes">
+      <section class="carte" id="bf-vaisseaux">
         <h3>Vaisseaux de la banque</h3>
-        <small>Cochez les types de vaisseaux de votre flotte banque : Bogam envoie <strong>tous</strong> ceux de ces types présents sur la lune.</small>
-        <div class="liste-planetes">
+        <p class="consigne">Cochez les types de vaisseaux de votre flotte banque : Bogam envoie <strong>tous</strong> ceux de ces types présents sur la lune.</p>
+        <div class="puces etroites">
           {% for ident, nom in navires %}
-          <label class="case"><input type="checkbox" name="navire" value="{{ ident }}" {% if ident in bf.vaisseaux %}checked{% endif %}>
-            <span>{{ nom }}</span></label>
+          <label class="puce"><input type="checkbox" name="navire" value="{{ ident }}" {% if ident in bf.vaisseaux %}checked{% endif %}><span class="puce-corps">{{ nom }}</span></label>
           {% endfor %}
         </div>
+      </section>
+
+      <section class="carte" id="bf-vitesse">
         <h3>Vitesse et durée de vol</h3>
-        <small>À chaque envoi, Bogam tire une vitesse au hasard entre ces deux valeurs. Plus la vitesse est basse, plus le vol est long.</small>
-        <div class="relance">
+        <p class="consigne">À chaque envoi, Bogam tire une vitesse au hasard entre ces deux valeurs. Plus la vitesse est basse, plus le vol est long.</p>
+        <div class="ligne-champ">
           <span>Vitesse de</span>
           <select name="vitesse_min" aria-label="Vitesse minimum">{% for i in range(1, 11) %}<option value="{{ i * 10 }}" {% if bf.vitesse_min == i %}selected{% endif %}>{{ i * 10 }} %</option>{% endfor %}</select>
           <span>à</span>
           <select name="vitesse_max" aria-label="Vitesse maximum">{% for i in range(1, 11) %}<option value="{{ i * 10 }}" {% if bf.vitesse_max == i %}selected{% endif %}>{{ i * 10 }} %</option>{% endfor %}</select>
         </div>
-        <small>Durée de vol voulue (facultatif, s'ajoute à la plage de vitesse ci-dessus) : à chaque envoi, Bogam demande au jeu la durée de chaque vitesse pour la
-          destination choisie, tire une durée au hasard entre ces deux valeurs et prend la vitesse qui s'en approche le plus. Si aucune vitesse ne donne une durée
-          dans cet intervalle, il essaie une autre lune ; si aucune ne convient, il n'envoie rien et le note dans le journal (sauf départ d'urgence en cas
-          d'attaque : la flotte part alors quand même). Laissez les deux cases vides pour ne pas régler la durée.</small>
-        <div class="relance">
+        <h4 class="sous-titre-bloc">Durée de vol voulue <small>(facultatif)</small></h4>
+        <p class="consigne">Laissez les deux cases vides pour ne pas régler la durée.</p>
+        <div class="ligne-champ">
           <span>Durée de vol de</span>
           {% set dm = bf.duree_min %}{% set dx = bf.duree_max %}
-          <input type="number" name="duree_min" min="1" step="1" value="{% if dm is not none %}{% if dm >= 24 and dm % 24 == 0 %}{{ dm // 24 }}{% else %}{{ dm }}{% endif %}{% endif %}" aria-label="Durée minimum">
-          <select name="duree_min_unite" aria-label="Unité de la durée minimum"><option value="h">heures</option><option value="j" {% if dm is not none and dm >= 24 and dm % 24 == 0 %}selected{% endif %}>jours</option></select>
+          <span class="champ-unite"><input type="number" name="duree_min" min="1" step="1" value="{% if dm is not none %}{% if dm >= 24 and dm % 24 == 0 %}{{ dm // 24 }}{% else %}{{ dm }}{% endif %}{% endif %}" aria-label="Durée minimum">
+          <select name="duree_min_unite" aria-label="Unité de la durée minimum"><option value="h">heures</option><option value="j" {% if dm is not none and dm >= 24 and dm % 24 == 0 %}selected{% endif %}>jours</option></select></span>
           <span>à</span>
-          <input type="number" name="duree_max" min="1" step="1" value="{% if dx is not none %}{% if dx >= 24 and dx % 24 == 0 %}{{ dx // 24 }}{% else %}{{ dx }}{% endif %}{% endif %}" aria-label="Durée maximum">
-          <select name="duree_max_unite" aria-label="Unité de la durée maximum"><option value="h">heures</option><option value="j" {% if dx is not none and dx >= 24 and dx % 24 == 0 %}selected{% endif %}>jours</option></select>
+          <span class="champ-unite"><input type="number" name="duree_max" min="1" step="1" value="{% if dx is not none %}{% if dx >= 24 and dx % 24 == 0 %}{{ dx // 24 }}{% else %}{{ dx }}{% endif %}{% endif %}" aria-label="Durée maximum">
+          <select name="duree_max_unite" aria-label="Unité de la durée maximum"><option value="h">heures</option><option value="j" {% if dx is not none and dx >= 24 and dx % 24 == 0 %}selected{% endif %}>jours</option></select></span>
         </div>
-        <h3>Regroupement des ressources</h3>
+        <details class="pliable"><summary>Comment la durée est choisie</summary><div class="corps">Durée de vol voulue (s'ajoute à la plage de vitesse ci-dessus) : à chaque envoi, Bogam demande au jeu la durée de chaque vitesse pour la
+          destination choisie, tire une durée au hasard entre ces deux valeurs et prend la vitesse qui s'en approche le plus. Si aucune vitesse ne donne une durée
+          dans cet intervalle, il essaie une autre lune ; si aucune ne convient, il n'envoie rien et le note dans le journal (sauf départ d'urgence en cas
+          d'attaque : la flotte part alors quand même).</div></details>
+      </section>
+      </div>
+
+      <section class="carte" id="bf-regroupement">
+        <div class="titre-avec-bascule">
+          <h3>Regroupement des ressources</h3>
+          {% set rg = bf.regroupement %}
+          <label class="bascule"><input type="checkbox" name="regroupement_actif" value="1" {% if rg.actif %}checked{% endif %}><span class="piste" aria-hidden="true"></span><span>Activer le regroupement des ressources</span></label>
+        </div>
         {% if suspension_reg %}<p class="etat erreur">Regroupement suspendu : {{ suspension_reg }} Enregistrez ce formulaire pour le relancer (la banque continue).</p>{% endif %}
-        {% set rg = bf.regroupement %}
-        <small>Pour mettre dans la banque les ressources des planètes non dépensées. <strong>1.</strong> Pendant que la banque vole, chaque autre planète qui a plus de
+        <p class="consigne">Met dans la banque les ressources des planètes non dépensées. Pendant le regroupement, les ressources sont exposées (sur la planète, puis à quai) : c'est un risque accepté.</p>
+        <div class="grille-champs">
+          <div class="champ"><label for="rg-seuil">Envoyer s'il y a plus de</label><span class="champ-unite"><input id="rg-seuil" type="number" name="regroupement_seuil" min="1" step="1" value="{{ rg.seuil }}" aria-label="Seuil par planète, en millions"><span>millions</span></span></div>
+          <div class="champ"><label for="rg-reste">Relancer la banque s'il reste moins de</label><span class="champ-unite"><input id="rg-reste" type="number" name="regroupement_reste" min="1" step="1" value="{{ rg.reste }}" aria-label="Reste avant de relancer la banque, en millions"><span>millions</span></span></div>
+          <div class="champ"><label for="rg-ecart">Écart maximal d'arrivée</label><span class="champ-unite"><input id="rg-ecart" type="number" name="regroupement_ecart" min="1" step="1" value="{{ rg.ecart }}" aria-label="Écart d'arrivée maximal, en minutes"><span>minutes</span></span></div>
+          <div class="champ"><label for="rg-quai">Temps maximum à quai</label><span class="champ-unite"><input id="rg-quai" type="number" name="regroupement_quai_max" min="1" step="1" value="{{ rg.quai_max }}" aria-label="Temps maximum à quai, en minutes"><span>minutes</span></span></div>
+        </div>
+        <p class="consigne">Seuil : en millions de ressources sur la planète. Écart : entre l'arrivée des ressources et celle de la banque. Après le temps maximum à quai, la banque repart même si tout n'est pas monté.</p>
+        <details class="pliable"><summary>Comprendre le fonctionnement</summary><div class="corps">Pour mettre dans la banque les ressources des planètes non dépensées. <strong>1.</strong> Pendant que la banque vole, chaque autre planète qui a plus de
           « seuil » millions de ressources envoie ses ressources vers <strong>la planète de la lune d'arrivée</strong> avec ses petits et grands transporteurs
           (mission Transporter), en partant au moment qui les fait arriver au plus près de la banque (la vitesse se règle par pas de 10 % : l'écart n'est jamais
           exactement nul). <strong>2.</strong> Une fois la banque à quai, les transporteurs de cette planète montent les ressources sur la lune ; la banque attend
           qu'il reste moins de « reste » millions sur la planète (et que le dernier envoi soit arrivé), ou le temps maximum à quai, puis repart et charge tout.
-          Une attaque sur la lune reste prioritaire : la banque repart tout de suite, même si tout n'est pas monté. Pendant le regroupement, les ressources sont
-          exposées (sur la planète, puis à quai) : c'est un risque accepté. Un seul envoi par planète et par vol à l'aller ; seuls les transporteurs présents sur
-          la planète servent (vérifiez qu'il y en a).</small>
-        <label class="case"><input type="checkbox" name="regroupement_actif" value="1" {% if rg.actif %}checked{% endif %}>
-          <span>Activer le regroupement des ressources</span></label>
-        <div class="relance">
-          <span>Envoyer seulement s'il y a plus de</span>
-          <input type="number" name="regroupement_seuil" min="1" step="1" value="{{ rg.seuil }}" aria-label="Seuil par planète, en millions">
-          <span>millions de ressources sur la planète</span>
+          Une attaque sur la lune reste prioritaire : la banque repart tout de suite, même si tout n'est pas monté. Un seul envoi par planète et par vol à l'aller ; seuls les transporteurs présents sur
+          la planète servent (vérifiez qu'il y en a).</div></details>
+      </section>
+
+      <section class="carte" id="bf-depense">
+        <div class="titre-avec-bascule">
+          <h3>Dépense des ressources pour les constructions</h3>
+          {% set dp = bf.depense %}
+          <label class="bascule"><input type="checkbox" name="depense_actif" value="1" {% if dp.actif %}checked{% endif %}><span class="piste" aria-hidden="true"></span><span>Activer la dépense des ressources de la banque</span></label>
         </div>
-        <div class="relance">
-          <span>Relancer la banque quand il reste moins de</span>
-          <input type="number" name="regroupement_reste" min="1" step="1" value="{{ rg.reste }}" aria-label="Reste avant de relancer la banque, en millions">
-          <span>millions sur la planète</span>
-        </div>
-        <div class="relance">
-          <span>Écart maximal entre l'arrivée des ressources et celle de la banque :</span>
-          <input type="number" name="regroupement_ecart" min="1" step="1" value="{{ rg.ecart }}" aria-label="Écart d'arrivée maximal, en minutes">
-          <span>minutes</span>
-        </div>
-        <div class="relance">
-          <span>Temps maximum à quai :</span>
-          <input type="number" name="regroupement_quai_max" min="1" step="1" value="{{ rg.quai_max }}" aria-label="Temps maximum à quai, en minutes">
-          <span>minutes (puis la banque repart, même si tout n'est pas monté)</span>
-        </div>
-        <h3>Dépense des ressources pour les constructions</h3>
         {% if suspension_dep %}<p class="etat erreur">Dépense suspendue : {{ suspension_dep }} Enregistrez ce formulaire pour la relancer (la banque continue).</p>{% endif %}
-        {% set dp = bf.depense %}
-        <small>Quand la banque est à quai, si la planète de cette lune a une construction que la fonctionnalité
-          <a href="/reglages?section=constructions">Constructions</a> voudrait lancer mais qu'il manque des ressources, Bogam envoie de la lune vers la planète ce qui manque
-          plus la marge ci-dessous, avec des <strong>vaisseaux de la banque</strong> (mission Transporter), puis lance Constructions pour cette planète. La banque
-          attend que ces vaisseaux soient revenus avant de repartir. Si la lune n'a pas assez de ressources (ou la banque pas assez de capacité de transport),
-          <strong>rien n'est envoyé</strong> et la banque repart. Une attaque sur la lune reste prioritaire : la banque repart tout de suite. Constructions doit être allumée,
-          avec des objectifs pour la planète.</small>
-        <label class="case"><input type="checkbox" name="depense_actif" value="1" {% if dp.actif %}checked{% endif %}>
-          <span>Activer la dépense des ressources de la banque</span></label>
-        <div class="relance">
-          <span>Attente maximale de la banque à quai pour la dépense :</span>
-          <input type="number" name="depense_attente_max" min="1" step="1" value="{{ dp.attente_max }}" aria-label="Attente maximale pour la dépense, en minutes">
-          <span>minutes (puis la banque repart, même si les vaisseaux ne sont pas revenus)</span>
+        <p class="consigne">Si la planète d'une lune a besoin de ressources pour une construction, la banque à quai les lui envoie. Constructions doit être allumée, avec des objectifs pour la planète.</p>
+        <div class="ligne-champ">
+          <span class="texte">Attente maximale de la banque à quai pour la dépense</span>
+          <span class="champ-unite"><input type="number" name="depense_attente_max" min="1" step="1" value="{{ dp.attente_max }}" aria-label="Attente maximale pour la dépense, en minutes"><span>minutes</span></span>
         </div>
+        <small>Passé ce délai, la banque repart même si les vaisseaux ne sont pas revenus.</small>
         {% if planetes_lune %}
-        <small>Marge en plus de ce qui manque, par planète (pour cent ; {{ marge_defaut }} % si vous ne changez rien) :</small>
-        {% for p in planetes_lune %}
-        <div class="relance">
-          <span>{{ p.nom }}</span>
-          <input type="number" name="depense_marge_{{ p.cp }}" min="0" max="100" step="1" value="{{ dp.marges.get(p.cp, marge_defaut) }}" aria-label="Marge pour {{ p.nom }}, en pour cent">
-          <span>%</span>
+        <h4 class="sous-titre-bloc">Marge par planète</h4>
+        <p class="consigne">Marge en plus de ce qui manque, en pour cent ({{ marge_defaut }} % si vous ne changez rien).</p>
+        <div class="grille-champs grille-marges">
+          {% for p in planetes_lune %}
+          <div class="champ"><label for="marge-{{ p.cp }}">{{ p.nom }}</label><span class="champ-unite"><input id="marge-{{ p.cp }}" type="number" name="depense_marge_{{ p.cp }}" min="0" max="100" step="1" value="{{ dp.marges.get(p.cp, marge_defaut) }}" aria-label="Marge pour {{ p.nom }}, en pour cent"><span>%</span></span></div>
+          {% endfor %}
         </div>
-        {% endfor %}
         {% endif %}
+        <details class="pliable"><summary>Comprendre le fonctionnement</summary><div class="corps">Quand la banque est à quai, si la planète de cette lune a une construction que la fonctionnalité
+          <a href="/reglages?section=constructions">Constructions</a> voudrait lancer mais qu'il manque des ressources, Bogam envoie de la lune vers la planète ce qui manque
+          plus la marge ci-dessus, avec des <strong>vaisseaux de la banque</strong> (mission Transporter), puis lance Constructions pour cette planète. La banque
+          attend que ces vaisseaux soient revenus avant de repartir. Si la lune n'a pas assez de ressources (ou la banque pas assez de capacité de transport),
+          <strong>rien n'est envoyé</strong> et la banque repart. Une attaque sur la lune reste prioritaire : la banque repart tout de suite.</div></details>
+      </section>
+
+      <section class="carte" id="bf-planning">
         <h3>Planning</h3>
-        <label class="case"><input type="checkbox" name="hors_planning" value="1" {% if bf.hors_planning %}checked{% endif %}>
-          <span>Agir aussi en dehors des plages du <a href="/reglages?section=planning">planning</a></span></label>
-        <small>Décoché : comme les autres fonctionnalités, la banque ne bouge que dans les plages du planning (si le planning est utilisé).
-          Coché : elle continue même hors des plages. Dans les deux cas, le bouton On/Off du bandeau l'arrête.</small>
+        <label class="bascule"><input type="checkbox" name="hors_planning" value="1" {% if bf.hors_planning %}checked{% endif %}><span class="piste" aria-hidden="true"></span><span>Agir aussi en dehors des plages du <a href="/reglages?section=planning">planning</a></span></label>
+        <p class="consigne">Décoché : comme les autres fonctionnalités, la banque ne bouge que dans les plages du planning (si le planning est utilisé).
+          Coché : elle continue même hors des plages. Dans les deux cas, le bouton On/Off du bandeau l'arrête.</p>
+      </section>
+      <div class="barre-actions seule">
+        <span class="suivi-modif">Aucune modification en attente.</span>
+        <a class="bouton discret" href="/reglages?section=banque_flotte">Annuler</a>
         <button type="submit">Enregistrer</button>
+      </div>
       </form>
+    <section class="carte carte-journal">
       <h3>Journal</h3>
       {% if journal_bf %}<ul class="journal">{% for ligne in journal_bf %}<li>{{ ligne }}</li>{% endfor %}</ul>
       {% else %}<small>Rien pour l'instant.</small>{% endif %}
     </section>
+    </div>
     {% elif sec.id == "recherche" %}
-    <section class="carte" id="recherche">
-      <small>Bogam lance les recherches ci-dessous jusqu'au niveau voulu. La file de recherche est commune à toutes les
+    <div class="pile" id="recherche">
+    <section class="carte">
+      <p class="consigne">Indiquez le niveau voulu de chaque recherche et cochez les planètes à utiliser.</p>
+      <details class="pliable"><summary>Comprendre le fonctionnement</summary><div class="corps">Bogam lance les recherches ci-dessous jusqu'au niveau voulu. La file de recherche est commune à toutes les
         planètes : si une recherche est en cours, elle l'est pour toutes, et Bogam n'en lance pas une autre. Les ressources
         sont prises sur la planète choisie : Bogam essaie les planètes cochées dans l'ordre de la liste. Les recherches sont
-        traitées de haut en bas. Planètes seulement (pas les lunes).</small>
+        traitées de haut en bas. Planètes seulement (pas les lunes).</div></details>
       {% if erreurs.get(sec.id) %}
       <ul class="etat erreur">{% for e in erreurs[sec.id] %}<li>{{ e }}</li>{% endfor %}</ul>
       <p class="etat erreur">Rien n'a été enregistré.</p>
@@ -428,34 +527,44 @@
       <form method="post" action="/reglages/recherche">
         <h3>Niveau voulu pour chaque recherche</h3>
         <small>Nombre de 1 à {{ niveau_max }}. Case vide : pas d'objectif.{% if niveaux_lus.lu_le %} Niveaux actuels lus le {{ niveaux_lus.lu_le }}.{% else %} Les niveaux actuels sont lus au premier passage, jeu ouvert et fonctionnalité allumée.{% endif %}</small>
-        <div class="grille-navires">
+        <div class="grille-champs">
           {% for ident, nom in technologies %}
-          <label for="niveau-{{ ident }}">{{ nom }}{% if niveaux_lus.niveaux.get(ident) is not none %} <small>(niveau {{ niveaux_lus.niveaux[ident] }})</small>{% endif %}</label>
-          <input id="niveau-{{ ident }}" name="niveau-{{ ident }}" type="text" inputmode="numeric" autocomplete="off" value="{{ rech.niveaux[ident] }}">
+          <div class="champ"><label for="niveau-{{ ident }}">{{ nom }}{% if niveaux_lus.niveaux.get(ident) is not none %} <small>(niveau {{ niveaux_lus.niveaux[ident] }})</small>{% endif %}</label> <input id="niveau-{{ ident }}" name="niveau-{{ ident }}" type="text" inputmode="numeric" autocomplete="off" value="{{ rech.niveaux[ident] }}"></div>
           {% endfor %}
         </div>
         <h3>Planètes à utiliser</h3>
         {% if planetes_connues %}
-        <div class="liste-planetes">
+        <div class="puces">
           {% for p in planetes_connues %}
-          <label class="case"><input type="checkbox" name="planete" value="{{ p.cp }}" {% if p.cp in rech.planetes %}checked{% endif %}>
-            <span>{{ p.nom }} <small>{{ p.coord }}</small></span></label>
+          <label class="puce"><input type="checkbox" name="planete" value="{{ p.cp }}" {% if p.cp in rech.planetes %}checked{% endif %}><span class="puce-corps">{{ p.nom }} <small>{{ p.coord }}</small></span></label>
           {% endfor %}
         </div>
         {% else %}
         <small>Aucune planète connue : cliquez d'abord sur « Lire mes planètes dans le jeu » dans la page <a href="/reglages?section=constructions">Constructions</a>.</small>
         {% endif %}
-        <button type="submit">Enregistrer</button>
+        <div class="barre-actions">
+          <span class="suivi-modif">Aucune modification en attente.</span>
+          <a class="bouton discret" href="/reglages?section=recherche">Annuler</a>
+          <button type="submit">Enregistrer</button>
+        </div>
       </form>
+    </section>
+    <section class="carte carte-journal">
       <h3>Journal</h3>
       {% if journal_rech %}<ul class="journal">{% for ligne in journal_rech %}<li>{{ ligne }}</li>{% endfor %}</ul>
       {% else %}<small>Rien pour l'instant.</small>{% endif %}
     </section>
+    </div>
     {% elif sec.id == "planning" %}
-    <section class="carte" id="planning">
+    <header class="entete-fonction">
+      <p class="rubrique">Réglages</p>
       <h2>Planning de la semaine</h2>
-      <details class="info">
+      <p class="intro">Choisissez les heures où le bot a le droit de travailler.</p>
+    </header>
+    <section class="carte" id="planning">
+      <details class="pliable info">
         <summary>Comment ça marche ?</summary>
+        <div class="corps">
         <ul>
           <li><strong>Tracer</strong> : glissez la souris sur la barre d'un jour pour ajouter une plage ; glissez en partant d'une plage pour
             effacer ; cliquez sur une plage pour la supprimer. Vous pouvez aussi écrire les heures dans le champ à droite
@@ -467,15 +576,22 @@
           <li>Une plage ne passe pas minuit, mais une plage qui finit à 24:00 et la suivante qui commence à 00:00 se rejoignent : le bot ne s'arrête pas à minuit.</li>
           <li>Heures de {{ fuseau }} (il est {{ heure }} maintenant).</li>
         </ul>
+        </div>
       </details>
       {% if erreurs.get(sec.id) %}
       <ul class="etat erreur">{% for e in erreurs[sec.id] %}<li>{{ e }}</li>{% endfor %}</ul>
       <p class="etat erreur">Rien n'a été enregistré.</p>
       {% endif %}
       <form method="post" action="/reglages/planning" id="form-planning">
-        <label class="interrupteur"><input type="checkbox" name="suivre" value="1" {% if suivre %}checked{% endif %}>
+        <label class="bascule interrupteur"><input type="checkbox" name="suivre" value="1" {% if suivre %}checked{% endif %}><span class="piste" aria-hidden="true"></span>
           <span>Utiliser le planning <small>Décoché : le bot travaille dès que le bouton du bandeau est sur On, à toute heure.</small></span></label>
         <p class="etat {{ 'connecte' if statut_bot.en_marche else 'erreur' }}">{{ statut_bot.texte }}</p>
+        <ul class="legende-planning" aria-label="Légende">
+          <li><span class="echantillon actif"></span>Plage active : le bot travaille</li>
+          <li><span class="echantillon vide"></span>Hors plage : le bot ne fait rien</li>
+          <li><span class="echantillon apercu"></span>Tracé en cours</li>
+          <li><span class="echantillon efface"></span>Effacement en cours</li>
+        </ul>
         <div class="grille-planning">
           <div class="regle" aria-hidden="true">{% for h in range(0, 24, 2) %}<span style="left: {{ h / 24 * 100 }}%">{{ h }}h</span>{% endfor %}</div>
           <span></span>
@@ -494,7 +610,11 @@
           <input name="decalage_max" type="number" inputmode="numeric" min="0" max="{{ decalage_max }}" step="1" required value="{{ decalage[1] }}" aria-label="Décalage maximum, en minutes">
           <span>minutes, avant ou après</span>
         </div>
-        <button type="submit">Enregistrer</button>
+        <div class="barre-actions">
+          <span class="suivi-modif">Aucune modification en attente.</span>
+          <a class="bouton discret" href="/reglages?section=planning">Annuler</a>
+          <button type="submit">Enregistrer</button>
+        </div>
       </form>
       <script>
         (function () {
@@ -567,9 +687,10 @@
               s.className = 'seg' + (classe ? ' ' + classe : '');
               s.style.left = (d / JOUR * 100) + '%'; s.style.width = ((f - d) / JOUR * 100) + '%';
               if (titre) s.title = titre;
+              if (titre && !classe && (f - d) / JOUR > 0.13) { s.textContent = titre; }
               self.segments.appendChild(s);
             }
-            this.plages.forEach(function (p) { ajouter(p[0], p[1], '', heure(p[0]) + ' → ' + heure(p[1])); });
+            this.plages.forEach(function (p) { ajouter(p[0], p[1], '', heure(p[0]) + '–' + heure(p[1])); });
             if (this.trace) {
               var a = Math.min(this.trace.depart, this.trace.courant), b = Math.max(this.trace.depart, this.trace.courant);
               if (b > a) ajouter(a, b, this.trace.mode === 'efface' ? 'efface' : 'apercu');
@@ -619,9 +740,12 @@
       </script>
     </section>
     {% else %}
-    <section class="carte" id="{{ sec.id }}">
+    <header class="entete-fonction">
+      <p class="rubrique">Réglages</p>
       <h2>{{ sec.titre }}</h2>
-      <small>{{ sec.intro }}</small>
+      <p class="intro">{{ sec.intro }}</p>
+    </header>
+    <section class="carte" id="{{ sec.id }}">
       {% if erreurs.get(sec.id) %}
       <ul class="etat erreur">{% for e in erreurs[sec.id] %}<li>{{ e }}</li>{% endfor %}</ul>
       <p class="etat erreur">Rien n'a été enregistré.</p>
@@ -635,7 +759,10 @@
                value="{{ sec.valeurs[champ.nom] }}" autocomplete="off">
         <small>{{ champ.aide }}</small>
         {% endfor %}
-        <button type="submit">Enregistrer</button>
+        <div class="barre-actions">
+          <span class="suivi-modif">Aucune modification en attente.</span>
+          <button type="submit">Enregistrer</button>
+        </div>
       </form>
       <form method="post" action="/reglages/{{ sec.id }}/defaut">
         <button class="discret" type="submit">Remettre les valeurs par défaut</button>
@@ -647,93 +774,129 @@
 </div>
 <style>
   .reglages { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 1.6rem; align-items: start; }
-  .menu-reglages { background: var(--carte); border: 1px solid var(--bordure); border-radius: 12px; padding: .8rem; display: flex; flex-direction: column; gap: .2rem; }
+  .menu-reglages { background: var(--carte); border: 1px solid var(--bordure); border-radius: 12px; padding: .8rem; display: flex; flex-direction: column; gap: .2rem; position: sticky; top: 5rem; }
   .menu-titre { margin: .2rem .6rem .5rem; font-size: .75rem; letter-spacing: .14em; text-transform: uppercase; font-weight: 700; color: var(--accent); }
   .menu-reglages a { padding: .55rem .8rem; border-radius: 8px; color: var(--discret); text-decoration: none; }
   .menu-reglages a:hover { color: var(--texte); }
   .menu-reglages a.actif { background: var(--champ); color: var(--accent); font-weight: 600; box-shadow: inset 3px 0 0 var(--accent); }
-  .contenu-reglages { max-width: 640px; }
+  .menu-compact { display: none; }
+  .menu-compact label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .menu-compact select { font-weight: 600; }
+  .contenu-reglages { max-width: 980px; min-width: 0; }
   .contenu-reglages:has(#constructions), .contenu-reglages:has(#recherche_vie) { max-width: none; }
+  .contenu-reglages > .etat { margin-top: 0; }
+  .contenu-reglages .carte { margin-top: 0; }
+  .pile, .pile-formulaire { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.1rem; }
+  .pile-formulaire { margin: 0; }
+  .contenu-reglages > small { display: block; margin-top: 1.2rem; }
+  .deux-colonnes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.1rem; align-items: start; }
+  .ligne-champ select { width: auto; min-width: 7.5rem; }
+  .sous-titre-bloc { margin: 1.1rem 0 .1rem; font-size: .95rem; }
+  .sous-titre-bloc small { display: inline; }
+  .titre-avec-bascule { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1.2rem; margin-bottom: .4rem; }
+  .titre-avec-bascule h3 { margin: 0; }
+  .carte h3 + .consigne { margin-top: .1rem; }
+  .consigne.avertissement { padding: .6rem .8rem; border-left: 3px solid var(--attention); background: rgba(255, 180, 84, .08); border-radius: 0 8px 8px 0; color: var(--texte); }
+  .carte-journal .journal { margin: .4rem 0 0; }
+  .choix-planete { max-width: 26rem; margin-bottom: 1rem; }
+  .choix-planete label { margin-top: 0; }
+  .panneau-planete[hidden] { display: none; }
   .defile { overflow-x: auto; border: 1px solid var(--bordure); border-radius: 10px; margin: .6rem 0 1rem; max-height: 75vh; }
   .matrice { border-collapse: separate; border-spacing: 0; width: max-content; min-width: 100%; }
   .matrice th, .matrice td { padding: .3rem .5rem; border-bottom: 1px solid var(--bordure); text-align: center; }
   .matrice thead th { position: sticky; top: 0; z-index: 3; background: var(--carte); font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; color: var(--texte); }
   .matrice thead th small { display: block; font-weight: 400; color: var(--discret); text-transform: none; letter-spacing: 0; }
-  .matrice .col-batiment { position: sticky; left: 0; z-index: 2; background: var(--carte); text-align: left; min-width: 14rem; white-space: nowrap; font-weight: 400; color: var(--discret); }
+  .matrice .col-batiment { position: sticky; left: 0; z-index: 2; background: var(--carte); text-align: left; min-width: 14rem; white-space: nowrap; font-weight: 400; color: var(--discret); border-right: 1px solid var(--bordure); }
   .matrice thead .col-batiment { z-index: 4; font-weight: 700; }
   .matrice .col-batiment span { margin-left: .5rem; }
   .matrice .col-planete { min-width: 5.6rem; }
   .matrice .entete-groupe th { text-align: left; background: var(--champ); position: sticky; left: 0; }
   .matrice .entete-groupe th { padding: .15rem .5rem; }
-  .matrice .replier { background: none; border: 0; margin: 0; width: auto; padding: .2rem .2rem; color: var(--accent); font-weight: 700; text-transform: uppercase; letter-spacing: .08em; cursor: pointer; }
+  .matrice .replier { background: none; border: 0; margin: 0; width: auto; min-height: 0; padding: .2rem .2rem; color: var(--accent); font-weight: 700; text-transform: uppercase; letter-spacing: .08em; cursor: pointer; }
   .matrice tbody.ferme .ligne { display: none; }
   .matrice .cellule { color: var(--texte); font-size: 1.05rem; }
   .matrice .cellule.vide { color: var(--discret); opacity: .5; }
   .matrice .cellule.a-construire { background: rgba(255, 193, 7, .08); }
   .matrice .cible { color: #ffc83d; font-weight: 600; }
   .matrice .boutons { display: flex; gap: .2rem; justify-content: center; margin-top: .25rem; }
-  .matrice .boutons button, .matrice .plus-ligne { margin: 0; width: auto; padding: .1rem .45rem; font-size: .75rem; line-height: 1.3; border-radius: 6px; }
+  .matrice .boutons button, .matrice .plus-ligne { margin: 0; width: auto; min-height: 0; padding: .1rem .45rem; font-size: .75rem; line-height: 1.3; border-radius: 6px; }
   .legende { font-size: .85rem; color: var(--discret); margin: .4rem 0; }
   .interrupteur { display: flex; gap: .6rem; align-items: center; margin: .8rem 0; font-weight: 600; color: var(--texte); }
   .interrupteur input { width: auto; flex: none; }
   .interrupteur small { font-weight: 400; color: var(--discret); }
   .journal { padding-left: 1.1rem; }
-  .slots-exp { margin: .8rem 0; }
-  .grille-navires { display: grid; grid-template-columns: minmax(10rem, 14rem) minmax(6rem, 10rem); gap: .3rem .8rem; align-items: center; margin: .6rem 0 1rem; }
-  .grille-navires label { margin: 0; }
-  .liste-planetes { display: flex; flex-wrap: wrap; gap: .4rem .8rem; margin: .6rem 0 1rem; }
-  .liste-planetes .case { display: flex; align-items: center; gap: .4rem; margin: 0; color: var(--texte); }
-  .liste-planetes .case input { width: auto; }
+  .slots-exp { margin: .8rem 0; padding: .6rem .8rem; background: var(--champ); border: 1px solid var(--bordure); border-radius: 8px; }
+  .grille-champs h3 { grid-column: 1 / -1; }
+  .carte form > h3 { margin-top: 1.3rem; }
+  .carte form > h3:first-child { margin-top: 0; }
+  .grille-marges { grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); }
   .contenu-reglages:has(#planning) { max-width: 1000px; }
-  .info { margin: .6rem 0 1rem; color: var(--discret); }
-  .info summary { cursor: pointer; color: var(--encours); font-weight: 600; }
-  .info ul { margin: .6rem 0 0; padding-left: 1.2rem; font-size: .9rem; }
+  .info { margin: .2rem 0 1rem; }
+  .info ul { margin: .4rem 0 0; padding-left: 1.2rem; }
   .info li { margin-bottom: .35rem; }
+  .legende-planning { list-style: none; display: flex; flex-wrap: wrap; gap: .4rem 1.4rem; margin: .8rem 0 .4rem; padding: 0; font-size: .85rem; color: var(--discret); }
+  .legende-planning li { display: flex; align-items: center; gap: .45rem; }
+  .echantillon { width: 1.5rem; height: .8rem; border-radius: 3px; border: 1px solid var(--bordure); background: var(--champ); display: inline-block; }
+  .echantillon.actif { background: var(--accent); border-color: var(--accent); }
+  .echantillon.apercu { background: var(--encours); border-color: var(--encours); }
+  .echantillon.efface { background: var(--attention); border-color: var(--attention); }
   .grille-planning { display: grid; grid-template-columns: 3rem minmax(0, 1fr) 17rem; gap: .5rem .8rem; align-items: center; margin: .6rem 0 .2rem; }
   .regle { grid-column: 2; position: relative; height: 1.1rem; font-size: .7rem; color: var(--discret); font-family: ui-monospace, monospace; }
   .regle span { position: absolute; transform: translateX(-1px); }
   .jour-nom { font-size: .72rem; letter-spacing: .14em; font-weight: 700; color: var(--accent); }
-  .barre { position: relative; height: 1.9rem; border: 1px solid var(--bordure); border-radius: 6px; background-color: var(--champ);
+  .barre { position: relative; height: 2.1rem; border: 1px solid var(--bordure); border-radius: 6px; background-color: var(--champ);
     background-image: repeating-linear-gradient(to right, transparent 0, transparent calc(100% / 24 - 1px), rgba(255, 255, 255, .08) calc(100% / 24 - 1px), rgba(255, 255, 255, .08) calc(100% / 24));
     cursor: crosshair; touch-action: none; user-select: none; overflow: hidden; }
   .barre .segments { position: absolute; inset: 0; }
-  .seg { position: absolute; top: 0; bottom: 0; background: var(--accent); opacity: .9; }
-  .seg.apercu { background: var(--encours); opacity: .75; }
-  .seg.efface { background: var(--attention); opacity: .55; }
+  .seg { position: absolute; top: 2px; bottom: 2px; background: var(--accent); border-radius: 4px; box-shadow: 0 0 0 1px rgba(12, 20, 33, .6); color: var(--sur-accent);
+    font-size: .72rem; font-weight: 700; line-height: 1.8rem; text-align: center; white-space: nowrap; overflow: hidden; font-variant-numeric: tabular-nums; }
+  .seg.apercu { background: var(--encours); opacity: .8; }
+  .seg.efface { background: var(--attention); opacity: .65; }
   .plages-texte { font-variant-numeric: tabular-nums; }
   .plages-texte.invalide { border-color: var(--attention); }
   .trace-info { min-height: 1.4rem; margin: .4rem 0 0; font-size: .85rem; color: var(--discret); }
   .decalage { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; margin: .6rem 0; color: var(--discret); }
   .decalage input { width: 5.5rem; }
   @media (max-width: 700px) { .grille-planning { grid-template-columns: 2.6rem minmax(0, 1fr); } .grille-planning .plages-texte { grid-column: 1 / -1; } }
-  .entete-fonction { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 440px); gap: 1.6rem; align-items: start; margin-bottom: 1.2rem; }
-  .rubrique { margin: 0 0 .3rem; font-size: .72rem; letter-spacing: .16em; text-transform: uppercase; font-weight: 700; color: var(--encours); }
-  .entete-fonction h2 { font-size: 1.9rem; letter-spacing: .04em; text-transform: uppercase; }
+
+  /* En-tête d'une fonctionnalité : le titre garde toute la largeur, le pilotage est dans une carte en dessous. */
+  .entete-fonction { margin-bottom: 1rem; }
+  .rubrique { margin: 0 0 .3rem; font-size: .72rem; letter-spacing: .16em; text-transform: uppercase; font-weight: 700; color: var(--accent); }
+  .entete-fonction h2 { font-size: 1.9rem; letter-spacing: .02em; margin: 0; }
   .intro { color: var(--discret); margin: .4rem 0 0; }
-  .carte-fonction { background: var(--champ); border: 1px solid var(--bordure); border-radius: 12px; padding: 1rem 1.1rem; }
+  .carte-fonction { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 1rem 2.2rem; background: var(--carte); border: 1px solid var(--bordure); border-radius: 12px; padding: 1.1rem 1.3rem; margin-bottom: 1.1rem; }
   .carte-fonction.allumee { border-color: var(--accent); box-shadow: 0 0 18px rgba(140, 225, 194, .12); }
-  .carte-fonction .haut { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-  .carte-fonction label.bascule { display: flex; align-items: center; gap: .7rem; margin: 0; color: var(--texte); font-weight: 600; cursor: pointer; }
-  .bascule input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-  .bascule .piste { width: 2.8rem; height: 1.5rem; border-radius: 999px; background: var(--bordure); position: relative; flex: none; transition: background .15s; }
-  .bascule .piste::after { content: ""; position: absolute; top: .2rem; left: .2rem; width: 1.1rem; height: 1.1rem; border-radius: 50%; background: var(--texte); transition: transform .15s; }
-  .bascule input:checked + .piste { background: var(--accent); }
-  .bascule input:checked + .piste::after { transform: translateX(1.3rem); background: var(--sur-accent); }
-  .bascule input:focus-visible + .piste { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .titre-bloc { display: block; margin-bottom: .5rem; font-size: .75rem; letter-spacing: .1em; text-transform: uppercase; font-weight: 700; color: var(--discret); }
+  .bloc-activation .haut { display: flex; align-items: center; gap: 1rem; min-height: var(--hauteur-champ); }
+  .bloc-delai { flex: 2 1 30rem; }
+  .bloc-suivi { flex: 1 1 14rem; }
+  .bloc-erreur { flex: 1 1 100%; }
   .badge { font-size: .7rem; letter-spacing: .12em; text-transform: uppercase; font-weight: 700; padding: .2rem .7rem; border-radius: 999px; border: 1px solid var(--bordure); color: var(--discret); }
   .badge.on { border-color: var(--accent); color: var(--accent); }
-  .relance { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .5rem; margin: .9rem 0 .2rem; color: var(--discret); }
-  .relance input { width: 4.2rem; text-align: left; }
-  .suivi { margin: .6rem 0 0; font-size: .85rem; color: var(--discret); }
-  .carte-fonction button { margin-top: .8rem; }
-  .carte-fonction .boutons-carte { display: flex; flex-wrap: wrap; gap: .6rem; }
-  @media (max-width: 900px) { .entete-fonction { grid-template-columns: 1fr; } }
-  .contenu-reglages .carte { margin-top: 0; }
-  .contenu-reglages > .etat { margin-top: 0; }
+  .relance .champ-unite input { width: 3.6rem; }
+  .relance { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; color: var(--discret); }
+  .suivi { margin: .5rem 0 0; font-size: .85rem; color: var(--discret); }
+  .bloc-activation + .bloc-suivi .suivi, .bloc-suivi .suivi { margin-top: 0; font-size: .92rem; color: var(--texte); }
+  .carte-fonction .boutons-carte { display: flex; flex-wrap: wrap; gap: .6rem; margin-left: auto; align-self: flex-end; }
+  .carte-fonction button { margin-top: 0; }
+  @media (max-width: 900px) { .deux-colonnes { grid-template-columns: 1fr; } }
   @media (max-width: 700px) {
-    .reglages { grid-template-columns: 1fr; gap: 1rem; }
-    .menu-reglages { flex-direction: row; flex-wrap: wrap; }
-    .menu-titre { width: 100%; margin-bottom: .2rem; }
+    .reglages { grid-template-columns: 1fr; gap: .8rem; }
+    .menu-reglages { display: none; }
+    .menu-compact { display: block; }
+    .menu-compact select { height: 2.9rem; background-color: var(--carte); border-color: var(--accent); }
+    .entete-fonction h2 { font-size: 1.6rem; }
+    .carte-fonction { padding: 1rem; gap: .9rem; }
+    .relance .champ-unite input { width: 2.4rem; padding-left: .6rem; }
+    .relance { gap: .4rem; }
+    .carte-fonction .boutons-carte { margin-left: 0; width: 100%; }
+    .carte-fonction .boutons-carte button { flex: 1; }
+    .puces { grid-template-columns: minmax(0, 1fr); }
+    .puces.etroites { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grille-champs, .grille-marges { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grille-champs .champ-unite input { padding-right: 0; }
+    .barre-actions.seule { margin: 0; }
   }
+  .barre-actions.seule { margin: 0; border: 1px solid var(--bordure); border-radius: 12px; box-shadow: 0 -6px 16px rgba(0, 0, 0, .3); }
 </style>
 {% endblock %}

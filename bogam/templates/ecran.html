@@ -2,9 +2,11 @@
 {% block classe %}large{% endblock %}
 {% block contenu %}
   {% if not actif %}
-  <section class="carte">
+  <header class="entete-page">
     <h2>Écran distant</h2>
     <p class="sous-titre">Voir le navigateur de Bogam et le piloter à la main.</p>
+  </header>
+  <section class="carte">
     {% if erreur %}<p class="etat erreur">{{ erreur }}</p>{% endif %}
     <p>Le navigateur est fermé. Ouvrez-le pour voir la page du lobby Ogame et agir dessus avec la souris et le clavier.</p>
     <form method="post" action="/ecran/demarrer">
@@ -13,16 +15,16 @@
     <small>L'ouverture prend quelques secondes. La connexion au jeu est gardée : vous n'aurez pas à la refaire à chaque redémarrage.</small>
   </section>
 {% else %}
-  <section class="carte">
-    <div class="barre">
-      <div>
-        <h2>Écran distant</h2>
-        <p class="sous-titre">Pilotez le navigateur de Bogam.</p>
-      </div>
-      <form method="post" action="/ecran/arreter">
-        <button class="discret" type="submit">Fermer le navigateur</button>
-      </form>
+  <header class="entete-page barre">
+    <div>
+      <h2>Écran distant</h2>
+      <p class="sous-titre">Pilotez le navigateur de Bogam.</p>
     </div>
+    <form method="post" action="/ecran/arreter">
+      <button class="discret" type="submit">Fermer le navigateur</button>
+    </form>
+  </header>
+  <section class="carte">
     <p class="statuts"><span id="etat-flux" class="etat en_cours">Connexion à l'écran…</span>{% if lancement %} <span class="etat en_cours">· {{ lancement }}</span>{% endif %}</p>
     <canvas id="ecran" tabindex="0" width="1280" height="720"></canvas>
     <small>Cliquez sur l'image pour donner la main au clavier. Le collage (Ctrl+V) est pris en compte.</small>
@@ -30,7 +32,8 @@
   <style>
     .barre { display: flex; justify-content: space-between; align-items: flex-start; gap: .8rem; flex-wrap: wrap; }
     .barre button { margin-top: 0; }
-    .statuts { margin: 1rem 0 .4rem; }
+    .rapport-technique { margin-top: 1.2rem; }
+    .statuts { margin: 0 0 .6rem; }
     #ecran { display: block; width: 100%; height: auto; margin: 0 0 .8rem; background: #070e18; border-radius: 8px; box-shadow: 0 0 0 1px var(--bordure); outline: 2px solid transparent; cursor: default; }
     #ecran:focus { outline-color: var(--accent); }
   </style>
@@ -114,8 +117,9 @@
   </script>
 {% endif %}
 
-  <section class="carte">
-    <h2>Rapport technique</h2>
+  <details class="pliable rapport-technique">
+    <summary>Rapport technique{% if not rapport_vide %} <small>(disponible)</small>{% endif %}</summary>
+    <div class="corps">
     <p>Pendant que le navigateur est ouvert, Bogam note les adresses contactées, les en-têtes de sécurité et les noms de cookies. Ce rapport sert à préparer l'affichage du jeu par proxy.</p>
     <p><strong>Il ne contient aucun mot de passe, aucune valeur de cookie ni de paramètre, et aucun contenu de page.</strong></p>
     {% if rapport_vide %}
@@ -124,5 +128,6 @@
     <p><a href="/ecran/rapport" target="_blank" rel="noopener">Ouvrir le rapport (texte à copier)</a></p>
     <form method="post" action="/ecran/rapport/effacer"><button class="discret" type="submit">Effacer le rapport</button></form>
     {% endif %}
-  </section>
+    </div>
+  </details>
 {% endblock %}

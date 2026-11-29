@@ -166,13 +166,41 @@ async def ecran_flux(websocket: WebSocket):
 # --- Onglet « Journal » : ce que le bot a fait ---------------------------------------
 
 
+JOURNAL_PAR_PAGE = 50
+_MOTS_ECHEC = ("échec", "echec", "erreur", "error", "impossible", "refus", "timeout", "illisible", "interrompu")
+_MOTS_ALERTE = ("perdue", "perdu", "attaque", "suspendu", "suspendue", "attention", "captcha", "urgence")
+
+
+def _niveau_ligne(texte: str) -> tuple[str, str]:
+    """(classe, libellé) d'une ligne du journal : les échecs et alertes se reconnaissent par un texte et une couleur."""
+    bas = texte.lower()
+    if any(m in bas for m in _MOTS_ECHEC):
+        return "echec", "Échec"
+    if any(m in bas for m in _MOTS_ALERTE):
+        return "alerte", "Alerte"
+    return "", ""
+
+
+def _couleur_source(source: str) -> int:
+    """Numéro de couleur (0 à 5) d'une fonctionnalité : toujours le même pour un même nom."""
+    return sum(ord(c) for c in source) % 6
+
+
 @app.get("/journal")
-def page_journal(request: Request, source: str = ""):
+def page_journal(request: Request, source: str = "", page: int = 1):
     sources = journal_commun.sources()
     source = source if source in sources else ""  # une source inconnue = tout afficher
+    toutes = journal_commun.lignes(source)
+    pages = max(1, -(-len(toutes) // JOURNAL_PAR_PAGE))
+    page = min(max(page, 1), pages)
+    lignes = []
+    for l in toutes[(page - 1) * JOURNAL_PAR_PAGE:page * JOURNAL_PAR_PAGE]:
+        classe, libelle = _niveau_ligne(l["texte"])
+        lignes.append({**l, "niveau": classe, "libelle": libelle, "couleur": _couleur_source(l["source"])})
     return modeles.TemplateResponse(
         request, "journal.html",
-        {"onglet": "journal", "lignes": journal_commun.lignes(source), "sources": sources, "source": source, "maximum": journal_commun.MAX},
+        {"onglet": "journal", "lignes": lignes, "sources": sources, "source": source, "maximum": journal_commun.MAX,
+         "page": page, "pages": pages, "total": len(toutes), "par_page": JOURNAL_PAR_PAGE},
     )
 
 

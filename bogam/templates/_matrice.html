@@ -34,7 +34,11 @@
             {% endfor %}
           </table>
         </div>
-        <button type="submit">Enregistrer</button>
+        <div class="barre-actions">
+          <span class="suivi-modif">Aucune modification en attente.</span>
+          <a class="bouton discret" href="/reglages?section={{ action.split('/')[-1] }}">Annuler</a>
+          <button type="submit">Enregistrer</button>
+        </div>
       </form>
       <script>
         (function () {
@@ -49,6 +53,7 @@
               valeur.textContent = niveau;
               td.classList.remove('a-construire');
             }
+            form.dispatchEvent(new Event('change', { bubbles: true }));
           }
           function plus(td) {
             var niveau = parseInt(td.dataset.niveau, 10), champ = td.querySelector('input'), v = parseInt(champ.value, 10);
