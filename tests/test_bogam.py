@@ -2784,14 +2784,18 @@ def test_recherche_la_boucle_respecte_l_interrupteur_et_le_delai(client, monkeyp
 
 
 def _rv(ident, nom, niveau, statut="on", bouton=True):
-    return {"id": ident, "nom": nom, "niveau": niveau, "statut": statut, "bouton": bouton}
+    from bogam import recherche_vie as v
+
+    return {"id": ident, "emplacement": v.emplacement_depuis_id(ident), "nom": nom, "niveau": niveau, "statut": statut, "bouton": bouton}
 
 
 CATALOGUE_VIE = [
     {"cp": "1", "nom": "G2-98", "coord": "[2:98:15]", "recherches": [
-        {"id": "14204", "nom": "Faisceau", "niveau": 13}, {"id": "12216", "nom": "Bouclier", "niveau": 7}]},
+        {"id": "14204", "emplacement": "1-4", "nom": "Faisceau", "niveau": 13},
+        {"id": "12216", "emplacement": "3-4", "nom": "Bouclier", "niveau": 7}]},
     {"cp": "2", "nom": "Colonie", "coord": "[2:179:15]", "recherches": [
-        {"id": "13209", "nom": "Révision croiseur", "niveau": 0}, {"id": "14204", "nom": "Faisceau", "niveau": 13}]},
+        {"id": "13209", "emplacement": "2-3", "nom": "Révision croiseur", "niveau": 0},
+        {"id": "11204", "emplacement": "1-4", "nom": "Autre nom, même emplacement", "niveau": 13}]},
 ]
 
 
@@ -2799,9 +2803,9 @@ def test_recherche_vie_choisit_dans_l_ordre_de_la_page_sous_l_objectif(client):
     from bogam import recherche_vie as v
 
     page = [_rv("14204", "Faisceau", 13), _rv("12216", "Bouclier", 7)]
-    choix, raison = v.choisir(page, {"14204": 14, "12216": 9}, "libre")
-    assert choix["id"] == "14204" and "13 → 14" in raison
-    choix, _ = v.choisir(page, {"14204": 13, "12216": 9}, "libre")  # le premier est à son objectif
+    choix, raison = v.choisir(page, {"1-4": 14, "3-4": 9}, "libre")
+    assert choix["id"] == "14204" and "13 → 14" in raison and "Niveau 1, emplacement 4" in raison
+    choix, _ = v.choisir(page, {"1-4": 13, "3-4": 9}, "libre")  # le premier est à son objectif
     assert choix["id"] == "12216"
 
 
@@ -2810,11 +2814,43 @@ def test_recherche_vie_ne_lance_rien_si_la_file_de_la_planete_est_occupee_meme_s
     from bogam import recherche_vie as v
 
     page = [_rv("14204", "Faisceau", 13)]
-    assert v.choisir(page, {"14204": 20}, "occupee")[0] is None
-    assert v.choisir(page, {"14204": 20}, "inconnue")[0] is None  # file illisible : on ne tente rien
-    assert "atteints" in v.choisir(page, {"14204": 13}, "libre")[1]
-    choix, raison = v.choisir([_rv("14204", "Faisceau", 13, "disabled", False)], {"14204": 20}, "libre")
+    assert v.choisir(page, {"1-4": 20}, "occupee")[0] is None
+    assert v.choisir(page, {"1-4": 20}, "inconnue")[0] is None  # file illisible : on ne tente rien
+    assert "atteints" in v.choisir(page, {"1-4": 13}, "libre")[1]
+    choix, raison = v.choisir([_rv("14204", "Faisceau", 13, "disabled", False)], {"1-4": 20}, "libre")
     assert choix is None and "pas assez de ressources" in raison
+
+
+def test_recherche_vie_l_objectif_suit_l_emplacement_pas_le_nom_ni_l_identifiant(client):
+    from bogam import recherche_vie as v
+
+    # même emplacement (niveau 1, 4ᵉ), autre forme de vie : autre identifiant et autre nom, le réglage s'applique quand même
+    page = [{"id": "11204", "emplacement": "1-4", "nom": "Un tout autre nom", "niveau": 5, "statut": "on", "bouton": True}]
+    choix, _ = v.choisir(page, {"1-4": 6}, "libre")
+    assert choix["id"] == "11204"
+    assert v.choisir(page, {"1-3": 6}, "libre")[0] is None  # un autre emplacement n'est pas concerné
+    # page qui n'a pas la forme 3 × 6 : emplacement vide, on ne devine rien
+    sans = [{**page[0], "emplacement": ""}]
+    choix, raison = v.choisir(sans, {"1-4": 6}, "libre")
+    assert choix is None and "forme attendue" in raison
+
+
+def test_recherche_vie_emplacement_depuis_l_ancien_identifiant(client):
+    from bogam import recherche_vie as v
+
+    assert [v.emplacement_depuis_id(i) for i in ("13201", "14206", "12207", "11212", "13213", "14218")] == ["1-1", "1-6", "2-1", "2-6", "3-1", "3-6"]
+    assert [v.emplacement_depuis_id(i) for i in ("14200", "14219", "abc", "", "142")] == ["", "", "", "", ""]
+    assert v.emplacement_valide("2-3") and not any(v.emplacement_valide(x) for x in ("0-1", "4-1", "1-7", "13209", "", None))
+
+
+def test_recherche_vie_anciens_reglages_par_identifiant_sont_convertis_en_emplacements(client):
+    from bogam import construction as c, recherche_vie as v
+
+    c._ecrire(v.FICHIER_OBJECTIFS, {"planetes": {"1": {"14204": 15, "12216": 9}, "2": {"13209": 2, "2-3": 4}}})
+    assert v.objectifs() == {"1": {"1-4": 15, "3-4": 9}, "2": {"2-3": 4}}  # l'emplacement l'emporte sur l'ancienne clé
+    c._ecrire(v.FICHIER_CATALOGUE, {"lu_le": "x", "planetes": [{"cp": "1", "nom": "A", "coord": "[1:1:1]", "recherches": [
+        {"id": "14204", "nom": "Faisceau", "niveau": 13}, {"id": "99999", "nom": "Inconnu", "niveau": 1}]}]})
+    assert v.catalogue()["planetes"][0]["recherches"] == [{"id": "14204", "emplacement": "1-4", "nom": "Faisceau", "niveau": 13}]
 
 
 def test_recherche_vie_objectifs_enregistres_relus_et_valeurs_invalides_refusees(client):
@@ -2822,27 +2858,31 @@ def test_recherche_vie_objectifs_enregistres_relus_et_valeurs_invalides_refusees
     from bogam import construction as c, recherche_vie as v, reglages
 
     v.enregistrer_catalogue(CATALOGUE_VIE)
-    v.enregistrer_objectifs({"niveau-1-14204": "15", "niveau-2-13209": "", "niveau-9-14204": "5", "niveau-1-99999": "5", "autre": "3"})
-    assert v.objectifs() == {"1": {"14204": 15}}  # case vide, planète et recherche inconnues : ignorées
+    v.enregistrer_objectifs({"emplacement-1-1-4": "15", "emplacement-2-2-3": "", "emplacement-9-1-4": "5", "emplacement-1-2-2": "5",
+                             "emplacement-1-4-1": "5", "niveau-1-14204": "7", "autre": "3"})
+    assert v.objectifs() == {"1": {"1-4": 15}}  # case vide, planète, emplacement et ancienne clé inconnus : ignorés
     assert v.a_lancer()
     with pytest.raises(reglages.ErreurReglages) as e:
-        v.enregistrer_objectifs({"niveau-1-14204": "beaucoup"})
-    assert "Faisceau" in e.value.messages[0]
-    assert v.objectifs() == {"1": {"14204": 15}}  # rien n'a été modifié
-    c._ecrire(v.FICHIER_OBJECTIFS, {"planetes": {"1": {"14204": 0, "12216": "x", "13209": True, "5": 500}, "2": "n'importe quoi"}})
+        v.enregistrer_objectifs({"emplacement-1-1-4": "beaucoup"})
+    assert "Niveau 1, emplacement 4" in e.value.messages[0]
+    assert v.objectifs() == {"1": {"1-4": 15}}  # rien n'a été modifié
+    c._ecrire(v.FICHIER_OBJECTIFS, {"planetes": {"1": {"1-4": 0, "3-4": "x", "2-3": True, "5": 500}, "2": "n'importe quoi"}})
     assert v.objectifs() == {} and not v.a_lancer()
 
 
-def test_recherche_vie_matrice_une_ligne_par_recherche_et_cellule_vide_si_absente(client):
+def test_recherche_vie_matrice_une_ligne_par_emplacement_et_cellule_vide_si_absente(client):
     from bogam import recherche_vie as v
 
-    m = v.matrice({"planetes": CATALOGUE_VIE}, {"1": {"14204": 15}}, {"niveau-2-13209": "abc"})
+    m = v.matrice({"planetes": CATALOGUE_VIE}, {"1": {"1-4": 15}}, {"emplacement-2-2-3": "abc"})
     assert [p["cp"] for p in m["planetes"]] == ["1", "2"]
-    lignes = m["groupes"][0]["lignes"]
-    assert [l["id"] for l in lignes] == ["14204", "13209", "12216"]  # rang dans la page (…04, …09, …16)
-    assert [c["objectif"] if c else None for c in lignes[0]["cellules"]] == [15, ""]
-    assert lignes[1]["cellules"][0] is None and lignes[2]["cellules"][1] is None
-    assert lignes[1]["cellules"][1]["objectif"] == "abc"  # saisie refusée gardée à l'écran
+    assert [g["titre"] for g in m["groupes"]] == ["Niveau 1", "Niveau 2", "Niveau 3"]  # un groupe par niveau
+    assert [[l["id"] for l in g["lignes"]] for g in m["groupes"]] == [["1-4"], ["2-3"], ["3-4"]]  # seuls les emplacements lus
+    assert [l["nom"] for g in m["groupes"] for l in g["lignes"]] == ["Emplacement 4", "Emplacement 3", "Emplacement 4"]
+    niveau1, niveau2, niveau3 = (g["lignes"][0] for g in m["groupes"])
+    assert [c["objectif"] if c else None for c in niveau1["cellules"]] == [15, ""]
+    assert niveau1["cellules"][1]["titre"] == "Autre nom, même emplacement"  # le nom n'est qu'une info : autre planète, autre nom
+    assert niveau2["cellules"][0] is None and niveau3["cellules"][1] is None
+    assert niveau2["cellules"][1]["objectif"] == "abc"  # saisie refusée gardée à l'écran
     assert v.matrice({"planetes": []}, {})["groupes"] == []
 
 
@@ -2901,7 +2941,7 @@ def test_recherche_vie_passage_lance_une_recherche_par_planete_et_verifie(client
         {"recherches": [_rv("14204", "Faisceau", 13, "active"), _rv("12216", "Bouclier", 7)], "file": "occupee"},  # après
         {"recherches": [_rv("13209", "Révision croiseur", 0)], "file": "libre"},  # planète 2, avant le clic
         {"recherches": [_rv("13209", "Révision croiseur", 0, "active")], "file": "occupee"},  # après
-    ], {"niveau-1-14204": "14", "niveau-1-12216": "9", "niveau-2-13209": "1"})
+    ], {"emplacement-1-1-4": "14", "emplacement-1-3-4": "9", "emplacement-2-2-3": "1"})
     assert asyncio.run(v.passage(contexte, "s1-fr.ogame.gameforge.com")) == 2  # files indépendantes : une par planète
     assert contexte.clics == [("1", "li.technology[data-technology='14204'] button.upgrade"),
                               ("2", "li.technology[data-technology='13209'] button.upgrade")]  # jamais le bouton « +5 »
@@ -2917,7 +2957,7 @@ def test_recherche_vie_passage_planete_occupee_n_empeche_pas_les_autres(client, 
         {"recherches": [_rv("14204", "Faisceau", 13)], "file": "occupee"},  # planète 1 : déjà une recherche
         {"recherches": [_rv("13209", "Révision croiseur", 0)], "file": "libre"},  # planète 2 : libre
         {"recherches": [_rv("13209", "Révision croiseur", 0, "active")], "file": "occupee"},
-    ], {"niveau-1-14204": "20", "niveau-2-13209": "1"})
+    ], {"emplacement-1-1-4": "20", "emplacement-2-2-3": "1"})
     assert asyncio.run(v.passage(contexte, "s1-fr.ogame.gameforge.com")) == 1
     assert [c[0] for c in contexte.clics] == ["2"]
     assert any("G2-98 : rien à rechercher — une recherche est déjà en cours" in ligne for ligne in v.journal)
@@ -2928,11 +2968,11 @@ def test_recherche_vie_passage_clic_sans_effet_signale_et_ligne_non_repetee(clie
     from bogam import recherche_vie as v
 
     libre = {"recherches": [_rv("14204", "Faisceau", 13)], "file": "libre"}
-    contexte = _preparer_vie(monkeypatch, [libre, libre, libre], {"niveau-1-14204": "20"})
+    contexte = _preparer_vie(monkeypatch, [libre, libre, libre], {"emplacement-1-1-4": "20"})
     assert asyncio.run(v.passage(contexte, "s1-fr.ogame.gameforge.com")) == 0
     assert len(contexte.clics) == 1 and any("à vérifier dans le jeu" in ligne for ligne in v.journal)
     occupee = {"recherches": [_rv("14204", "Faisceau", 13)], "file": "occupee"}
-    contexte = _preparer_vie(monkeypatch, [occupee] * 3, {"niveau-1-14204": "20"})
+    contexte = _preparer_vie(monkeypatch, [occupee] * 3, {"emplacement-1-1-4": "20"})
     for _ in range(3):
         contexte.page.etats = iter([occupee])
         asyncio.run(v.passage(contexte, "s1-fr.ogame.gameforge.com"))
@@ -2944,7 +2984,7 @@ def test_recherche_vie_passage_session_perdue_remonte(client, monkeypatch):
     import pytest
     from bogam import recherche_vie as v
 
-    contexte = _preparer_vie(monkeypatch, [], {"niveau-1-14204": "20"})
+    contexte = _preparer_vie(monkeypatch, [], {"emplacement-1-1-4": "20"})
     contexte.page.url = "https://lobby.ogame.gameforge.com/"
     with pytest.raises(v.construction.SessionPerdue):
         asyncio.run(v.passage(contexte, "s1-fr.ogame.gameforge.com"))
@@ -2970,7 +3010,7 @@ def test_recherche_vie_lecture_enregistre_le_catalogue(client, monkeypatch):
     monkeypatch.setattr(v.humain, "pause", sans_pause)
     assert asyncio.run(v.lire_tout(contexte, "s1-fr.ogame.gameforge.com")) == 2
     cat = v.catalogue()["planetes"]
-    assert [p["cp"] for p in cat] == ["1", "2"] and cat[0]["recherches"] == [{"id": "14204", "nom": "Faisceau", "niveau": 13}]
+    assert [p["cp"] for p in cat] == ["1", "2"] and cat[0]["recherches"] == [{"id": "14204", "emplacement": "1-4", "nom": "Faisceau", "niveau": 13}]
     assert cat[1]["recherches"][0]["id"] == "13209" and v.catalogue()["lu_le"]
 
 
@@ -2983,13 +3023,13 @@ def test_recherche_vie_page_et_enregistrement_par_la_page(client):
     assert 'class="matrice"' not in page.text  # rien lu : pas de tableau
     v.enregistrer_catalogue(CATALOGUE_VIE)
     page = cl.get("/reglages?section=recherche_vie")
-    assert 'class="matrice"' in page.text and 'name="niveau-1-14204"' in page.text and 'id="form-recherche-vie"' in page.text
-    assert 'action="/reglages/recherche_vie"' in page.text and "Révision croiseur" in page.text
-    ok = cl.post("/reglages/recherche_vie", data={"niveau-1-14204": "15"}, follow_redirects=False)
-    assert ok.status_code == 303 and v.objectifs() == {"1": {"14204": 15}}
-    refus = cl.post("/reglages/recherche_vie", data={"niveau-1-14204": "beaucoup"})
+    assert 'class="matrice"' in page.text and 'name="emplacement-1-1-4"' in page.text and 'id="form-recherche-vie"' in page.text
+    assert 'action="/reglages/recherche_vie"' in page.text and "Emplacement 3" in page.text and 'title="Révision croiseur"' in page.text
+    ok = cl.post("/reglages/recherche_vie", data={"emplacement-1-1-4": "15"}, follow_redirects=False)
+    assert ok.status_code == 303 and v.objectifs() == {"1": {"1-4": 15}}
+    refus = cl.post("/reglages/recherche_vie", data={"emplacement-1-1-4": "beaucoup"})
     assert refus.status_code == 400 and "Rien n'a été enregistré" in refus.text and 'value="beaucoup"' in refus.text
-    assert v.objectifs() == {"1": {"14204": 15}}
+    assert v.objectifs() == {"1": {"1-4": 15}}
     assert "Recherches formes de vie" in cl.get("/reglages").text  # présent dans le menu
     # la page des constructions utilise toujours le même tableau
     from bogam import construction as c
@@ -3028,7 +3068,7 @@ def test_recherche_vie_la_boucle_respecte_l_interrupteur_le_delai_et_la_lecture(
     from bogam import ecran as module, fonctionnalites, recherche_vie
 
     recherche_vie.enregistrer_catalogue(CATALOGUE_VIE)
-    recherche_vie.enregistrer_objectifs({"niveau-1-14204": "15"})
+    recherche_vie.enregistrer_objectifs({"emplacement-1-1-4": "15"})
     fonctionnalites.reinitialiser_suivi()
     monkeypatch.setattr(module, "VEILLE_CONSTRUCTION", 0.01)
     monkeypatch.setattr(fonctionnalites, "delai", lambda _id: 100.0)

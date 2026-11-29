@@ -17,9 +17,20 @@ Ce qui a été OBSERVÉ sur le vrai jeu (univers Galileo, 29/11/2026, avec l'acc
 - le clic envoie `POST …component=buildlistactions&action=scheduleEntry` (technologyId, amount=1, mode=1) et ne recharge pas la
   page : le bloc se met à jour sur place ; le niveau ne monte qu'à la fin de la recherche.
 
-Règle : l'utilisateur règle, pour chaque planète, le niveau voulu de chaque recherche. À chaque passage, pour chaque planète
+- la page est découpée en 3 blocs « Niveau 1/2/3 Recherche » (`#technologies ul.icons`, un par niveau) de 6 recherches chacun
+  (29/11/2026, planète « G2-98 » : …01 à …06, …07 à …12, …13 à …18). La recherche qui occupe un emplacement CHANGE avec la forme
+  de vie de la planète (même emplacement, autre nom et autre identifiant, observé : 13201, 11202, 12203, 14204… sur une même
+  planète) : Bogam repère donc chaque recherche par son EMPLACEMENT « niveau-emplacement » (« 2-3 » = niveau 2, 3ᵉ emplacement),
+  jamais par son nom ni son identifiant ;
+- la page porte l'avertissement « Les recherches de formes de vie sont désactivées quand la taille de la population tombe sous
+  le seuil requis » ; accès : lien « Évolution de la forme de vie » du menu de gauche, ou bouton « Forme de vie » puis
+  « Évolution de la forme de vie » (même page `component=lfresearch`).
+
+Règle : l'utilisateur règle, pour chaque planète, le niveau voulu de chaque EMPLACEMENT. À chaque passage, pour chaque planète
 dont la file est libre, Bogam lance la première recherche (dans l'ordre de la page) sous son objectif que le jeu autorise
 tout de suite. Une seule recherche par planète et par passage. Les lunes ne sont pas gérées.
+Anciens réglages (par identifiant de recherche) : convertis en emplacements à la lecture, l'emplacement étant les deux derniers
+chiffres de l'identifiant (…01 à …18).
 """
 import re
 import time
@@ -31,17 +42,28 @@ from . import journal as journal_commun
 PAGE = "lfresearch"
 BLOC_FILE = "productionboxlfresearchcomponent"
 NIVEAU_MAX = construction.NIVEAU_MAX
+NIVEAUX_PAGE = 3  # blocs « Niveau 1/2/3 »
+EMPLACEMENTS_PAR_NIVEAU = 6
 FICHIER_OBJECTIFS = "recherche_vie.json"
 FICHIER_CATALOGUE = "recherche_vie_catalogue.json"
 JOURNAL_MAX = 30
 
 _SCRIPT_PAGE = """
-(bloc) => {
+([bloc, NIVEAUX, PAR_NIVEAU]) => {
   const t = s => (s || '').replace(/\\s+/g, ' ').trim();
+  // Emplacement = « niveau-rang » : un bloc `ul.icons` par niveau, 6 recherches par bloc. Si la page n'a pas cette forme, on ne devine pas.
+  const blocs = [...document.querySelectorAll('#technologies ul.icons')];
+  const forme = blocs.length === NIVEAUX && blocs.every(u => u.querySelectorAll('li.technology[data-technology]').length === PAR_NIVEAU);
+  const emplacement = e => {
+    if (!forme) return '';
+    const bloc = e.closest('ul.icons');
+    return (blocs.indexOf(bloc) + 1) + '-' + ([...bloc.querySelectorAll('li.technology[data-technology]')].indexOf(e) + 1);
+  };
   const recherches = [...document.querySelectorAll('#technologies li.technology[data-technology]')].map(e => {
     const niveau = e.querySelector('.level .stockAmount');
     return {
       id: e.getAttribute('data-technology'),
+      emplacement: emplacement(e),
       nom: t(e.getAttribute('aria-label')),
       niveau: niveau ? parseInt(t(niveau.textContent).replace(/\\D/g, ''), 10) : null,
       statut: e.getAttribute('data-status') || '',
@@ -56,11 +78,41 @@ _SCRIPT_PAGE = """
 # --- Réglages : objectifs et catalogue ----------------------------------------------------------
 
 
+def emplacement_valide(texte) -> bool:
+    """« 2-3 » = niveau 2, 3ᵉ emplacement."""
+    return isinstance(texte, str) and re.fullmatch(rf"[1-{NIVEAUX_PAGE}]-[1-{EMPLACEMENTS_PAR_NIVEAU}]", texte) is not None
+
+
+def emplacement_depuis_id(ident) -> str:
+    """Ancien repérage : l'emplacement est dans les deux derniers chiffres de l'identifiant (…01 à …18). Vide si ce n'est pas le cas."""
+    ident = str(ident)
+    if not (ident.isascii() and ident.isdigit() and len(ident) == 5):
+        return ""
+    rang = int(ident[-2:])
+    if not 1 <= rang <= NIVEAUX_PAGE * EMPLACEMENTS_PAR_NIVEAU:
+        return ""
+    return f"{(rang - 1) // EMPLACEMENTS_PAR_NIVEAU + 1}-{(rang - 1) % EMPLACEMENTS_PAR_NIVEAU + 1}"
+
+
 def catalogue() -> dict:
-    """Ce que Bogam a lu dans le jeu : {"lu_le", "planetes": [{cp, nom, coord, recherches: [{id, nom, niveau}]}]}."""
+    """Ce que Bogam a lu dans le jeu : {"lu_le", "planetes": [{cp, nom, coord, recherches: [{id, emplacement, nom, niveau}]}]}.
+
+    Un catalogue ancien (sans emplacement) est converti ; une recherche dont l'emplacement est inconnu est ignorée."""
     c = construction._lire(FICHIER_CATALOGUE)
     planetes = c.get("planetes")
-    return {"lu_le": c.get("lu_le", ""), "planetes": planetes if isinstance(planetes, list) else []}
+    sortie = []
+    for p in planetes if isinstance(planetes, list) else []:
+        if not isinstance(p, dict):
+            continue
+        recherches = []
+        for r in p.get("recherches") or []:
+            if not isinstance(r, dict):
+                continue
+            emplacement = r.get("emplacement") if emplacement_valide(r.get("emplacement")) else emplacement_depuis_id(r.get("id"))
+            if emplacement:
+                recherches.append({**r, "emplacement": emplacement})
+        sortie.append({**p, "recherches": recherches})
+    return {"lu_le": c.get("lu_le", ""), "planetes": sortie}
 
 
 def enregistrer_catalogue(planetes: list[dict]) -> None:
@@ -68,14 +120,21 @@ def enregistrer_catalogue(planetes: list[dict]) -> None:
 
 
 def objectifs() -> dict:
-    """{cp: {id_recherche: niveau}} — les valeurs invalides du fichier sont ignorées."""
+    """{cp: {emplacement: niveau}} — les valeurs invalides du fichier sont ignorées.
+
+    Un ancien réglage (clé = identifiant de recherche) est converti en emplacement ; si les deux existent, l'emplacement l'emporte."""
     brut = construction._lire(FICHIER_OBJECTIFS).get("planetes")
     sortie = {}
     for cp, objs in (brut if isinstance(brut, dict) else {}).items():
-        if isinstance(objs, dict):
-            propres = {str(i): n for i, v in objs.items() if (n := construction._niveau_valide(v))}
-            if propres:
-                sortie[str(cp)] = propres
+        if not isinstance(objs, dict):
+            continue
+        propres = {}
+        for cle in sorted(objs, key=emplacement_valide):  # anciennes clés d'abord, les emplacements les écrasent
+            emplacement = cle if emplacement_valide(cle) else emplacement_depuis_id(cle)
+            if emplacement and (n := construction._niveau_valide(objs[cle])):
+                propres[emplacement] = n
+        if propres:
+            sortie[str(cp)] = propres
     return sortie
 
 
@@ -85,57 +144,62 @@ def a_lancer() -> bool:
 
 
 def enregistrer_objectifs(saisie: dict) -> None:
-    """`saisie` : {"niveau-<cp>-<id>": "texte"}. Case vide : pas d'objectif. Refuse tout (rien d'écrit) si une valeur est mauvaise.
+    """`saisie` : {"emplacement-<cp>-<niveau>-<rang>": "texte"}. Case vide : pas d'objectif. Refuse tout (rien d'écrit) si une valeur est mauvaise.
 
     Tous les objectifs sont remplacés par ceux de la saisie (la page affiche toutes les planètes).
-    Seules les recherches du catalogue (lues dans le jeu) sont acceptées."""
-    connues = {(p["cp"], r["id"]): r for p in catalogue()["planetes"] for r in p.get("recherches", [])}
+    Seuls les emplacements des planètes du catalogue (lues dans le jeu) sont acceptés."""
+    connues = {(p["cp"], r["emplacement"]): r for p in catalogue()["planetes"] for r in p.get("recherches", [])}
     nouveaux: dict[str, dict[str, int]] = {}
     erreurs = []
     for cle, texte in saisie.items():
-        m = re.fullmatch(r"niveau-(\d+)-(\d+)", cle)
+        m = re.fullmatch(r"emplacement-(\d+)-(\d-\d)", cle)
         texte = str(texte).strip()
         if not m or not texte:
             continue
-        cp, ident = m.groups()
-        if (cp, ident) not in connues:
+        cp, emplacement = m.groups()
+        if (cp, emplacement) not in connues:
             continue
         if not re.fullmatch(r"\d{1,3}", texte) or not 1 <= int(texte) <= NIVEAU_MAX:
-            erreurs.append(f"{connues[(cp, ident)]['nom']} : le niveau doit être un nombre de 1 à {NIVEAU_MAX}.")
+            erreurs.append(f"{libelle_emplacement(emplacement)} : le niveau doit être un nombre de 1 à {NIVEAU_MAX}.")
             continue
-        nouveaux.setdefault(cp, {})[ident] = int(texte)
+        nouveaux.setdefault(cp, {})[emplacement] = int(texte)
     if erreurs:
         raise reglages.ErreurReglages(erreurs)
     construction._ecrire(FICHIER_OBJECTIFS, {"planetes": nouveaux})
 
 
-def matrice(cat: dict, objs: dict, saisies: dict | None = None) -> dict:
-    """Tableau « recherches en lignes, planètes en colonnes » (même forme que `construction.matrice`).
+def libelle_emplacement(emplacement: str) -> str:
+    niveau, rang = emplacement.split("-")
+    return f"Niveau {niveau}, emplacement {rang}"
 
-    Une planète qui n'a pas la recherche (les formes de vie diffèrent d'une planète à l'autre) : cellule None."""
+
+def matrice(cat: dict, objs: dict, saisies: dict | None = None) -> dict:
+    """Tableau « emplacements en lignes, planètes en colonnes » (même forme que `construction.matrice`), un groupe par niveau.
+
+    Les lignes sont les 3 × 6 emplacements, pas les noms des recherches (ils changent avec la forme de vie de la planète) ;
+    le nom actuel de la recherche n'est qu'une info au survol de la cellule."""
     saisies = saisies or {}
     planetes = cat.get("planetes", [])
-    ordre: list[str] = []
-    noms: dict[str, str] = {}
-    niveaux: dict[tuple[str, str], int] = {}
-    for p in planetes:
-        for r in p.get("recherches", []):
-            if r["id"] not in noms:
-                ordre.append(r["id"])
-                noms[r["id"]] = r["nom"]
-            niveaux[(p["cp"], r["id"])] = r["niveau"]
-    lignes = []
-    for ident in sorted(ordre, key=lambda i: (i[-2:], i)):  # même rang dans la page (…01 à …18), puis par forme de vie
-        cellules = []
-        for p in planetes:
-            if (p["cp"], ident) not in niveaux:
-                cellules.append(None)
-                continue
-            cle = f"niveau-{p['cp']}-{ident}"
-            cellules.append({"cp": p["cp"], "id": ident, "niveau": niveaux[(p["cp"], ident)],
-                             "objectif": saisies.get(cle, objs.get(p["cp"], {}).get(ident, "")), "cle": cle})
-        lignes.append({"id": ident, "nom": noms[ident], "cellules": cellules})
-    return {"planetes": planetes, "groupes": [{"titre": "Recherches des formes de vie", "page": PAGE, "lignes": lignes}] if lignes else []}
+    lu: dict[tuple[str, str], dict] = {(p["cp"], r["emplacement"]): r for p in planetes for r in p.get("recherches", [])}
+    groupes = []
+    for niveau in range(1, NIVEAUX_PAGE + 1):
+        lignes = []
+        for rang in range(1, EMPLACEMENTS_PAR_NIVEAU + 1):
+            emplacement = f"{niveau}-{rang}"
+            cellules = []
+            for p in planetes:
+                r = lu.get((p["cp"], emplacement))
+                if r is None:
+                    cellules.append(None)
+                    continue
+                cle = f"emplacement-{p['cp']}-{emplacement}"
+                cellules.append({"cp": p["cp"], "id": emplacement, "niveau": r["niveau"], "titre": r["nom"],
+                                 "objectif": saisies.get(cle, objs.get(p["cp"], {}).get(emplacement, "")), "cle": cle})
+            if any(cellules):
+                lignes.append({"id": emplacement, "nom": f"Emplacement {rang}", "cellules": cellules})
+        if lignes:
+            groupes.append({"titre": f"Niveau {niveau}", "page": f"{PAGE}-{niveau}", "lignes": lignes})
+    return {"planetes": planetes, "groupes": groupes}
 
 
 # --- Journal (en mémoire : ce que Bogam a fait récemment) ---------------------------------------
@@ -157,19 +221,23 @@ def noter(texte: str) -> None:
 def choisir(recherches: list[dict], objectifs_planete: dict, file: str) -> tuple[dict | None, str]:
     """Quelle recherche lancer sur CETTE planète ? Renvoie (recherche ou None, explication).
 
+    `objectifs_planete` : {emplacement: niveau voulu}. Le nom et l'identifiant de la recherche ne comptent pas.
+
     Le statut « on » seul ne suffit pas (il reste vrai pendant une recherche) : on exige la file de la planète libre."""
     if file == "occupee":
         return None, "une recherche est déjà en cours sur cette planète"
     if file != "libre":
         return None, "l'état de la file de recherche n'a pas pu être lu : rien n'est fait"
+    if not any(r.get("emplacement") for r in recherches):
+        return None, "la page n'a pas la forme attendue (3 niveaux de 6 emplacements) : rien n'est fait"
     restantes = 0
     for r in recherches:  # dans l'ordre de la page
-        objectif = objectifs_planete.get(r["id"])
+        objectif = objectifs_planete.get(r.get("emplacement"))
         if not objectif or r.get("niveau") is None or r["niveau"] >= objectif:
             continue
         restantes += 1
         if r.get("statut") == "on" and r.get("bouton"):
-            return r, f"{r['nom']} : niveau {r['niveau']} → {r['niveau'] + 1} (objectif {objectif})"
+            return r, f"{libelle_emplacement(r['emplacement'])} ({r['nom']}) : niveau {r['niveau']} → {r['niveau'] + 1} (objectif {objectif})"
     if restantes:
         return None, "objectifs non atteints, mais pas assez de ressources (ou recherche impossible) pour l'instant"
     return None, "objectifs atteints"
@@ -179,8 +247,8 @@ def choisir(recherches: list[dict], objectifs_planete: dict, file: str) -> tuple
 
 
 async def lire_page(page) -> dict:
-    """{"recherches": [{id, nom, niveau, statut, bouton}], "file": "libre|occupee|inconnue"}."""
-    return await construction._evaluer(page, _SCRIPT_PAGE, BLOC_FILE)
+    """{"recherches": [{id, emplacement, nom, niveau, statut, bouton}], "file": "libre|occupee|inconnue"}."""
+    return await construction._evaluer(page, _SCRIPT_PAGE, [BLOC_FILE, NIVEAUX_PAGE, EMPLACEMENTS_PAR_NIVEAU])
 
 
 async def lire_tout(contexte, hote: str) -> int:
@@ -198,7 +266,8 @@ async def lire_tout(contexte, hote: str) -> int:
             construction.verifier_jeu(page, hote)
             lu = await lire_page(page)
             sortie.append({**p, "recherches": [
-                {"id": r["id"], "nom": r["nom"], "niveau": r["niveau"]} for r in lu["recherches"] if r["niveau"] is not None
+                {"id": r["id"], "emplacement": r["emplacement"], "nom": r["nom"], "niveau": r["niveau"]}
+                for r in lu["recherches"] if r["niveau"] is not None and emplacement_valide(r.get("emplacement"))
             ]})
         if sortie:
             enregistrer_catalogue(sortie)
@@ -249,7 +318,7 @@ async def passage(contexte, hote: str) -> int:
                 for controle in range(2):
                     await construction.recharger(page)
                     verif = await lire_page(page)
-                    apres = next((r["niveau"] for r in verif["recherches"] if r["id"] == choix["id"]), None)
+                    apres = next((r["niveau"] for r in verif["recherches"] if r.get("emplacement") == choix["emplacement"]), None)
                     occupee = verif["file"] == "occupee"
                     if occupee or (apres is not None and apres > choix["niveau"]):
                         break

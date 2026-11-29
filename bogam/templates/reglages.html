@@ -100,10 +100,11 @@
     </section>
     {% elif sec.id == "recherche_vie" %}
     <section class="carte" id="recherche_vie">
-      <small>Pour chaque planète, indiquez le niveau à atteindre de chaque recherche de forme de vie (case vide : pas d'objectif).
-        Chaque planète a sa propre file : Bogam lance, sur chaque planète dont la file est libre, la première recherche de la
-        liste dont le niveau est sous l'objectif et que le jeu autorise tout de suite (ressources suffisantes). Une recherche à la
-        fois par planète, planètes seulement (pas les lunes).</small>
+      <small>Page « Évolution de la forme de vie » du jeu : 3 niveaux de 6 emplacements par planète. Pour chaque planète, indiquez le
+        niveau à atteindre de chaque emplacement (case vide : pas d'objectif). Les emplacements comptent, pas les noms des recherches :
+        le nom change avec la forme de vie de la planète (il s'affiche au survol de la case). Chaque planète a sa propre file : Bogam
+        lance, sur chaque planète dont la file est libre, la première recherche de la liste dont le niveau est sous l'objectif et que le
+        jeu autorise tout de suite (ressources suffisantes). Une recherche à la fois par planète, planètes seulement (pas les lunes).</small>
       {% if erreurs.get(sec.id) %}
       <ul class="etat erreur">{% for e in erreurs[sec.id] %}<li>{{ e }}</li>{% endfor %}</ul>
       <p class="etat erreur">Rien n'a été enregistré.</p>
@@ -116,7 +117,7 @@
       </form>
 
       {% if matrice.groupes %}
-      {{ tableau(matrice, "/reglages/recherche_vie", "form-recherche-vie", "Recherche") }}
+      {{ tableau(matrice, "/reglages/recherche_vie", "form-recherche-vie", "Emplacement") }}
       {% endif %}
 
       <h3>Ce que Bogam a fait récemment</h3>

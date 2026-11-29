@@ -21,7 +21,7 @@
                   <span>{{ l.nom }}</span></th>
                 {% for c in l.cellules %}
                 {% if c %}
-                <td class="cellule{% if c.objectif != '' and c.objectif|int > c.niveau %} a-construire{% endif %}" data-niveau="{{ c.niveau }}">
+                <td class="cellule{% if c.objectif != '' and c.objectif|int > c.niveau %} a-construire{% endif %}" data-niveau="{{ c.niveau }}"{% if c.titre %} title="{{ c.titre }}"{% endif %}>
                   <span class="valeur">{% if c.objectif != '' and c.objectif|int > c.niveau %}<span class="cible">{{ c.niveau }} → {{ c.objectif }}</span>{% else %}{{ c.niveau }}{% endif %}</span>
                   <input type="hidden" name="{{ c.cle }}" value="{{ c.objectif }}">
                   <span class="boutons"><button type="button" class="moins" title="Objectif −1" aria-label="Objectif −1 : {{ l.nom }}, {{ matrice.planetes[loop.index0].nom }}">−</button><button type="button" class="plus" title="Objectif +1" aria-label="Objectif +1 : {{ l.nom }}, {{ matrice.planetes[loop.index0].nom }}">+1</button></span>

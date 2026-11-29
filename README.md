@@ -231,12 +231,15 @@ du planning ou bouton sur Off. Les réglages sont dans `/data/reglages/recherche
 
 Bogam lance les recherches des formes de vie jusqu'au niveau que vous avez réglé. **Contrairement à la recherche de technologies,
 chaque planète a sa propre file** : une recherche en cours sur une planète n'empêche pas d'en lancer une sur une autre
-(observé sur le vrai jeu). Une planète a 18 recherches, propres à sa forme de vie ; leur niveau est propre à la planète.
+(observé sur le vrai jeu). C'est la page « Évolution de la forme de vie » du jeu (icône du menu de gauche, ou bouton « Forme de vie »
+puis « Évolution de la forme de vie ») : **3 niveaux de 6 emplacements** par planète. **Bogam repère chaque recherche par son
+emplacement** (niveau 2, 3ᵉ emplacement…), jamais par son nom : la recherche qui occupe un emplacement change avec la forme de vie de la
+planète. Les niveaux sont propres à chaque planète. Les anciens réglages (par recherche) sont convertis automatiquement en emplacements.
 
 À régler dans la page :
 - l'**interrupteur** et le **délai aléatoire** entre deux passages (carte en haut) ;
 - cliquer sur **Lire mes recherches dans le jeu** (jeu ouvert dans l'onglet Écran) : Bogam lit les planètes et leurs recherches ;
-- dans le tableau (une colonne par planète, comme les constructions), le **niveau voulu** de chaque recherche (case vide : pas d'objectif).
+- dans le tableau (une colonne par planète, comme les constructions ; une ligne par emplacement, regroupées par niveau), le **niveau voulu** de chaque emplacement (case vide : pas d'objectif). Le nom actuel de la recherche s'affiche au survol de la case.
 
 À chaque passage, sur chaque planète réglée dont la file est libre, Bogam lance **une seule** recherche : la première de la page dont
 le niveau est sous l'objectif et que le jeu autorise tout de suite (le bouton « Rechercher », jamais le bouton « +5 »). Il recharge

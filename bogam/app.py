@@ -377,7 +377,7 @@ def lire_les_recherches_vie():
 async def enregistrer_recherche_vie(request: Request):
     """Enregistre les niveaux voulus, planète par planète (l'interrupteur et le délai sont dans la carte du haut)."""
     formulaire = await request.form()
-    saisie = {k: str(v) for k, v in formulaire.items() if k.startswith("niveau-")}
+    saisie = {k: str(v) for k, v in formulaire.items() if k.startswith("emplacement-")}
     try:
         recherche_vie.enregistrer_objectifs(saisie)
     except reglages.ErreurReglages as e:
