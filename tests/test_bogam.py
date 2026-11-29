@@ -1980,8 +1980,9 @@ def test_le_bouton_est_dans_le_bandeau_de_chaque_page(client):
 def test_planning_plages_par_jour(client):
     from bogam import planning
 
-    planning.enregistrer(True, {"lundi": [("14:00", "18:30"), ("08:00", "12:00")], "mardi": [("22:00", "00:00")]})
+    planning.enregistrer(True, {"lundi": [("14:00", "18:30"), ("08:00", "12:00")], "mardi": [("22:00", "00:00")]}, (0, 0))
     assert planning.jours()["lundi"] == [("08:00", "12:00"), ("14:00", "18:30")]  # triées
+    assert planning.jours()["mardi"] == [("22:00", "24:00")]  # fin à minuit
     lundi = lambda h, m: _a((30, h, m))
     assert not planning.en_marche(lundi(7, 59)) and planning.en_marche(lundi(8, 0))
     assert planning.en_marche(lundi(11, 59)) and not planning.en_marche(lundi(12, 0))
@@ -2000,13 +2001,26 @@ def test_planning_non_suivi_ignore_les_plages(client):
 def test_planning_refuse_les_plages_fausses_sans_rien_ecrire(client):
     from bogam import planning, reglages
 
-    planning.enregistrer(True, {"lundi": [("08:00", "09:00")]})
+    planning.enregistrer(True, {"lundi": [("08:00", "09:00")]}, (5, 20))
     for saisie in ({"lundi": [("12:00", "08:00")]}, {"lundi": [("08:00", "")]}, {"mardi": [("25:00", "26:00")]},
                    {"lundi": [("08:00", "10:00"), ("09:00", "11:00")]}, {"lundi": [("00:00", "00:00")]},
-                   {"lundi": [(f"0{i}:00", f"0{i}:30") for i in range(9)]}):
+                   {"lundi": [(f"0{i}:00", f"0{i}:30") for i in range(9)]},
+                   {"lundi": "08:00-10:00, bonjour"}, {"lundi": "8h-10h"}, {"lundi": "09:00-08:00"}):
         with pytest.raises(reglages.ErreurReglages):
             planning.enregistrer(True, saisie)
-    assert planning.jours()["lundi"] == [("08:00", "09:00")]  # l'ancien planning est intact
+    for decalage in (("10", "5"), ("-1", "5"), ("a", "5"), ("1", "121"), ("", ""), ("1.5", "3")):
+        with pytest.raises(reglages.ErreurReglages):
+            planning.enregistrer(True, {"lundi": [("08:00", "09:00")]}, decalage)
+    assert planning.jours()["lundi"] == [("08:00", "09:00")] and planning.decalage() == (5, 20)  # l'ancien planning est intact
+
+
+def test_planning_champ_texte_accepte_plusieurs_plages(client):
+    from bogam import planning
+
+    planning.enregistrer(True, {"lundi": "14:00-18:30 ; 6:30–12:00", "mardi": "00:00-24:00", "jeudi": ""}, (0, 0))
+    assert planning.jours()["lundi"] == [("06:30", "12:00"), ("14:00", "18:30")]
+    assert planning.textes()["lundi"] == "06:30-12:00, 14:00-18:30" and planning.textes()["mardi"] == "00:00-24:00"
+    assert planning.textes()["jeudi"] == ""
 
 
 def test_page_planning_enregistre_et_affiche(client):
@@ -2014,36 +2028,137 @@ def test_page_planning_enregistre_et_affiche(client):
 
     c, _, _ = client
     page = c.get("/reglages?section=planning").text
-    assert "Planning de la semaine" in page and 'name="debut-dimanche-0"' in page
-    r = c.post("/reglages/planning", data={"suivre": "1", "debut-lundi-0": "08:00", "fin-lundi-0": "12:00",
-                                           "debut-lundi-1": "", "fin-lundi-1": "", "debut-jeudi-0": "09:15", "fin-jeudi-0": "00:00"},
-               follow_redirects=False)
+    assert "Planning de la semaine" in page and 'name="plages-dimanche"' in page and 'class="barre"' in page
+    assert "Comment ça marche ?" in page and "Utiliser le planning" in page and 'name="decalage_min" type="number"' in page
+    assert 'value="1"' in page and 'value="60"' in page  # décalage par défaut
+    r = c.post("/reglages/planning", data={"suivre": "1", "plages-lundi": "08:00-12:00, 14:00-18:00", "plages-jeudi": "09:15-24:00",
+                                           "decalage_min": "2", "decalage_max": "45"}, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/reglages?section=planning&ok=enregistre"
-    assert planning.planning_suivi() and planning.jours()["lundi"] == [("08:00", "12:00")] and planning.jours()["jeudi"] == [("09:15", "00:00")]
+    assert planning.planning_suivi() and planning.decalage() == (2, 45)
+    assert planning.jours()["lundi"] == [("08:00", "12:00"), ("14:00", "18:00")] and planning.jours()["jeudi"] == [("09:15", "24:00")]
     page = c.get("/reglages?section=planning").text
-    assert 'value="08:00"' in page and 'value="09:15"' in page and "checked" in page
+    assert 'value="08:00-12:00, 14:00-18:00"' in page and 'value="09:15-24:00"' in page and "checked" in page
+    assert 'name="decalage_max" type="number" inputmode="numeric" min="0" max="120" step="1" required value="45"' in page
 
 
 def test_page_planning_refus_garde_la_saisie(client):
     from bogam import planning
 
     c, _, _ = client
-    r = c.post("/reglages/planning", data={"suivre": "1", "debut-lundi-0": "12:00", "fin-lundi-0": "08:00"})
-    assert r.status_code == 400 and "Rien n'a été enregistré" in r.text and 'value="12:00"' in r.text
-    assert not planning.planning_suivi() and planning.jours()["lundi"] == []
+    r = c.post("/reglages/planning", data={"suivre": "1", "plages-lundi": "12:00-08:00", "decalage_min": "3", "decalage_max": "9"})
+    assert r.status_code == 400 and "Rien n'a été enregistré" in r.text and 'value="12:00-08:00"' in r.text
+    assert 'name="decalage_max" type="number" inputmode="numeric" min="0" max="120" step="1" required value="9"' in r.text
+    assert not planning.planning_suivi() and planning.jours()["lundi"] == [] and planning.decalage() == (1, 60)
+    r = c.post("/reglages/planning", data={"suivre": "1", "plages-lundi": "08:00-12:00", "decalage_min": "50", "decalage_max": "5"})
+    assert r.status_code == 400 and "Décalage aléatoire" in r.text and planning.jours()["lundi"] == []
 
 
 def test_planning_reprise_et_texte(client):
     from bogam import planning
 
-    planning.enregistrer(True, {"lundi": [("08:00", "12:00")], "mercredi": [("10:00", "11:00")]})
+    planning.enregistrer(True, {"lundi": [("08:00", "12:00")], "mercredi": [("10:00", "11:00")]}, (0, 0))
     s = planning.statut(_a((30, 13, 0)))  # lundi 13:00, hors plage
     assert not s["en_marche"] and "Reprise mercredi à 10:00" in s["texte"]
     assert "Reprise demain à 10:00" in planning.statut(_a((31, 9, 0)))["texte"]  # mardi 9:00 → mercredi
     assert "Reprise aujourd'hui à 08:00" in planning.statut(_a((30, 7, 0)))["texte"]
     assert planning.statut(_a((30, 9, 0)))["en_marche"]
-    planning.enregistrer(True, {})
+    assert "Arrêt prévu aujourd'hui à 12:00" in planning.statut(_a((30, 9, 0)))["texte"]
+    planning.enregistrer(True, {}, (0, 0))
     assert "Aucune plage" in planning.statut(_a((30, 9, 0)))["texte"]
+
+
+def _tirages(monkeypatch, valeurs):
+    """Les prochains tirages : des décalages signés en minutes, dans l'ordre (le signe dit avant / après)."""
+    from bogam import planning
+
+    suite = iter(valeurs)
+    courant = {}
+
+    def randint(a, b):
+        courant["v"] = next(suite, a)  # au-delà de la liste (semaine suivante...) : le minimum
+        assert a <= abs(courant["v"]) <= b  # le tirage reste entre les deux nombres saisis
+        return abs(courant["v"])
+
+    monkeypatch.setattr(planning.random, "randint", randint)
+    monkeypatch.setattr(planning.random, "choice", lambda _: -1 if courant["v"] < 0 else 1)
+
+
+def test_decalage_debut_et_fin_de_chaque_plage_tires_independamment(client, monkeypatch):
+    from bogam import planning
+
+    planning.enregistrer(True, {"lundi": [("08:00", "12:00")], "mardi": [("08:00", "12:00")]}, (1, 60))
+    _tirages(monkeypatch, [-10, 25, 40, -5])  # début lundi, fin lundi, début mardi, fin mardi
+    s = planning.statut(_a((30, 7, 0)))  # lundi 7 h : hors plage, le tirage du début est fait → réveil 7 h 50
+    assert not s["en_marche"] and "Reprise aujourd'hui à 07:50" in s["texte"]
+    assert not planning.en_marche(_a((30, 7, 49))) and planning.en_marche(_a((30, 7, 50)))
+    assert "Arrêt prévu aujourd'hui à 12:25" in planning.statut(_a((30, 9, 0)))["texte"]  # fin 12:00 + 25
+    assert planning.en_marche(_a((30, 12, 24))) and not planning.en_marche(_a((30, 12, 25)))
+    s = planning.statut(_a((30, 13, 0)))  # le soir : le tirage du réveil de mardi est fait → 8 h 40
+    assert "Reprise demain à 08:40" in s["texte"]
+    assert not planning.en_marche(_a((31, 8, 39))) and planning.en_marche(_a((31, 8, 40)))
+    assert "Arrêt prévu aujourd'hui à 11:55" in planning.statut(_a((31, 9, 0)))["texte"]  # fin 12:00 − 5
+
+
+def test_un_tirage_fait_ne_change_plus_meme_apres_redemarrage(client, monkeypatch):
+    from bogam import planning
+
+    planning.enregistrer(True, {"lundi": [("08:00", "12:00")]}, (1, 60))
+    _tirages(monkeypatch, [30])
+    assert "Reprise aujourd'hui à 08:30" in planning.statut(_a((30, 7, 0)))["texte"]
+    monkeypatch.setattr(planning.random, "randint", lambda a, b: pytest.fail("le tirage ne doit pas être refait"))
+    for h, m in ((7, 1), (7, 30), (8, 0), (8, 29)):
+        assert "Reprise aujourd'hui à 08:30" in planning.statut(_a((30, h, m)))["texte"]
+    import json
+    from bogam import reglages
+
+    assert json.loads((reglages.dossier() / "planning_tirages.json").read_text()) == {"debut-2026-11-30T08:00": 30}  # gardé sur disque
+
+
+def test_decalage_ne_fait_jamais_se_croiser_les_bords(client, monkeypatch):
+    from bogam import planning
+
+    planning.enregistrer(True, {"lundi": [("08:00", "08:30"), ("09:00", "09:30")]}, (0, 120))
+    _tirages(monkeypatch, [120, -120, 120, -120])  # le maximum permis, dans le mauvais sens
+    reels = []
+    for minute in range(7 * 60, 10 * 60):
+        reels.append(planning.en_marche(_a((30, minute // 60, minute % 60))))
+    # chaque plage de 30 min garde au moins 1 minute, et les deux plages restent séparées
+    assert any(reels) and reels.count(True) < 90
+    transitions = sum(1 for a, b in zip(reels, reels[1:]) if a != b)
+    assert transitions == 4  # allumé / éteint / allumé / éteint : pas de recouvrement
+
+
+def test_minuit_ne_coupe_pas_le_bot_et_un_tirage_ne_touche_pas_a_minuit(client, monkeypatch):
+    from bogam import planning
+
+    planning.enregistrer(True, {"lundi": [("20:00", "24:00")], "mardi": [("00:00", "06:00")]}, (1, 60))
+    _tirages(monkeypatch, [15, -20])  # début lundi 20:15, fin mardi 05:40 : rien pour minuit
+    assert planning.en_marche(_a((30, 23, 59))) and planning.en_marche(_a((31, 0, 0))) and planning.en_marche(_a((31, 0, 1)))
+    assert not planning.en_marche(_a((30, 20, 14))) and planning.en_marche(_a((30, 20, 15)))
+    assert planning.en_marche(_a((31, 5, 39))) and not planning.en_marche(_a((31, 5, 40)))
+
+
+def test_toute_la_semaine_sans_arret(client, monkeypatch):
+    from bogam import planning
+
+    planning.enregistrer(True, {j: "00:00-24:00" for j in planning.JOURS}, (1, 60))
+    monkeypatch.setattr(planning.random, "randint", lambda a, b: pytest.fail("aucun bord : aucun tirage"))
+    assert planning.en_marche(_a((30, 3, 0))) and planning.en_marche(_a((35, 23, 59)))
+    assert "Arrêt prévu" not in planning.statut(_a((30, 3, 0)))["texte"]
+
+
+def test_enregistrer_refait_les_tirages_a_venir_mais_pas_ceux_deja_passes(client, monkeypatch):
+    from bogam import planning
+
+    planning.enregistrer(True, {"lundi": [("08:00", "12:00")]}, (1, 60))
+    _tirages(monkeypatch, [30, 10])
+    assert planning.en_marche(_a((30, 9, 0)))  # lundi 9 h : début 8:30 et fin 12:10 tirés
+    # on enregistre « maintenant » = lundi 9 h : le début (passé) est gardé, la fin (à venir) sera refaite
+    monkeypatch.setattr(planning, "_maintenant", lambda: _a((30, 9, 0)))
+    _tirages(monkeypatch, [-20])
+    planning.enregistrer(True, {"lundi": [("08:00", "12:00")]}, (1, 60))
+    assert "Arrêt prévu aujourd'hui à 11:40" in planning.statut(_a((30, 9, 0)))["texte"]
+    assert planning.en_marche(_a((30, 8, 30)))  # le début déjà tiré (8:30) est resté : le bot n'a pas été mis en pause
 
 
 def test_suivi_dit_que_la_fonctionnalite_est_en_pause(client):

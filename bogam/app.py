@@ -192,20 +192,17 @@ def _page_reglages(request: Request, saisies: dict | None = None, erreurs: dict 
         )
     elif actif == "planning":
         saisie = (saisies or {}).get("planning")
-        contexte.update(
-            sec=SECTION_PLANNING, jours=planning.JOURS, suivre=planning_suivi_saisi(saisie),
-            plages=saisie if saisie is not None else planning.jours(), statut_bot=planning.statut(),
-            fuseau=planning.FUSEAU, heure=planning._maintenant().strftime("%H:%M"), plages_max=planning.PLAGES_MAX,
+        contexte.update(  # ce qui vient d'être tapé est gardé si c'était refusé
+            sec=SECTION_PLANNING, jours=planning.JOURS, statut_bot=planning.statut(),
+            suivre=saisie["suivre"] if saisie else planning.planning_suivi(),
+            textes=saisie["textes"] if saisie else planning.textes(),
+            decalage=saisie["decalage"] if saisie else planning.decalage_champs(),
+            fuseau=planning.FUSEAU, heure=planning._maintenant().strftime("%H:%M"), decalage_max=planning.DECALAGE_MAX,
         )
     elif actif not in SECTIONS_FONCTIONS:
         section_active = next(sec for sec in reglages.SECTIONS if sec["id"] == actif)
         contexte["sec"] = {**section_active, "valeurs": (saisies or {}).get(actif) or reglages.valeurs(actif)}
     return modeles.TemplateResponse(request, "reglages.html", contexte, status_code=code)
-
-
-def planning_suivi_saisi(saisie: dict | None) -> bool:
-    """Case « Suivre le planning » : ce qui vient d'être coché si la saisie est refusée, sinon ce qui est enregistré."""
-    return bool(saisie.get("_suivre")) if saisie is not None else planning.planning_suivi()
 
 
 @app.get("/reglages")
@@ -236,15 +233,16 @@ async def enregistrer_fonctionnalite(request: Request, fonction_id: str):
 
 @app.post("/reglages/planning")
 async def enregistrer_planning(request: Request):
-    """Enregistre le planning de la semaine (le bouton On/Off du bandeau n'est pas touché)."""
+    """Enregistre le planning de la semaine et le décalage aléatoire (le bouton On/Off du bandeau n'est pas touché)."""
     formulaire = await request.form()
     suivre = formulaire.get("suivre") == "1"
-    saisie = planning.saisie_depuis_formulaire(formulaire)
+    textes = planning.textes_depuis_formulaire(formulaire)
+    decalage = (str(formulaire.get("decalage_min", "")), str(formulaire.get("decalage_max", "")))
     try:
-        planning.enregistrer(suivre, saisie)
+        planning.enregistrer(suivre, textes, decalage)
     except reglages.ErreurReglages as e:
-        return _page_reglages(request, saisies={"planning": {**saisie, "_suivre": suivre}}, erreurs={"planning": e.messages},
-                              code=400, actif="planning")
+        return _page_reglages(request, saisies={"planning": {"suivre": suivre, "textes": textes, "decalage": decalage}},
+                              erreurs={"planning": e.messages}, code=400, actif="planning")
     return RedirectResponse("/reglages?section=planning&ok=enregistre", status_code=303)
 
 

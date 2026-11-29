@@ -170,55 +170,165 @@
     {% elif sec.id == "planning" %}
     <section class="carte" id="planning">
       <h2>Planning de la semaine</h2>
-      <small>Pour chaque jour, indiquez les plages d'heures pendant lesquelles le bot est actif. Hors de ces plages (et quand le bouton
-        du bandeau est sur Off), Bogam ne lance rien, ne surveille rien et ne construit rien. Heures de {{ fuseau }} (il est {{ heure }} maintenant).
-        Un jour sans plage = bot inactif toute la journée. Une plage ne passe pas minuit : pour 22 h → 6 h, mettez 22:00 → 00:00 puis, le lendemain,
-        00:00 → 06:00 (une fin à 00:00 veut dire minuit).</small>
-      <p class="etat {{ 'connecte' if statut_bot.en_marche else 'erreur' }}">{{ statut_bot.texte }}</p>
+      <details class="info">
+        <summary>Comment ça marche ?</summary>
+        <ul>
+          <li><strong>Tracer</strong> : glissez la souris sur la barre d'un jour pour ajouter une plage ; glissez en partant d'une plage pour
+            effacer ; cliquez sur une plage pour la supprimer. Vous pouvez aussi écrire les heures dans le champ à droite
+            (<code>06:30-12:00, 14:00-22:30</code>). Un jour sans plage : le bot est inactif toute la journée.</li>
+          <li><strong>Hors plage</strong> (ou bouton du bandeau sur Off), Bogam ne lance rien, ne surveille rien et ne construit rien.</li>
+          <li><strong>Décalage aléatoire</strong> : le début et la fin de chaque plage sont décalés d'un nombre de minutes tiré au hasard
+            entre vos deux valeurs, avant ou après l'heure écrite. Chaque tirage est indépendant. Le bot tire l'heure de la fin de plage à son réveil,
+            et l'heure du réveil suivant au moment où il s'éteint.</li>
+          <li>Une plage ne passe pas minuit, mais une plage qui finit à 24:00 et la suivante qui commence à 00:00 se rejoignent : le bot ne s'arrête pas à minuit.</li>
+          <li>Heures de {{ fuseau }} (il est {{ heure }} maintenant).</li>
+        </ul>
+      </details>
       {% if erreurs.get(sec.id) %}
       <ul class="etat erreur">{% for e in erreurs[sec.id] %}<li>{{ e }}</li>{% endfor %}</ul>
       <p class="etat erreur">Rien n'a été enregistré.</p>
       {% endif %}
       <form method="post" action="/reglages/planning" id="form-planning">
         <label class="interrupteur"><input type="checkbox" name="suivre" value="1" {% if suivre %}checked{% endif %}>
-          <span>Suivre le planning <small>Décoché : le bot travaille dès que le bouton du bandeau est sur On, à toute heure.</small></span></label>
-        {% for jour in jours %}
-        <fieldset class="jour" data-jour="{{ jour }}">
-          <legend>{{ jour | capitalize }}</legend>
-          <div class="plages">
-            {% set lignes = plages[jour] + [("", "")] %}
-            {% for debut, fin in lignes %}
-            <div class="plage">
-              <input type="time" name="debut-{{ jour }}-{{ loop.index0 }}" value="{{ debut }}" aria-label="{{ jour | capitalize }}, début de la plage {{ loop.index }}">
-              <span>→</span>
-              <input type="time" name="fin-{{ jour }}-{{ loop.index0 }}" value="{{ fin }}" aria-label="{{ jour | capitalize }}, fin de la plage {{ loop.index }}">
-              <button type="button" class="discret retirer" title="Retirer cette plage" aria-label="Retirer la plage {{ loop.index }} de {{ jour }}">×</button>
-            </div>
-            {% endfor %}
-          </div>
-          <button type="button" class="discret ajouter" data-max="{{ plages_max }}">+ Ajouter une plage</button>
-        </fieldset>
-        {% endfor %}
-        <button type="submit">Enregistrer le planning</button>
+          <span>Utiliser le planning <small>Décoché : le bot travaille dès que le bouton du bandeau est sur On, à toute heure.</small></span></label>
+        <p class="etat {{ 'connecte' if statut_bot.en_marche else 'erreur' }}">{{ statut_bot.texte }}</p>
+        <div class="grille-planning">
+          <div class="regle" aria-hidden="true">{% for h in range(0, 24, 2) %}<span style="left: {{ h / 24 * 100 }}%">{{ h }}h</span>{% endfor %}</div>
+          <span></span>
+          {% for jour in jours %}
+          <span class="jour-nom">{{ jour[:3] | upper }}</span>
+          <div class="barre" data-jour="{{ jour }}" role="img" aria-label="Plages du {{ jour }}"><div class="segments"></div></div>
+          <input type="text" class="plages-texte" name="plages-{{ jour }}" value="{{ textes[jour] }}" placeholder="aucune plage"
+                 autocomplete="off" spellcheck="false" aria-label="Plages du {{ jour }}, par exemple 06:30-22:30">
+          {% endfor %}
+        </div>
+        <p class="trace-info" id="trace-info" aria-live="polite">&nbsp;</p>
+        <div class="decalage">
+          <span>Décalage aléatoire : de</span>
+          <input name="decalage_min" type="number" inputmode="numeric" min="0" max="{{ decalage_max }}" step="1" required value="{{ decalage[0] }}" aria-label="Décalage minimum, en minutes">
+          <span>à</span>
+          <input name="decalage_max" type="number" inputmode="numeric" min="0" max="{{ decalage_max }}" step="1" required value="{{ decalage[1] }}" aria-label="Décalage maximum, en minutes">
+          <span>minutes, avant ou après</span>
+        </div>
+        <button type="submit">Enregistrer</button>
       </form>
       <script>
         (function () {
-          var form = document.getElementById('form-planning');
-          form.addEventListener('click', function (e) {
-            var b = e.target.closest('button');
-            if (!b) return;
-            var jour = b.closest('fieldset.jour');
-            if (b.classList.contains('retirer')) {
-              var ligne = b.closest('.plage');
-              ligne.querySelectorAll('input').forEach(function (i) { i.value = ''; });
-            } else if (b.classList.contains('ajouter')) {
-              var zone = jour.querySelector('.plages'), lignes = zone.querySelectorAll('.plage');
-              if (lignes.length >= parseInt(b.dataset.max, 10)) return;
-              var copie = lignes[lignes.length - 1].cloneNode(true), n = lignes.length;
-              copie.querySelectorAll('input').forEach(function (i) {
-                i.name = i.name.replace(/-\d+$/, '-' + n); i.value = '';
-              });
-              zone.appendChild(copie);
+          var PAS = 15, JOUR = 1440;
+          var form = document.getElementById('form-planning'), info = document.getElementById('trace-info');
+          function deux(n) { return (n < 10 ? '0' : '') + n; }
+          function heure(m) { return deux(Math.floor(m / 60)) + ':' + deux(m % 60); }
+          function lire(texte) {  // « 06:30-12:00, 14:00-22:30 » -> [[390, 720], [840, 1350]], ou null si le texte est faux
+            texte = texte.trim();
+            if (!texte) return [];
+            var sortie = [], morceaux = texte.split(/[;,]/);
+            for (var i = 0; i < morceaux.length; i++) {
+              if (!morceaux[i].trim()) continue;
+              var m = /^\s*(\d{1,2}):(\d{2})\s*[-–—]\s*(\d{1,2}):(\d{2})\s*$/.exec(morceaux[i]);
+              if (!m || +m[2] > 59 || +m[4] > 59) return null;
+              var d = +m[1] * 60 + +m[2], f = +m[3] * 60 + +m[4];
+              if (f === 0 && d > 0) f = JOUR;
+              if (d >= JOUR || f > JOUR || d >= f) return null;
+              sortie.push([d, f]);
+            }
+            return sortie;
+          }
+          function fusion(liste) {
+            var tri = liste.slice().sort(function (a, b) { return a[0] - b[0]; }), sortie = [];
+            tri.forEach(function (p) {
+              if (sortie.length && p[0] <= sortie[sortie.length - 1][1]) sortie[sortie.length - 1][1] = Math.max(sortie[sortie.length - 1][1], p[1]);
+              else sortie.push([p[0], p[1]]);
+            });
+            return sortie;
+          }
+          function soustraire(liste, a, b) {
+            var sortie = [];
+            liste.forEach(function (p) {
+              if (p[1] <= a || p[0] >= b) { sortie.push(p); return; }
+              if (p[0] < a) sortie.push([p[0], a]);
+              if (p[1] > b) sortie.push([b, p[1]]);
+            });
+            return sortie;
+          }
+          function ecrire(liste) { return liste.map(function (p) { return heure(p[0]) + '-' + heure(p[1]); }).join(', '); }
+
+          function Jour(barre) {
+            var self = this;
+            this.barre = barre; this.segments = barre.querySelector('.segments');
+            this.champ = barre.parentNode.querySelector('input[name="plages-' + barre.dataset.jour + '"]');
+            var depart = lire(this.champ.value);
+            this.plages = depart ? fusion(depart) : [];
+            if (!depart) this.champ.classList.add('invalide');
+            this.trace = null;
+            this.afficher();
+            this.champ.addEventListener('input', function () {
+              var l = lire(self.champ.value);
+              self.champ.classList.toggle('invalide', l === null);
+              if (l !== null) { self.plages = fusion(l); self.afficher(); }
+            });
+            barre.addEventListener('pointerdown', function (e) { self.commencer(e); });
+            barre.addEventListener('pointermove', function (e) { self.bouger(e); });
+            barre.addEventListener('pointerup', function (e) { self.finir(e); });
+            barre.addEventListener('pointercancel', function () { self.trace = null; self.afficher(); info.innerHTML = '&nbsp;'; });
+          }
+          Jour.prototype.minute = function (e) {
+            var r = this.barre.getBoundingClientRect(), x = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+            return Math.round(x * JOUR / PAS) * PAS;
+          };
+          Jour.prototype.afficher = function () {
+            var self = this;
+            this.segments.innerHTML = '';
+            function ajouter(d, f, classe, titre) {
+              var s = document.createElement('div');
+              s.className = 'seg' + (classe ? ' ' + classe : '');
+              s.style.left = (d / JOUR * 100) + '%'; s.style.width = ((f - d) / JOUR * 100) + '%';
+              if (titre) s.title = titre;
+              self.segments.appendChild(s);
+            }
+            this.plages.forEach(function (p) { ajouter(p[0], p[1], '', heure(p[0]) + ' → ' + heure(p[1])); });
+            if (this.trace) {
+              var a = Math.min(this.trace.depart, this.trace.courant), b = Math.max(this.trace.depart, this.trace.courant);
+              if (b > a) ajouter(a, b, this.trace.mode === 'efface' ? 'efface' : 'apercu');
+            }
+          };
+          Jour.prototype.commencer = function (e) {
+            if (e.pointerType === 'mouse' && e.button !== 0) return;
+            e.preventDefault();
+            this.barre.setPointerCapture(e.pointerId);
+            var m = this.minute(e);
+            var dedans = this.plages.some(function (p) { return m >= p[0] && m < p[1]; });
+            this.trace = { mode: dedans ? 'efface' : 'trace', depart: m, courant: m };
+            this.afficher();
+          };
+          Jour.prototype.bouger = function (e) {
+            if (!this.trace) return;
+            this.trace.courant = this.minute(e);
+            var a = Math.min(this.trace.depart, this.trace.courant), b = Math.max(this.trace.depart, this.trace.courant);
+            info.textContent = (this.trace.mode === 'efface' ? 'Effacer ' : 'Tracer ') + heure(a) + ' → ' + heure(b) + ' (relâchez pour valider)';
+            this.afficher();
+          };
+          Jour.prototype.finir = function (e) {
+            if (!this.trace) return;
+            var t = this.trace, a = Math.min(t.depart, t.courant), b = Math.max(t.depart, t.courant);
+            this.trace = null;
+            if (b - a < PAS) {  // un simple clic : sur une plage, elle est supprimée
+              var m = t.depart;
+              if (t.mode === 'efface') this.plages = this.plages.filter(function (p) { return !(m >= p[0] && m < p[1]); });
+            } else if (t.mode === 'trace') {
+              this.plages = fusion(this.plages.concat([[a, b]]));
+            } else {
+              this.plages = soustraire(this.plages, a, b);
+            }
+            this.champ.value = ecrire(this.plages);
+            this.champ.classList.remove('invalide');
+            this.afficher();
+            info.innerHTML = '&nbsp;';
+          };
+          form.querySelectorAll('.barre').forEach(function (barre) { new Jour(barre); });
+          form.addEventListener('submit', function (e) {
+            if (form.querySelector('.plages-texte.invalide')) {
+              e.preventDefault();
+              info.textContent = 'Un champ de plages est faux : écrivez par exemple 06:30-12:00, 14:00-22:30.';
             }
           });
         })();
@@ -284,12 +394,28 @@
   .interrupteur input { width: auto; flex: none; }
   .interrupteur small { font-weight: 400; color: var(--discret); }
   .journal { padding-left: 1.1rem; }
-  .jour { border: 1px solid var(--bordure); border-radius: 10px; margin: .7rem 0; padding: .4rem .9rem .8rem; }
-  .jour legend { padding: 0 .4rem; font-weight: 700; color: var(--accent); }
-  .plage { display: flex; align-items: center; gap: .5rem; margin-top: .4rem; }
-  .plage input { width: 8rem; }
-  .plage button, .jour button.ajouter { margin: .4rem 0 0; width: auto; padding: .3rem .7rem; }
-  .plage button { margin: 0; }
+  .contenu-reglages:has(#planning) { max-width: 1000px; }
+  .info { margin: .6rem 0 1rem; color: var(--discret); }
+  .info summary { cursor: pointer; color: var(--encours); font-weight: 600; }
+  .info ul { margin: .6rem 0 0; padding-left: 1.2rem; font-size: .9rem; }
+  .info li { margin-bottom: .35rem; }
+  .grille-planning { display: grid; grid-template-columns: 3rem minmax(0, 1fr) 17rem; gap: .5rem .8rem; align-items: center; margin: .6rem 0 .2rem; }
+  .regle { grid-column: 2; position: relative; height: 1.1rem; font-size: .7rem; color: var(--discret); font-family: ui-monospace, monospace; }
+  .regle span { position: absolute; transform: translateX(-1px); }
+  .jour-nom { font-size: .72rem; letter-spacing: .14em; font-weight: 700; color: var(--accent); }
+  .barre { position: relative; height: 1.9rem; border: 1px solid var(--bordure); border-radius: 6px; background-color: var(--champ);
+    background-image: repeating-linear-gradient(to right, transparent 0, transparent calc(100% / 24 - 1px), rgba(255, 255, 255, .08) calc(100% / 24 - 1px), rgba(255, 255, 255, .08) calc(100% / 24));
+    cursor: crosshair; touch-action: none; user-select: none; overflow: hidden; }
+  .barre .segments { position: absolute; inset: 0; }
+  .seg { position: absolute; top: 0; bottom: 0; background: var(--accent); opacity: .9; }
+  .seg.apercu { background: var(--encours); opacity: .75; }
+  .seg.efface { background: var(--attention); opacity: .55; }
+  .plages-texte { font-variant-numeric: tabular-nums; }
+  .plages-texte.invalide { border-color: var(--attention); }
+  .trace-info { min-height: 1.4rem; margin: .4rem 0 0; font-size: .85rem; color: var(--discret); }
+  .decalage { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; margin: .6rem 0; color: var(--discret); }
+  .decalage input { width: 5.5rem; }
+  @media (max-width: 700px) { .grille-planning { grid-template-columns: 2.6rem minmax(0, 1fr); } .grille-planning .plages-texte { grid-column: 1 / -1; } }
   .entete-fonction { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 440px); gap: 1.6rem; align-items: start; margin-bottom: 1.2rem; }
   .rubrique { margin: 0 0 .3rem; font-size: .72rem; letter-spacing: .16em; text-transform: uppercase; font-weight: 700; color: var(--encours); }
   .entete-fonction h2 { font-size: 1.9rem; letter-spacing: .04em; text-transform: uppercase; }
