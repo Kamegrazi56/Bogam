@@ -14,7 +14,7 @@ L'ancienne version Python de Bogam est conservée dans le dépôt sous le tag
 
 ## Déploiement
 
-L'image contient deux programmes : `ogamed-tbot` (lancé par défaut, variante pour le projet TBot) et `ogamed` (variante standard).
+L'image contient deux programmes : `ogamed` (lancé par défaut, variante standard) et `ogamed-tbot` (variante pour le projet TBot, non utilisée par défaut).
 
 Le service écoute sur le port 8080 dans le conteneur. Le `docker-compose.yml`
 le publie sur le port **1020**.

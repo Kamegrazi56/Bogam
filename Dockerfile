@@ -21,5 +21,5 @@ ENV OGAMED_HOST=0.0.0.0 \
     OGAMED_PORT=8080 \
     CORS_ENABLED=true
 EXPOSE 8080
-# Variante TBot par défaut (compatible avec le projet TBot). Pour la variante standard : commande "ogamed".
-CMD ["ogamed-tbot"]
+# Variante standard par défaut. La variante TBot reste dans l'image : commande "ogamed-tbot".
+CMD ["ogamed"]
