@@ -1,52 +1,67 @@
-"""Fonctionnalités de Bogam : un interrupteur et un délai aléatoire pour chacune.
+"""Fonctionnalités de Bogam : un interrupteur et un délai aléatoire, réglés dans le menu de chacune.
 
-Trois fonctionnalités tournent en arrière-plan :
-- `lancement` : lancement automatique du serveur dans le lobby ;
+Trois fonctionnalités tournent en arrière-plan, chacune avec sa page dans « Réglages » :
+- `lancement` : lancement automatique du serveur dans le lobby (interrupteur seulement : il regarde le lobby
+  toutes les 3 secondes, un délai technique qui ne se règle pas) ;
 - `surveillance` : vérification que la session de jeu est valide, et relance du serveur si elle est perdue ;
 - `constructions` : passages des constructions automatiques.
 
-Pour chacune, la page « Réglages → Fonctionnalités » règle :
-- un interrupteur (allumé / éteint) ;
-- un délai **aléatoire** : entre deux passages, Bogam attend une durée tirée au hasard entre un minimum et
-  un maximum (en secondes), pour ne pas agir à intervalle fixe. Minimum = maximum : délai fixe.
+Sur sa page, chaque fonctionnalité a une carte avec :
+- un interrupteur (allumée / éteinte) ;
+- pour la surveillance et les constructions, un délai **aléatoire** : « Relancer toutes les X h Y min à X h Y min ».
+  Entre deux passages, Bogam attend une durée tirée au hasard entre ces deux bornes (même valeur : délai fixe) ;
+- le prochain et le dernier passage, avec ce qui a été fait.
 
-Les valeurs sont dans `<données>/reglages/fonctionnalites.json`, relues à chaque utilisation. L'interrupteur des
-constructions reste dans `constructions.json` (le même que celui de Réglages → Constructions) : un seul endroit
-où il est enregistré. Sans fichier, les valeurs par défaut reprennent le comportement d'avant (délais fixes).
+Les valeurs sont dans `<données>/reglages/fonctionnalites.json` (délais en secondes), relues à chaque utilisation.
+L'interrupteur des constructions reste dans `constructions.json` : un seul endroit où il est enregistré.
+Sans fichier, les valeurs par défaut reprennent le comportement d'avant (délais fixes).
+Le suivi (prochain / dernier passage) est gardé en mémoire : il repart de zéro au redémarrage.
 """
 import random
+import time
 
 from . import construction, reglages
 
 FICHIER = "fonctionnalites.json"
-DELAI_MIN = 1  # secondes
+DELAI_MIN = 60  # secondes : 1 minute
 DELAI_MAX = 86400  # 24 h
 
 FONCTIONNALITES = [
     {
         "id": "lancement",
-        "titre": "Lancement automatique du serveur",
-        "aide": "Quand le navigateur de l'onglet Écran est sur le lobby et connecté, Bogam clique sur « Jouer » pour le "
-                "« Serveur à lancer » (Réglages → Compte principal). Éteint : il ne lance rien tout seul, ni au "
-                "démarrage du conteneur, ni après une session perdue. Le délai est celui entre deux recherches du serveur dans le lobby.",
+        "rubrique": "Connexion",
+        "titre": "Lancement du serveur",
+        "intro": "Cliquer tout seul sur « Jouer » pour le serveur réglé dans Compte principal, quand le lobby est connecté.",
+        "aide": "Éteint : Bogam ne lance rien tout seul, ni à l'ouverture du navigateur, ni au démarrage du conteneur, ni après une session perdue.",
+        "avec_delai": False,
         "defaut": {"actif": True, "delai_min": 3, "delai_max": 3},
     },
     {
         "id": "surveillance",
-        "titre": "Surveillance de la session de jeu",
-        "aide": "Vérifie que le jeu accepte encore la session et, sinon, relance le serveur. Elle utilise le lancement "
-                "automatique : il doit être allumé. Le délai est celui entre deux vérifications.",
+        "rubrique": "Connexion",
+        "titre": "Surveillance de la session",
+        "intro": "Vérifier que le jeu accepte encore la session et, sinon, relancer le serveur.",
+        "aide": "Éteinte : pas de vérification ni de relance. La relance passe par le lancement du serveur : il doit être allumé aussi.",
+        "avec_delai": True,
         "defaut": {"actif": True, "delai_min": 60, "delai_max": 60},
     },
     {
         "id": "constructions",
-        "titre": "Constructions automatiques",
-        "aide": "Améliore les bâtiments jusqu'aux objectifs réglés dans Réglages → Constructions. Éteint : rien n'est "
-                "construit (la lecture des planètes reste possible). Le délai est celui entre deux passages.",
+        "rubrique": "Économie",
+        "titre": "Constructions",
+        "intro": "Monter des bâtiments jusqu'au niveau voulu, planète par planète.",
+        "aide": "Éteintes : rien n'est construit (la lecture des planètes reste possible).",
+        "avec_delai": True,
         "defaut": {"actif": False, "delai_min": 300, "delai_max": 300},
     },
 ]
 PAR_ID = {f["id"]: f for f in FONCTIONNALITES}
+
+
+def fonctionnalite(fonction_id: str) -> dict:
+    if fonction_id not in PAR_ID:
+        raise reglages.ErreurReglages(["Fonctionnalité inconnue."])
+    return PAR_ID[fonction_id]
 
 
 def _fichier() -> dict:
@@ -54,13 +69,13 @@ def _fichier() -> dict:
 
 
 def _delai_valide(valeur) -> int | None:
-    if isinstance(valeur, bool) or not isinstance(valeur, int) or not DELAI_MIN <= valeur <= DELAI_MAX:
+    if isinstance(valeur, bool) or not isinstance(valeur, int) or not 1 <= valeur <= DELAI_MAX:
         return None
     return valeur
 
 
 def etat(fonction_id: str) -> dict:
-    """{"actif", "delai_min", "delai_max"} actuels (valeur par défaut si absente ou invalide)."""
+    """{"actif", "delai_min", "delai_max"} actuels, en secondes (valeur par défaut si absente ou invalide)."""
     defaut = PAR_ID[fonction_id]["defaut"]
     brut = _fichier().get(fonction_id)
     brut = brut if isinstance(brut, dict) else {}
@@ -85,59 +100,93 @@ def delai(fonction_id: str) -> float:
     return random.uniform(e["delai_min"], e["delai_max"])
 
 
-def etats() -> dict:
-    return {f["id"]: etat(f["id"]) for f in FONCTIONNALITES}
+def valeurs_formulaire(fonction_id: str) -> dict:
+    """Ce que le formulaire affiche : interrupteur et délais en heures / minutes."""
+    e = etat(fonction_id)
+    h_min, m_min = divmod(e["delai_min"] // 60, 60)
+    h_max, m_max = divmod(e["delai_max"] // 60, 60)
+    return {"actif": "1" if e["actif"] else "", "h_min": str(h_min), "m_min": str(m_min), "h_max": str(h_max), "m_max": str(m_max)}
 
 
-def _lire_saisie(f: dict, saisie: dict) -> tuple[dict, list[str]]:
-    """Valeurs de la saisie pour la fonctionnalité `f` (cases du formulaire) et les erreurs trouvées."""
-    fid, erreurs, delais = f["id"], [], {}
-    for cle, libelle in (("delai_min", "délai minimum"), ("delai_max", "délai maximum")):
-        texte = str(saisie.get(f"{cle}-{fid}", "")).strip()
-        if not texte.isascii() or not texte.isdigit() or not DELAI_MIN <= int(texte) <= DELAI_MAX:
-            erreurs.append(f"{f['titre']} : le {libelle} doit être un nombre entier de secondes, de {DELAI_MIN} à {DELAI_MAX}.")
-        else:
-            delais[cle] = int(texte)
-    if len(delais) == 2 and delais["delai_min"] > delais["delai_max"]:
-        erreurs.append(f"{f['titre']} : le délai minimum ne peut pas dépasser le délai maximum.")
-    return {"actif": saisie.get(f"actif-{fid}") == "1", **delais}, erreurs
+def _entier(texte, maximum: int) -> int | None:
+    texte = str(texte).strip()
+    if not texte.isascii() or not texte.isdigit() or int(texte) > maximum:
+        return None
+    return int(texte)
 
 
-def enregistrer(saisie: dict) -> None:
-    """Vérifie toute la saisie puis l'enregistre. Rien n'est écrit si une valeur est refusée.
+def enregistrer(fonction_id: str, saisie: dict) -> None:
+    """Vérifie la saisie de la carte puis l'enregistre. Rien n'est écrit si une valeur est refusée.
 
-    Clés attendues : `actif-<id>` ("1" = allumé), `delai_min-<id>` et `delai_max-<id>` (secondes entières)."""
-    nouvelles, erreurs = {}, []
-    for f in FONCTIONNALITES:
-        valeurs, e = _lire_saisie(f, saisie)
-        nouvelles[f["id"]] = valeurs
-        erreurs += e
-    if erreurs:
-        raise reglages.ErreurReglages(erreurs)
-    _ecrire(nouvelles)
-
-
-def _ecrire(nouvelles: dict) -> None:
+    Clés : `actif` ("1" = allumée) ; pour une fonctionnalité à délai : `h_min`, `m_min`, `h_max`, `m_max`
+    (heures entières, minutes de 0 à 59). Le délai doit aller de 1 minute à 24 h, minimum <= maximum."""
+    f = fonctionnalite(fonction_id)
+    nouvelles = {"actif": saisie.get("actif") == "1"}
+    if f["avec_delai"]:
+        bornes, erreurs = {}, []
+        for cle, libelle in (("min", "minimum"), ("max", "maximum")):
+            h, m = _entier(saisie.get(f"h_{cle}", ""), 24), _entier(saisie.get(f"m_{cle}", ""), 59)
+            if h is None or m is None:
+                erreurs.append(f"Le délai {libelle} doit être en heures (0 à 24) et minutes (0 à 59), en nombres entiers.")
+            else:
+                bornes[f"delai_{cle}"] = (h * 60 + m) * 60
+        for cle, secondes in bornes.items():
+            if not DELAI_MIN <= secondes <= DELAI_MAX:
+                erreurs.append(f"Le délai {'minimum' if cle == 'delai_min' else 'maximum'} doit aller de 1 minute à 24 heures.")
+        if not erreurs and bornes["delai_min"] > bornes["delai_max"]:
+            erreurs.append("Le délai minimum ne peut pas dépasser le délai maximum.")
+        if erreurs:
+            raise reglages.ErreurReglages(erreurs)
+        nouvelles.update(bornes)
     donnees = _fichier()  # on garde les clés qui ne sont pas dans la page
-    for fid, v in nouvelles.items():
-        if fid == "constructions":
-            construction.enregistrer_actif(v["actif"])
-            v = {k: x for k, x in v.items() if k != "actif"}
-        else:
-            v = dict(v)
-        donnees[fid] = v
+    if fonction_id == "constructions":
+        construction.enregistrer_actif(nouvelles.pop("actif"))
+    ancien = donnees.get(fonction_id) if isinstance(donnees.get(fonction_id), dict) else {}
+    donnees[fonction_id] = {**ancien, **nouvelles}
     reglages._ecrire_fichier(FICHIER, donnees)
 
 
-def restaurer_defaut() -> None:
-    _ecrire({f["id"]: dict(f["defaut"]) for f in FONCTIONNALITES})
+# --- Suivi : prochain et dernier passage (en mémoire) -----------------------------------------
+
+_suivi: dict[str, dict] = {}
 
 
-def saisie_depuis(etats_: dict) -> dict:
-    """Valeurs affichées dans le formulaire, à partir d'états : {clé de case: texte}."""
-    sortie = {}
-    for fid, e in etats_.items():
-        sortie[f"actif-{fid}"] = "1" if e["actif"] else ""
-        sortie[f"delai_min-{fid}"] = str(e["delai_min"])
-        sortie[f"delai_max-{fid}"] = str(e["delai_max"])
-    return sortie
+def reinitialiser_suivi() -> None:
+    _suivi.clear()
+
+
+def planifier(fonction_id: str, dans_secondes: float) -> None:
+    """Note que le prochain passage aura lieu dans `dans_secondes`."""
+    _suivi.setdefault(fonction_id, {})["prochain"] = time.time() + dans_secondes
+
+
+def noter_passage(fonction_id: str, resume: str) -> None:
+    """Note qu'un passage vient d'avoir lieu, et ce qu'il a fait."""
+    _suivi.setdefault(fonction_id, {}).update(dernier=time.time(), resume=resume)
+
+
+def _duree(secondes: float) -> str:
+    minutes = max(1, round(secondes / 60))
+    if minutes < 60:
+        return f"{minutes} min"
+    heures, reste = divmod(minutes, 60)
+    return f"{heures} h {reste:02d}" if reste else f"{heures} h"
+
+
+def texte_suivi(fonction_id: str, maintenant: float | None = None) -> str:
+    """Phrase affichée sous la carte : prochain passage, dernier passage et son résultat."""
+    maintenant = time.time() if maintenant is None else maintenant
+    s = _suivi.get(fonction_id, {})
+    if not actif(fonction_id):
+        prochain = "aucun (éteinte)"
+    elif s.get("prochain") is None:
+        prochain = "dès que le jeu est ouvert"
+    elif s["prochain"] <= maintenant:
+        prochain = "maintenant"
+    else:
+        prochain = f"dans {_duree(s['prochain'] - maintenant)}"
+    if s.get("dernier") is None:
+        dernier = "aucun depuis le démarrage"
+    else:
+        dernier = f"il y a {_duree(maintenant - s['dernier'])}" + (f" — {s['resume']}" if s.get("resume") else "")
+    return f"Prochain passage : {prochain} · Dernier passage : {dernier}"

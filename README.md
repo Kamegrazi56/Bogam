@@ -69,24 +69,30 @@ sans qu'il soit nécessaire d'ouvrir ces fichiers. Aujourd'hui, l'**adresse du l
 compte** est seulement enregistré. L'e-mail et le mot de passe restent dans l'onglet
 Connexion (`identifiants.json`, `session.json`) et ne sont pas affichés dans Réglages.
 
-### Fonctionnalités : interrupteurs et délai aléatoire (Réglages → Fonctionnalités)
+### Interrupteur et délai aléatoire de chaque fonctionnalité
 
-Chaque fonctionnalité qui tourne en arrière-plan a son **interrupteur** (allumée / éteinte) et son **délai
-aléatoire** : entre deux passages, Bogam attend une durée tirée au hasard entre un *minimum* et un *maximum*
-(en secondes entières, de 1 à 86 400) ; même valeur aux deux = délai fixe. Le minimum ne peut pas dépasser le
-maximum ; une saisie refusée n'écrit rien.
+Chaque fonctionnalité qui tourne en arrière-plan a **sa propre page** dans *Réglages* (menu de gauche) :
+*Lancement du serveur*, *Surveillance de la session* et *Constructions*. En haut à droite de chaque page, une
+**carte** réunit :
+- l'**interrupteur** (Activée / Éteinte) ;
+- pour la surveillance et les constructions, le délai **aléatoire** : « *Relancer toutes les X h Y min à X h Y min* ».
+  Entre deux passages, Bogam attend une durée tirée au hasard entre ces deux bornes ; même valeur aux deux = délai fixe.
+  Heures entières (0 à 24), minutes de 0 à 59 ; au moins 1 minute, au plus 24 h ; le minimum ne peut pas dépasser le maximum ;
+- le **prochain passage** et le **dernier passage** avec ce qu'il a fait (par ex. « 0 construction(s) lancée(s) »,
+  « session valide »). Ce suivi est gardé en mémoire : il repart de zéro au redémarrage.
 
-| Fonctionnalité | Interrupteur éteint | Le délai est celui entre… | Par défaut |
+On clique sur *Enregistrer* dans la carte ; une saisie refusée n'écrit rien et la raison s'affiche.
+
+| Fonctionnalité | Interrupteur éteint | Délai entre deux passages | Par défaut |
 |---|---|---|---|
-| Lancement automatique du serveur | rien n'est lancé (ni au démarrage du conteneur, ni après une session perdue) | deux recherches du serveur dans le lobby | allumé, 3 s |
-| Surveillance de la session de jeu | pas de vérification ni de relance (la relance passe aussi par le lancement : il doit être allumé) | deux vérifications | allumé, 60 s |
-| Constructions automatiques | rien n'est construit (la lecture des planètes reste possible) | deux passages de construction | éteint, 300 s |
+| Lancement du serveur | rien n'est lancé (ni à l'ouverture du navigateur, ni au démarrage du conteneur, ni après une session perdue) | non réglable (Bogam regarde le lobby toutes les 3 secondes) | allumé |
+| Surveillance de la session | pas de vérification ni de relance (la relance passe par le lancement : il doit être allumé aussi) | réglable | allumée, 1 min |
+| Constructions | rien n'est construit (la lecture des planètes reste possible) | réglable | éteintes, 5 min |
 
-Les valeurs par défaut reprennent le fonctionnement d'avant (délais fixes) : rien ne change tant qu'on n'a pas
-réglé d'intervalle. Un réglage est pris en compte au passage suivant, sans redémarrage. L'interrupteur des
-constructions est le même que celui de *Réglages → Constructions*. Après un échec d'un passage de construction,
-le nouvel essai a lieu au bout du délai tiré, mais au plus 60 s. Les valeurs sont dans
-`/data/reglages/fonctionnalites.json`.
+Les valeurs par défaut reprennent le fonctionnement d'avant (délais fixes). Un réglage est pris en compte au passage
+suivant, sans redémarrage. Après un échec d'un passage de construction, le nouvel essai a lieu au bout du délai tiré,
+mais au plus 60 s. Les valeurs sont dans `/data/reglages/fonctionnalites.json` (et `constructions.json` pour
+l'interrupteur des constructions). Enregistrer le tableau des objectifs de construction ne change pas l'interrupteur.
 
 ### Lancement automatique du serveur
 
@@ -146,8 +152,8 @@ planète par planète (les lunes ne sont pas gérées).
    « niveau → objectif » en jaune quand un objectif est réglé. Sous chaque case, **+1** monte l'objectif de 1
    (niveau actuel + 1 si la case n'a pas d'objectif) et **−** le baisse de 1 (l'objectif disparaît quand il
    rejoint le niveau actuel). Le **+1** à gauche d'un bâtiment s'applique à toutes les planètes. Une case « — » :
-   cette planète n'a pas ce bâtiment (les formes de vie diffèrent d'une planète à l'autre). Allumer l'interrupteur,
-   puis *Enregistrer* (tout le tableau est enregistré d'un coup). **Rien n'est construit tant que l'interrupteur est éteint** (état de départ).
+   cette planète n'a pas ce bâtiment (les formes de vie diffèrent d'une planète à l'autre). Régler les objectifs, puis *Enregistrer* (tout le tableau est enregistré d'un coup) ; l'interrupteur et le délai
+   sont dans la carte en haut de la page. **Rien n'est construit tant que l'interrupteur est éteint** (état de départ).
 
 Règle : toutes les 5 minutes, pour chaque planète réglée, si la file de construction est libre, Bogam améliore le
 premier bâtiment de la liste dont le niveau est sous l'objectif **et que le jeu autorise tout de suite** (ressources

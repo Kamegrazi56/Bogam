@@ -79,6 +79,7 @@ class Ecran:
             self.hote_jeu = None
             self.lancement_etat = ""
             self._relances = []
+            fonctionnalites.reinitialiser_suivi()
             try:
                 self._pw = await async_playwright().start()
                 self._navigateur = await self._pw.chromium.launch(headless=True)
@@ -209,17 +210,25 @@ class Ecran:
         Ne fait rien sans « Serveur à lancer » dans les réglages, ni si la surveillance ou le lancement
         automatique est éteint (Réglages → Fonctionnalités) : la relance passe par le lancement."""
         while self._contexte is contexte and contexte is not None:
-            await asyncio.sleep(fonctionnalites.delai("surveillance"))
+            attente = fonctionnalites.delai("surveillance")  # tiré au hasard dans l'intervalle réglé
+            fonctionnalites.planifier("surveillance", attente)
+            await asyncio.sleep(attente)
             hote = self.hote_jeu
             if self._contexte is not contexte or not hote or not reglages.serveur():
                 continue
             if not (fonctionnalites.actif("surveillance") and fonctionnalites.actif("lancement")):
                 continue
-            if await self.session_jeu_perdue(hote) is not True:
+            verdict = await self.session_jeu_perdue(hote)
+            if verdict is not True:
+                fonctionnalites.noter_passage(
+                    "surveillance", "session valide" if verdict is False else "état de la session inconnu (réponse du jeu illisible)"
+                )
                 continue
             await asyncio.sleep(CONFIRMATION)
             if self._contexte is not contexte or await self.session_jeu_perdue(hote) is not True:
+                fonctionnalites.noter_passage("surveillance", "fausse alerte, session valide")
                 continue
+            fonctionnalites.noter_passage("surveillance", "session perdue : relance du serveur")
             await self.relancer(contexte)
 
     async def relancer(self, contexte) -> bool:
@@ -288,9 +297,12 @@ class Ecran:
                         construction.etat_lecture["texte"] = f"{n} planète(s) lue(s) dans le jeu."
                         construction.noter(f"Lecture des planètes : {n} planète(s).")
                     else:
-                        await construction.passage(secondaire, hote)
+                        lancees = await construction.passage(secondaire, hote)
+                        fonctionnalites.noter_passage("constructions", f"{lancees} construction(s) lancée(s)")
                 except construction.SessionPerdue:
                     echec = True
+                    if not lecture:
+                        fonctionnalites.noter_passage("constructions", "session de jeu perdue, rien fait")
                     construction.etat_lecture["texte"] = "Session de jeu perdue : en attente de la relance automatique."
                     construction.noter("Session de jeu perdue : rien n'a été fait, la relance automatique s'en charge.")
                 except Exception as erreur:  # on réessaiera au prochain passage
@@ -298,10 +310,14 @@ class Ecran:
                     motif = (str(erreur).splitlines() or [""])[0][:120]
                     construction.etat_lecture["texte"] = f"La lecture ou le passage a échoué ({type(erreur).__name__})."
                     construction.noter(f"Échec ({type(erreur).__name__} : {motif}) : rien n'a été cassé, nouvel essai plus tard.")
+                    if not lecture:
+                        fonctionnalites.noter_passage("constructions", f"échec ({type(erreur).__name__}), nouvel essai plus tard")
                 finally:
                     construction.etat_lecture["en_cours"] = False
                     attente = fonctionnalites.delai("constructions")  # tiré au hasard dans l'intervalle réglé
-                    prochain = time.monotonic() + (min(attente, RETOUR_APRES_ECHEC) if echec else attente)
+                    attente = min(attente, RETOUR_APRES_ECHEC) if echec else attente
+                    prochain = time.monotonic() + attente
+                    fonctionnalites.planifier("constructions", attente)
                     if secondaire is not None:
                         with contextlib.suppress(Exception):
                             await secondaire.close()

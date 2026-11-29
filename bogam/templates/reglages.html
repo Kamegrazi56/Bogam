@@ -13,40 +13,62 @@
     {% if message %}<p class="etat connecte">{{ message }}</p>{% endif %}
     {% if erreurs.get("") %}<p class="etat erreur">{{ erreurs[""] | join(" · ") }}</p>{% endif %}
 
-    {% if sec.id == "fonctionnalites" %}
-    <section class="carte" id="fonctionnalites">
-      <h2>Fonctionnalités</h2>
-      <small>Pour chaque fonctionnalité : un interrupteur, et un délai <strong>aléatoire</strong>. Entre deux passages, Bogam attend
-        une durée tirée au hasard entre le minimum et le maximum (en secondes) ; mettez la même valeur pour un délai fixe.
-        Une modification est prise en compte au passage suivant, sans redémarrage.</small>
-      {% if erreurs.get(sec.id) %}
-      <ul class="etat erreur">{% for e in erreurs[sec.id] %}<li>{{ e }}</li>{% endfor %}</ul>
-      <p class="etat erreur">Rien n'a été enregistré.</p>
-      {% endif %}
-      <form method="post" action="/reglages/fonctionnalites">
-        {% for f in fonctions %}
-        <fieldset class="fonction">
-          <legend>{{ f.titre }}</legend>
-          <label class="interrupteur"><input type="checkbox" name="actif-{{ f.id }}" value="1" {% if valeurs["actif-" ~ f.id] %}checked{% endif %}>
-            Allumée</label>
-          <div class="delais">
-            <label for="delai_min-{{ f.id }}">Délai minimum (secondes)</label>
-            <input id="delai_min-{{ f.id }}" name="delai_min-{{ f.id }}" type="number" inputmode="numeric" step="1" min="{{ bornes[0] }}" max="{{ bornes[1] }}" required value="{{ valeurs['delai_min-' ~ f.id] }}">
-            <label for="delai_max-{{ f.id }}">Délai maximum (secondes)</label>
-            <input id="delai_max-{{ f.id }}" name="delai_max-{{ f.id }}" type="number" inputmode="numeric" step="1" min="{{ bornes[0] }}" max="{{ bornes[1] }}" required value="{{ valeurs['delai_max-' ~ f.id] }}">
-          </div>
-          <small>{{ f.aide }}</small>
-        </fieldset>
-        {% endfor %}
+    {% if fonction %}
+    <header class="entete-fonction">
+      <div>
+        <p class="rubrique">{{ fonction.rubrique }}</p>
+        <h2>{{ fonction.titre }}</h2>
+        <p class="intro">{{ fonction.intro }}</p>
+      </div>
+      <form class="carte-fonction{{ ' allumee' if etat_fonction.actif }}" method="post" action="/reglages/fonctionnalites/{{ fonction.id }}" id="carte-fonction">
+        <div class="haut">
+          <label class="bascule"><input type="checkbox" name="actif" value="1" {% if valeurs.actif %}checked{% endif %}>
+            <span class="piste" aria-hidden="true"></span><span class="nom-etat">{{ 'Activée' if valeurs.actif else 'Éteinte' }}</span></label>
+          <span class="badge{{ ' on' if etat_fonction.actif }}">{{ 'Activée' if etat_fonction.actif else 'Éteinte' }}</span>
+        </div>
+        {% if fonction.avec_delai %}
+        <div class="relance">
+          <span>Relancer toutes les</span>
+          <input name="h_min" type="number" inputmode="numeric" min="0" max="24" step="1" required value="{{ valeurs.h_min }}" aria-label="Délai minimum, heures"> <span>h</span>
+          <input name="m_min" type="number" inputmode="numeric" min="0" max="59" step="1" required value="{{ valeurs.m_min }}" aria-label="Délai minimum, minutes"> <span>min&nbsp;à</span>
+          <input name="h_max" type="number" inputmode="numeric" min="0" max="24" step="1" required value="{{ valeurs.h_max }}" aria-label="Délai maximum, heures"> <span>h</span>
+          <input name="m_max" type="number" inputmode="numeric" min="0" max="59" step="1" required value="{{ valeurs.m_max }}" aria-label="Délai maximum, minutes"> <span>min</span>
+        </div>
+        <p class="suivi">Entre deux passages, Bogam attend une durée tirée au hasard entre ces deux bornes.</p>
+        <p class="suivi">{{ suivi }}</p>
+        {% elif lancement_etat %}
+        <p class="suivi">{{ lancement_etat }}</p>
+        {% endif %}
+        {% if erreurs.get("carte") %}
+        <ul class="etat erreur">{% for e in erreurs["carte"] %}<li>{{ e }}</li>{% endfor %}</ul>
+        <p class="etat erreur">Rien n'a été enregistré.</p>
+        {% endif %}
         <button type="submit">Enregistrer</button>
       </form>
-      <form method="post" action="/reglages/fonctionnalites/defaut">
-        <button class="discret" type="submit">Remettre les valeurs par défaut</button>
-      </form>
+    </header>
+    <script>
+      (function () {
+        var carte = document.getElementById('carte-fonction'), c = carte.querySelector('input[name=actif]'), nom = carte.querySelector('.nom-etat');
+        c.addEventListener('change', function () { nom.textContent = c.checked ? 'Activée' : 'Éteinte'; });
+      })();
+    </script>
+    {% endif %}
+
+    {% if sec.id == "lancement" %}
+    <section class="carte">
+      <h3>Serveur à lancer</h3>
+      <p>{% if serveur %}Serveur réglé : <strong>« {{ serveur }} »</strong>.{% else %}Aucun serveur réglé : rien ne sera lancé.{% endif %}
+        <small>Il se règle dans <a href="/reglages?section=compte">Compte principal</a>.</small></p>
+      <small>{{ fonction.aide }}</small>
+    </section>
+    {% elif sec.id == "surveillance" %}
+    <section class="carte">
+      <h3>Comment ça marche</h3>
+      <small>Bogam vérifie que le jeu accepte encore la session. Si elle est perdue (deux constats espacés de 15 secondes), il retourne au lobby et relance
+        le serveur, au plus 3 fois par heure. {{ fonction.aide }}</small>
     </section>
     {% elif sec.id == "constructions" %}
     <section class="carte" id="constructions">
-      <h2>Constructions automatiques</h2>
       <small>Pour chaque planète, indiquez le niveau à atteindre (case vide : pas d'objectif). Bogam améliore, quand la file de
         construction est libre, le premier bâtiment de la liste dont le niveau est sous l'objectif et que le jeu autorise
         tout de suite (ressources suffisantes). Une construction à la fois par file, planètes seulement (pas les lunes).</small>
@@ -63,11 +85,9 @@
 
       {% if matrice.groupes %}
       <form method="post" action="/reglages/constructions" id="form-constructions">
-        <label class="interrupteur"><input type="checkbox" name="actif" value="1" {% if obj.actif %}checked{% endif %}>
-          Constructions automatiques allumées <small>(éteint : Bogam ne construit rien, sur aucune planète)</small></label>
         <p class="legende"><span class="cible">18 → 20</span> = niveau actuel → objectif à atteindre. <strong>+1</strong> sous une case : objectif +1
           (niveau actuel + 1 si aucun objectif) ; <strong>−</strong> : objectif −1 (efface l'objectif quand il rejoint le niveau actuel) ;
-          <strong>+1</strong> devant un bâtiment : toutes les planètes. Rien n'est enregistré avant <em>Enregistrer</em>.</p>
+          <strong>+1</strong> devant un bâtiment : toutes les planètes. Rien n'est enregistré avant <em>Enregistrer</em> (l'interrupteur et le délai se règlent dans la carte en haut de la page).</p>
         <div class="defile">
           <table class="matrice">
             <thead>
@@ -207,10 +227,27 @@
   .interrupteur input { width: auto; flex: none; }
   .interrupteur small { font-weight: 400; color: var(--discret); }
   .journal { padding-left: 1.1rem; }
-  .fonction { border: 1px solid var(--bordure); border-radius: 10px; margin: .8rem 0; padding: .4rem 1rem .8rem; }
-  .fonction legend { padding: 0 .4rem; font-weight: 700; color: var(--accent); }
-  .delais { display: grid; grid-template-columns: max-content minmax(6rem, 10rem); gap: .3rem .8rem; align-items: center; margin: .4rem 0; }
-  .delais label { margin: 0; }
+  .entete-fonction { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 440px); gap: 1.6rem; align-items: start; margin-bottom: 1.2rem; }
+  .rubrique { margin: 0 0 .3rem; font-size: .72rem; letter-spacing: .16em; text-transform: uppercase; font-weight: 700; color: var(--encours); }
+  .entete-fonction h2 { font-size: 1.9rem; letter-spacing: .04em; text-transform: uppercase; }
+  .intro { color: var(--discret); margin: .4rem 0 0; }
+  .carte-fonction { background: var(--champ); border: 1px solid var(--bordure); border-radius: 12px; padding: 1rem 1.1rem; }
+  .carte-fonction.allumee { border-color: var(--accent); box-shadow: 0 0 18px rgba(140, 225, 194, .12); }
+  .carte-fonction .haut { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+  .carte-fonction label.bascule { display: flex; align-items: center; gap: .7rem; margin: 0; color: var(--texte); font-weight: 600; cursor: pointer; }
+  .bascule input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .bascule .piste { width: 2.8rem; height: 1.5rem; border-radius: 999px; background: var(--bordure); position: relative; flex: none; transition: background .15s; }
+  .bascule .piste::after { content: ""; position: absolute; top: .2rem; left: .2rem; width: 1.1rem; height: 1.1rem; border-radius: 50%; background: var(--texte); transition: transform .15s; }
+  .bascule input:checked + .piste { background: var(--accent); }
+  .bascule input:checked + .piste::after { transform: translateX(1.3rem); background: var(--sur-accent); }
+  .bascule input:focus-visible + .piste { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .badge { font-size: .7rem; letter-spacing: .12em; text-transform: uppercase; font-weight: 700; padding: .2rem .7rem; border-radius: 999px; border: 1px solid var(--bordure); color: var(--discret); }
+  .badge.on { border-color: var(--accent); color: var(--accent); }
+  .relance { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .5rem; margin: .9rem 0 .2rem; color: var(--discret); }
+  .relance input { width: 4.2rem; text-align: left; }
+  .suivi { margin: .6rem 0 0; font-size: .85rem; color: var(--discret); }
+  .carte-fonction button { margin-top: .8rem; }
+  @media (max-width: 900px) { .entete-fonction { grid-template-columns: 1fr; } }
   .contenu-reglages .carte { margin-top: 0; }
   .contenu-reglages > .etat { margin-top: 0; }
   @media (max-width: 700px) {

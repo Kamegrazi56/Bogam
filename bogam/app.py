@@ -151,31 +151,32 @@ async def ecran_flux(websocket: WebSocket):
 # --- Onglet « Réglages » : fichiers JSON modifiables ---------------------------------
 
 
-SECTION_CONSTRUCTIONS = {"id": "constructions", "titre": "Constructions"}
-SECTION_FONCTIONNALITES = {"id": "fonctionnalites", "titre": "Fonctionnalités"}
+SECTIONS_FONCTIONS = {f["id"]: f for f in fonctionnalites.FONCTIONNALITES}  # chaque fonctionnalité a sa page de réglages
 
 
 def _page_reglages(request: Request, saisies: dict | None = None, erreurs: dict | None = None,
                    message: str = "", code: int = 200, actif: str = ""):
     """`saisies` : ce que l'utilisateur vient de taper (gardé à l'écran si refusé).
     `actif` : section affichée à droite (la première si elle est vide ou inconnue)."""
-    menu = [*reglages.SECTIONS, SECTION_FONCTIONNALITES, SECTION_CONSTRUCTIONS]
+    menu = [*reglages.SECTIONS, *fonctionnalites.FONCTIONNALITES]
     ids = [sec["id"] for sec in menu]
     actif = actif if actif in ids else ids[0]
     contexte = {"onglet": "reglages", "menu": menu, "actif": actif, "erreurs": erreurs or {}, "message": message}
-    if actif == "fonctionnalites":
-        contexte.update(
-            sec=SECTION_FONCTIONNALITES, fonctions=fonctionnalites.FONCTIONNALITES, bornes=(fonctionnalites.DELAI_MIN, fonctionnalites.DELAI_MAX),
-            valeurs=(saisies or {}).get("fonctionnalites") or fonctionnalites.saisie_depuis(fonctionnalites.etats()),
+    if actif in SECTIONS_FONCTIONS:
+        f = SECTIONS_FONCTIONS[actif]
+        contexte.update(  # la carte (interrupteur + délais) : ce qui vient d'être tapé est gardé si c'était refusé
+            sec=f, fonction=f, valeurs=(saisies or {}).get("carte") or fonctionnalites.valeurs_formulaire(actif),
+            etat_fonction=fonctionnalites.etat(actif), suivi=fonctionnalites.texte_suivi(actif),
+            lancement_etat=ecran.lancement_etat, serveur=reglages.serveur(),
         )
-    elif actif == "constructions":
+    if actif == "constructions":
         cat, obj = construction.catalogue(), construction.objectifs()
         saisie = (saisies or {}).get("constructions") or {}
         contexte.update(
-            sec=SECTION_CONSTRUCTIONS, cat=cat, obj=obj, matrice=construction.matrice(cat, obj["planetes"], saisie),
+            cat=cat, obj=obj, matrice=construction.matrice(cat, obj["planetes"], saisie),
             journal=construction.journal, lecture=construction.etat_lecture, jeu_ouvert=bool(ecran.actif and ecran.hote_jeu),
         )
-    else:
+    elif actif not in SECTIONS_FONCTIONS:
         section_active = next(sec for sec in reglages.SECTIONS if sec["id"] == actif)
         contexte["sec"] = {**section_active, "valeurs": (saisies or {}).get(actif) or reglages.valeurs(actif)}
     return modeles.TemplateResponse(request, "reglages.html", contexte, status_code=code)
@@ -191,22 +192,20 @@ def page_reglages(request: Request, ok: str = "", section: str = ""):
     return _page_reglages(request, message=texte, actif=section)
 
 
-@app.post("/reglages/fonctionnalites")
-async def enregistrer_fonctionnalites(request: Request):
+@app.post("/reglages/fonctionnalites/{fonction_id}")
+async def enregistrer_fonctionnalite(request: Request, fonction_id: str):
+    """Enregistre la carte d'une fonctionnalité (interrupteur et délais), depuis la page de cette fonctionnalité."""
+    try:
+        fonctionnalites.fonctionnalite(fonction_id)
+    except reglages.ErreurReglages:
+        return _page_reglages(request, erreurs={"": ["Fonctionnalité inconnue."]}, code=404)
     formulaire = await request.form()
     saisie = {k: str(v) for k, v in formulaire.items()}
     try:
-        fonctionnalites.enregistrer(saisie)
+        fonctionnalites.enregistrer(fonction_id, saisie)
     except reglages.ErreurReglages as e:
-        return _page_reglages(request, saisies={"fonctionnalites": saisie}, erreurs={"fonctionnalites": e.messages},
-                              code=400, actif="fonctionnalites")
-    return RedirectResponse("/reglages?section=fonctionnalites&ok=enregistre", status_code=303)
-
-
-@app.post("/reglages/fonctionnalites/defaut")
-def fonctionnalites_par_defaut():
-    fonctionnalites.restaurer_defaut()
-    return RedirectResponse("/reglages?section=fonctionnalites&ok=defaut", status_code=303)
+        return _page_reglages(request, saisies={"carte": saisie}, erreurs={"carte": e.messages}, code=400, actif=fonction_id)
+    return RedirectResponse(f"/reglages?section={fonction_id}&ok=enregistre", status_code=303)
 
 
 @app.post("/reglages/constructions/lire")
@@ -220,8 +219,10 @@ def lire_les_planetes():
 async def enregistrer_constructions(request: Request):
     formulaire = await request.form()
     saisie = {k: str(v) for k, v in formulaire.items() if k.startswith("niveau-")}
+    # L'interrupteur se règle dans la carte en haut de la page : enregistrer le tableau ne le change pas.
+    actif = formulaire.get("actif") == "1" if "actif" in formulaire else construction.objectifs()["actif"]
     try:
-        construction.enregistrer_objectifs(formulaire.get("actif") == "1", saisie)
+        construction.enregistrer_objectifs(actif, saisie)
     except reglages.ErreurReglages as e:
         return _page_reglages(request, saisies={"constructions": saisie}, erreurs={"constructions": e.messages},
                               code=400, actif="constructions")
