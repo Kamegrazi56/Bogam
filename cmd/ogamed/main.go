@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"github.com/alaingilbert/ogame/pkg/batiments"
+	"github.com/alaingilbert/ogame/pkg/colonisation"
 	"github.com/alaingilbert/ogame/pkg/compte"
 	"github.com/alaingilbert/ogame/pkg/device"
 	"github.com/alaingilbert/ogame/pkg/ecran"
@@ -321,6 +322,16 @@ func start(ctx context.Context, c *cli.Command) error {
 	}, gardien.Dort)
 	formes.Routes(e)
 	go formes.Lancer(ctx.Done())
+	// Tâche Colonisation : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas allumé et
+	// que la planète de départ et les zones ne sont pas choisies ; n'envoie rien pendant le sommeil.
+	colonisations := colonisation.New(reglages, func() colonisation.Jeu {
+		if b := comptes.Bot(); b != nil {
+			return colonisation.JeuOgame{Bot: b}
+		}
+		return nil
+	}, gardien.Dort)
+	colonisations.Routes(e)
+	go colonisations.Lancer(ctx.Done())
 	e.GET("/", wrapper.HomeHandler)
 	e.GET("/tasks", wrapper.TasksHandler)
 

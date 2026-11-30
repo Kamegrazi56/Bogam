@@ -34,7 +34,7 @@ func TestToutesLesTachesDuCatalogueSontDesactiveesParDefaut(t *testing.T) {
 		if r.Actif(s.Cle) {
 			t.Errorf("%s actif par défaut", s.Cle)
 		}
-		if s.Disponible && s.Cle != "sommeil" && s.Cle != "batiments" && s.Cle != "formes_de_vie" {
+		if s.Disponible && s.Cle != "sommeil" && s.Cle != "batiments" && s.Cle != "formes_de_vie" && s.Cle != "colonisation" {
 			t.Errorf("%s annoncée disponible alors que rien n'est branché", s.Cle)
 		}
 	}
@@ -234,6 +234,28 @@ func TestFormesDeVieDuCatalogue(t *testing.T) {
 	}
 	for _, mauvais := range []map[string]any{{"tech_11": float64(-1)}, {"batiment_12": float64(101)}, {"intervalle_max": float64(0)}} {
 		if err := r.Enregistrer(Valeurs{"formes_de_vie": mauvais}); err == nil {
+			t.Errorf("%v accepté", mauvais)
+		}
+	}
+}
+
+func TestColonisationDuCatalogue(t *testing.T) {
+	r := New(t.TempDir())
+	if r.Actif("colonisation") || r.Texte("colonisation", "origine") != "" || r.Texte("colonisation", "cibles") != "" {
+		t.Fatalf("tout doit être éteint et sans planète ni zone par défaut : %+v", r.Valeurs()["colonisation"])
+	}
+	if !r.Booleen("colonisation", "position_aleatoire") || r.Entier("colonisation", "planetes_libres") != 0 || r.Entier("colonisation", "slots_libres") != 1 ||
+		r.Entier("colonisation", "temp_min") != -130 || r.Entier("colonisation", "temp_max") != 260 {
+		t.Fatalf("valeurs par défaut inattendues : %+v", r.Valeurs()["colonisation"])
+	}
+	if err := r.Enregistrer(Valeurs{"colonisation": {"actif": true, "origine": "2:179:3", "cibles": "3:150-350:15:2", "temp_min": float64(-250)}}); err != nil {
+		t.Fatal(err)
+	}
+	if !r.Actif("colonisation") || r.Texte("colonisation", "cibles") != "3:150-350:15:2" || r.Entier("colonisation", "temp_min") != -250 {
+		t.Fatalf("valeurs non conservées : %+v", r.Valeurs()["colonisation"])
+	}
+	for _, mauvais := range []map[string]any{{"planetes_libres": float64(-1)}, {"slots_libres": float64(21)}, {"temp_min": float64(-301)}, {"cases_min": float64(-1)}, {"intervalle_max": float64(0)}} {
+		if err := r.Enregistrer(Valeurs{"colonisation": mauvais}); err == nil {
 			t.Errorf("%v accepté", mauvais)
 		}
 	}

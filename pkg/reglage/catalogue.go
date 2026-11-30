@@ -20,9 +20,27 @@ func Catalogue() []Section {
 		{Cle: "cargos", Titre: "Cargos et rapatriement", Description: "Cargos construits au besoin, ressources ramenées vers une planète."},
 		{Cle: "debris", Titre: "Récolte des champs de débris", Description: "Récolte des champs de débris."},
 		{Cle: "farm", Titre: "Farm (attaques de ressources)", Description: "Espionnage puis attaque de cibles."},
-		{Cle: "colonisation", Titre: "Colonisation", Description: "Colonisation de nouvelles planètes."},
+		{Cle: "colonisation", Titre: "Colonisation", Description: "Envoie un vaisseau de colonisation vers une position libre des zones choisies quand le compte peut avoir une planète de plus (selon l'Astrophysique). Utilise les vaisseaux de colonisation déjà présents sur la planète de départ : le robot n'en construit pas et n'abandonne jamais de planète. Dépense de vrais vaisseaux. Rien ne part tant que la planète de départ et les zones ne sont pas choisies.", Disponible: true, Champs: colonisation()},
 		{Cle: "decouverte", Titre: "Découverte", Description: "Envoi de découvertes."},
 		{Cle: "formes_de_vie", Titre: "Formes de vie", Description: "Bâtiments et recherches des formes de vie, montés un par un jusqu'aux niveaux maximum choisis, sur les planètes qui ont une forme de vie. Dépense de vraies ressources. Mettre 0 pour ne pas lancer un bâtiment ou une recherche.", Disponible: true, Champs: formesDeVie()},
+	}
+}
+
+// colonisation : réglages de la tâche « Colonisation ». Les clés doivent rester les mêmes que celles
+// de pkg/colonisation (un test le vérifie).
+func colonisation() []Champ {
+	un, jour, vingt, quinze, cases, tmin, tmax := 1, 1440, 20, 15, 5000, -300, 300
+	return []Champ{
+		{Cle: "origine", Libelle: "Planète de départ", Aide: "Coordonnées G:S:P de la planète d'où part le vaisseau de colonisation, par exemple 3:333:15. Vide = rien n'est envoyé.", Type: Texte, Defaut: "", LongMax: 20},
+		{Cle: "cibles", Libelle: "Zones à coloniser", Aide: "Une ou plusieurs zones séparées par « ; », au format galaxie:systèmes:positions:nombre de planètes voulues dans la zone, par exemple 3:150-350:15:2 ; 1:123:7-9:1. Systèmes et positions : un nombre ou une plage. Vide = rien n'est envoyé.", Type: Texte, Defaut: "", LongMax: 500},
+		{Cle: "planetes_libres", Libelle: "Planètes à laisser libres", Aide: "Nombre d'emplacements de planète que le robot ne prend jamais.", Type: Entier, Defaut: 0, Min: &zero, Max: &quinze},
+		{Cle: "slots_libres", Libelle: "Emplacements de flotte à laisser libres", Aide: "Le robot ne prend jamais ces emplacements, pour garder de la place aux autres flottes.", Type: Entier, Defaut: 1, Min: &zero, Max: &vingt},
+		{Cle: "position_aleatoire", Libelle: "Choisir la position au hasard", Aide: "Oui : position au hasard parmi celles des zones. Non : la plus proche de la planète de départ d'abord.", Type: Booleen, Defaut: true},
+		{Cle: "cases_min", Libelle: "Cases minimum d'une planète qui compte", Aide: "Seules les planètes ayant au moins ce nombre de cases comptent dans le nombre voulu d'une zone. Rien n'est abandonné.", Type: Entier, Defaut: 0, Min: &zero, Max: &cases},
+		{Cle: "temp_min", Libelle: "Température maximale minimum (°C)", Aide: "Seules les planètes dont la température maximale est au moins celle-ci comptent dans une zone.", Type: Entier, Defaut: -130, Min: &tmin, Max: &tmax},
+		{Cle: "temp_max", Libelle: "Température maximale maximum (°C)", Aide: "Seules les planètes dont la température maximale est au plus celle-ci comptent dans une zone.", Type: Entier, Defaut: 260, Min: &tmin, Max: &tmax},
+		{Cle: "intervalle_min", Libelle: "Contrôle au plus tôt (minutes)", Aide: "Délai minimum entre deux passages quand il n'y a rien à envoyer.", Type: Entier, Defaut: 30, Min: &un, Max: &jour},
+		{Cle: "intervalle_max", Libelle: "Contrôle au plus tard (minutes)", Aide: "Délai maximum entre deux passages : le délai exact est tiré au hasard entre les deux.", Type: Entier, Defaut: 60, Min: &un, Max: &jour},
 	}
 }
 
