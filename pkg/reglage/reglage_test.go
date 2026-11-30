@@ -34,7 +34,7 @@ func TestToutesLesTachesDuCatalogueSontDesactiveesParDefaut(t *testing.T) {
 		if r.Actif(s.Cle) {
 			t.Errorf("%s actif par défaut", s.Cle)
 		}
-		if s.Disponible && s.Cle != "sommeil" && s.Cle != "batiments" && s.Cle != "formes_de_vie" && s.Cle != "colonisation" && s.Cle != "decouverte" && s.Cle != "farm" && s.Cle != "debris" && s.Cle != "cargos" && s.Cle != "expeditions" && s.Cle != "defense" {
+		if s.Disponible && s.Cle != "sommeil" && s.Cle != "batiments" && s.Cle != "recherches" && s.Cle != "formes_de_vie" && s.Cle != "colonisation" && s.Cle != "decouverte" && s.Cle != "farm" && s.Cle != "debris" && s.Cle != "cargos" && s.Cle != "expeditions" && s.Cle != "defense" {
 			t.Errorf("%s annoncée disponible alors que rien n'est branché", s.Cle)
 		}
 	}
@@ -301,6 +301,27 @@ func TestFarmDuCatalogue(t *testing.T) {
 	}
 	for _, mauvais := range []map[string]any{{"sondes": float64(0)}, {"vitesse": float64(5)}, {"vitesse": float64(101)}, {"surplus": float64(101)}, {"ressources_min": float64(-1)}, {"slots_libres": float64(21)}, {"intervalle_max": float64(0)}} {
 		if err := r.Enregistrer(Valeurs{"farm": mauvais}); err == nil {
+			t.Errorf("%v accepté", mauvais)
+		}
+	}
+}
+
+func TestRecherchesDuCatalogue(t *testing.T) {
+	r := New(t.TempDir())
+	if r.Actif("recherches") || r.Entier("recherches", "energie") != 0 || r.Entier("recherches", "protection") != 0 {
+		t.Fatalf("tout doit être éteint et à 0 par défaut : %+v", r.Valeurs()["recherches"])
+	}
+	if r.Entier("recherches", "intervalle_min") != 10 || r.Entier("recherches", "intervalle_max") != 20 || r.Texte("recherches", "planete") != "" {
+		t.Fatalf("valeurs par défaut inattendues : %+v", r.Valeurs()["recherches"])
+	}
+	if err := r.Enregistrer(Valeurs{"recherches": {"actif": true, "plasma": float64(12), "planete": "3:333:15"}}); err != nil {
+		t.Fatal(err)
+	}
+	if !r.Actif("recherches") || r.Entier("recherches", "plasma") != 12 || r.Texte("recherches", "planete") != "3:333:15" {
+		t.Fatalf("valeurs non conservées : %+v", r.Valeurs()["recherches"])
+	}
+	for _, mauvais := range []map[string]any{{"plasma": float64(-1)}, {"plasma": float64(101)}, {"intervalle_min": float64(0)}} {
+		if err := r.Enregistrer(Valeurs{"recherches": mauvais}); err == nil {
 			t.Errorf("%v accepté", mauvais)
 		}
 	}

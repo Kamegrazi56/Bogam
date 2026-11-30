@@ -18,6 +18,7 @@ import (
 	"github.com/alaingilbert/ogame/pkg/gameforge/solvers"
 	"github.com/alaingilbert/ogame/pkg/journal"
 	"github.com/alaingilbert/ogame/pkg/ogame"
+	"github.com/alaingilbert/ogame/pkg/recherches"
 	"github.com/alaingilbert/ogame/pkg/reglage"
 	"github.com/alaingilbert/ogame/pkg/sommeil"
 	"github.com/alaingilbert/ogame/pkg/wrapper"
@@ -400,6 +401,16 @@ func start(ctx context.Context, c *cli.Command) error {
 	}, gardien.Dort)
 	decouvertes.Routes(e)
 	go decouvertes.Lancer(ctx.Done())
+	// Tâche Recherches : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas allumé et
+	// qu'aucun niveau maximum n'est choisi ; ne lance rien pendant le sommeil du robot.
+	chercheur := recherches.New(reglages, func() recherches.Jeu {
+		if b := comptes.Bot(); b != nil {
+			return recherches.JeuOgame{Bot: b}
+		}
+		return nil
+	}, gardien.Dort)
+	chercheur.Routes(e)
+	go chercheur.Lancer(ctx.Done())
 	e.GET("/", wrapper.HomeHandler)
 	e.GET("/tasks", wrapper.TasksHandler)
 
