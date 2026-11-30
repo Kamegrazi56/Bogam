@@ -19,10 +19,53 @@ func Catalogue() []Section {
 		{Cle: "expeditions", Titre: "Expéditions", Description: "Envoi d'expéditions."},
 		{Cle: "cargos", Titre: "Cargos et rapatriement", Description: "Cargos construits au besoin, ressources ramenées vers une planète."},
 		{Cle: "debris", Titre: "Récolte des champs de débris", Description: "Récolte des champs de débris."},
-		{Cle: "farm", Titre: "Farm (attaques de ressources)", Description: "Espionnage puis attaque de cibles."},
+		{Cle: "farm", Titre: "Farm (attaques de ressources)", Description: "Parcourt les systèmes de la portée choisie, espionne les joueurs inactifs avec des sondes, puis attaque avec des cargos ceux qui n'ont aucune défense et dont le butin dépasse le minimum. Utilise les sondes et les cargos déjà présents sur la planète de départ : le robot n'en construit pas. N'attaque que des planètes. Dépense de vrais vaisseaux et du carburant. Rien ne part tant que la planète de départ et la portée ne sont pas choisies.", Disponible: true, Champs: farm()},
 		{Cle: "colonisation", Titre: "Colonisation", Description: "Envoie un vaisseau de colonisation vers une position libre des zones choisies quand le compte peut avoir une planète de plus (selon l'Astrophysique). Utilise les vaisseaux de colonisation déjà présents sur la planète de départ : le robot n'en construit pas et n'abandonne jamais de planète. Dépense de vrais vaisseaux. Rien ne part tant que la planète de départ et les zones ne sont pas choisies.", Disponible: true, Champs: colonisation()},
 		{Cle: "decouverte", Titre: "Découverte", Description: "Envoie des vaisseaux « Rechercher des formes de vie » (pour gagner des artefacts) depuis la planète de départ, système par système, du plus proche au plus lointain. Un seul vaisseau part par position (le jeu ne laisse pas choisir), et le jeu bloque ensuite la même position plusieurs jours. Dépense de vraies ressources. Rien ne part tant que la planète de départ n'est pas choisie.", Disponible: true, Champs: decouverte()},
 		{Cle: "formes_de_vie", Titre: "Formes de vie", Description: "Bâtiments et recherches des formes de vie, montés un par un jusqu'aux niveaux maximum choisis, sur les planètes qui ont une forme de vie. Dépense de vraies ressources. Mettre 0 pour ne pas lancer un bâtiment ou une recherche.", Disponible: true, Champs: formesDeVie()},
+	}
+}
+
+// farm : réglages de la tâche « Farm (attaques de ressources) ». Les clés doivent rester les mêmes
+// que celles de pkg/farm (un test le vérifie).
+func farm() []Champ {
+	un, jour, vingt, cinquante, cinqcents, mille, gros, rang, cargos := 1, 1440, 20, 50, 500, 1000, 2000000000, 100000, 100000
+	dix, cent := 10, 100
+	semaine := 7 * 1440
+	return []Champ{
+		{Cle: "origine", Libelle: "Planète de départ", Aide: "Coordonnées G:S:P de la planète d'où partent les sondes et les cargos, par exemple 3:333:15. Vide = rien n'est envoyé.", Type: Texte, Defaut: "", LongMax: 20},
+		{Cle: "portee", Libelle: "Portée du scan", Aide: "Une ou plusieurs plages de systèmes séparées par « ; », au format galaxie:début-fin, par exemple 2:360-420 ; 3:100-120. Un seul système : 2:360. Vide = rien n'est envoyé.", Type: Texte, Defaut: "", LongMax: 500},
+		{Cle: "exclure", Libelle: "À ne pas toucher", Aide: "Systèmes (G:S) ou planètes (G:S:P) à ne jamais viser, séparés par des virgules, par exemple 3:3 , 3:3:3.", Type: Texte, Defaut: "", LongMax: 500},
+		{Cle: "sondes", Libelle: "Sondes par espionnage", Aide: "Nombre de sondes envoyées sur chaque cible. Si le rapport est incomplet, le robot recommence avec 3 fois puis 9 fois plus de sondes.", Type: Entier, Defaut: 10, Min: &un, Max: &mille},
+		{Cle: "cibles_par_passage", Libelle: "Cibles espionnées par passage", Aide: "Nombre maximum de cibles espionnées à chaque passage, avant de passer aux attaques.", Type: Entier, Defaut: 30, Min: &un, Max: &cinqcents},
+		{Cle: "garder_rapport", Libelle: "Validité d'un rapport (minutes)", Aide: "Un rapport plus vieux n'est plus utilisé : la cible est espionnée de nouveau.", Type: Entier, Defaut: 180, Min: &un, Max: &semaine},
+		{Cle: "ressources_min", Libelle: "Ressources minimum du butin", Aide: "Une cible n'est attaquée que si son butin (métal + cristal + deutérium) dépasse ce nombre.", Type: Entier, Defaut: 1000000, Min: &zero, Max: &gros},
+		{Cle: "rang_max", Libelle: "Rang du joueur : pas plus loin que (0 = sans limite)", Aide: "Les joueurs classés au-delà de ce rang ne sont pas visés (le rang 1 est le meilleur).", Type: Entier, Defaut: 500, Min: &zero, Max: &rang},
+		{Cle: "duree_vol_max", Libelle: "Durée de vol maximum (minutes, 0 = sans limite)", Aide: "Une cible trop loin pour cette durée n'est pas attaquée.", Type: Entier, Defaut: 120, Min: &zero, Max: &jour},
+		{Cle: "vitesse", Libelle: "Vitesse des cargos (%)", Aide: "10 à 100, par pas de 10.", Type: Entier, Defaut: 100, Min: &dix, Max: &cent},
+		{Cle: "grands_cargos", Libelle: "Attaquer avec des grands transporteurs", Aide: "Oui : grands transporteurs. Non : petits transporteurs.", Type: Booleen, Defaut: true},
+		{Cle: "cargos_garder", Libelle: "Cargos à garder sur la planète", Aide: "Nombre de cargos que le robot n'envoie jamais.", Type: Entier, Defaut: 0, Min: &zero, Max: &cargos},
+		{Cle: "cargos_min", Libelle: "Cargos minimum par attaque", Aide: "Si la planète n'a pas assez de cargos pour tout le butin, elle en envoie quand même ce qu'elle a, à condition d'en avoir au moins ce nombre.", Type: Entier, Defaut: 25, Min: &un, Max: &cargos},
+		{Cle: "surplus", Libelle: "Cargos en plus (%)", Aide: "Marge ajoutée au nombre de cargos nécessaire pour porter le butin.", Type: Entier, Defaut: 10, Min: &zero, Max: &cent},
+		{Cle: "max_slots", Libelle: "Attaques en vol au maximum", Aide: "Nombre maximum d'attaques de cette tâche en vol en même temps (aller et retour).", Type: Entier, Defaut: 18, Min: &un, Max: &cinquante},
+		{Cle: "slots_libres", Libelle: "Emplacements de flotte à laisser libres", Aide: "Le robot ne prend jamais ces emplacements, pour garder de la place aux autres flottes.", Type: Entier, Defaut: 1, Min: &zero, Max: &vingt},
+		{Cle: "intervalle_min", Libelle: "Contrôle au plus tôt (minutes)", Aide: "Délai minimum entre deux passages quand il n'y a rien à faire.", Type: Entier, Defaut: 30, Min: &un, Max: &jour},
+		{Cle: "intervalle_max", Libelle: "Contrôle au plus tard (minutes)", Aide: "Délai maximum entre deux passages : le délai exact est tiré au hasard entre les deux.", Type: Entier, Defaut: 60, Min: &un, Max: &jour},
+	}
+}
+
+// debris : réglages de la tâche « Récolte des champs de débris ». Les clés doivent rester les mêmes
+// que celles de pkg/debris (un test le vérifie).
+func debris() []Champ {
+	un, jour, vingt, enorme := 1, 1440, 20, 2000000000
+	return []Champ{
+		{Cle: "champs_propres", Libelle: "Récolter les champs de débris de mes planètes", Aide: "Oui : des recycleurs partent vers le champ de débris de chaque planète du compte (depuis la lune si elle en a, sinon la planète).", Type: Booleen, Defaut: true},
+		{Cle: "espace_profond", Libelle: "Récolter l'espace profond", Aide: "Oui : des éclaireurs partent vers le champ de débris des expéditions (position 16) des systèmes où vous avez une planète.", Type: Booleen, Defaut: true},
+		{Cle: "min_propres", Libelle: "Ressources minimum d'un champ de débris de planète", Aide: "Un champ n'est récolté que si métal + cristal + deutérium atteint ce nombre.", Type: Entier, Defaut: 300, Min: &zero, Max: &enorme},
+		{Cle: "min_espace_profond", Libelle: "Ressources minimum de l'espace profond", Aide: "Le champ de l'espace profond n'est récolté que si métal + cristal + deutérium atteint ce nombre.", Type: Entier, Defaut: 50000, Min: &zero, Max: &enorme},
+		{Cle: "slots_libres", Libelle: "Emplacements de flotte à laisser libres", Aide: "Le robot ne prend jamais ces emplacements, pour garder de la place aux autres flottes.", Type: Entier, Defaut: 1, Min: &zero, Max: &vingt},
+		{Cle: "intervalle_min", Libelle: "Contrôle au plus tôt (minutes)", Aide: "Délai minimum entre deux passages.", Type: Entier, Defaut: 30, Min: &un, Max: &jour},
+		{Cle: "intervalle_max", Libelle: "Contrôle au plus tard (minutes)", Aide: "Délai maximum entre deux passages : le délai exact est tiré au hasard entre les deux.", Type: Entier, Defaut: 60, Min: &un, Max: &jour},
 	}
 }
 

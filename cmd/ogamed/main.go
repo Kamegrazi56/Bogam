@@ -9,6 +9,7 @@ import (
 	"github.com/alaingilbert/ogame/pkg/decouverte"
 	"github.com/alaingilbert/ogame/pkg/device"
 	"github.com/alaingilbert/ogame/pkg/ecran"
+	"github.com/alaingilbert/ogame/pkg/farm"
 	"github.com/alaingilbert/ogame/pkg/formesdevie"
 	"github.com/alaingilbert/ogame/pkg/gameforge/solvers"
 	"github.com/alaingilbert/ogame/pkg/journal"
@@ -323,6 +324,16 @@ func start(ctx context.Context, c *cli.Command) error {
 	}, gardien.Dort)
 	formes.Routes(e)
 	go formes.Lancer(ctx.Done())
+	// Tâche Farm : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas allumé et que la
+	// planète de départ et la portée ne sont pas choisies ; n'envoie rien pendant le sommeil du robot.
+	farms := farm.New(reglages, func() farm.Jeu {
+		if b := comptes.Bot(); b != nil {
+			return farm.JeuOgame{Bot: b}
+		}
+		return nil
+	}, gardien.Dort)
+	farms.Routes(e)
+	go farms.Lancer(ctx.Done())
 	// Tâche Colonisation : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas allumé et
 	// que la planète de départ et les zones ne sont pas choisies ; n'envoie rien pendant le sommeil.
 	colonisations := colonisation.New(reglages, func() colonisation.Jeu {

@@ -34,7 +34,7 @@ func TestToutesLesTachesDuCatalogueSontDesactiveesParDefaut(t *testing.T) {
 		if r.Actif(s.Cle) {
 			t.Errorf("%s actif par défaut", s.Cle)
 		}
-		if s.Disponible && s.Cle != "sommeil" && s.Cle != "batiments" && s.Cle != "formes_de_vie" && s.Cle != "colonisation" && s.Cle != "decouverte" {
+		if s.Disponible && s.Cle != "sommeil" && s.Cle != "batiments" && s.Cle != "formes_de_vie" && s.Cle != "colonisation" && s.Cle != "decouverte" && s.Cle != "farm" {
 			t.Errorf("%s annoncée disponible alors que rien n'est branché", s.Cle)
 		}
 	}
@@ -278,6 +278,29 @@ func TestDecouverteDuCatalogue(t *testing.T) {
 	}
 	for _, mauvais := range []map[string]any{{"max_slots": float64(0)}, {"max_slots": float64(21)}, {"slots_libres": float64(-1)}, {"max_echecs": float64(0)}, {"intervalle_max": float64(0)}} {
 		if err := r.Enregistrer(Valeurs{"decouverte": mauvais}); err == nil {
+			t.Errorf("%v accepté", mauvais)
+		}
+	}
+}
+
+func TestFarmDuCatalogue(t *testing.T) {
+	r := New(t.TempDir())
+	if r.Actif("farm") || r.Texte("farm", "origine") != "" || r.Texte("farm", "portee") != "" {
+		t.Fatalf("tout doit être éteint et sans planète ni portée par défaut : %+v", r.Valeurs()["farm"])
+	}
+	if r.Entier("farm", "sondes") != 10 || r.Entier("farm", "ressources_min") != 1000000 || r.Entier("farm", "duree_vol_max") != 120 ||
+		r.Entier("farm", "vitesse") != 100 || !r.Booleen("farm", "grands_cargos") || r.Entier("farm", "slots_libres") != 1 ||
+		r.Entier("farm", "intervalle_min") != 30 || r.Entier("farm", "intervalle_max") != 60 {
+		t.Fatalf("valeurs par défaut inattendues : %+v", r.Valeurs()["farm"])
+	}
+	if err := r.Enregistrer(Valeurs{"farm": {"actif": true, "origine": "2:396:4", "portee": "2:360-420", "ressources_min": float64(500000)}}); err != nil {
+		t.Fatal(err)
+	}
+	if !r.Actif("farm") || r.Texte("farm", "portee") != "2:360-420" || r.Entier("farm", "ressources_min") != 500000 {
+		t.Fatalf("valeurs non conservées : %+v", r.Valeurs()["farm"])
+	}
+	for _, mauvais := range []map[string]any{{"sondes": float64(0)}, {"vitesse": float64(5)}, {"vitesse": float64(101)}, {"surplus": float64(101)}, {"ressources_min": float64(-1)}, {"slots_libres": float64(21)}, {"intervalle_max": float64(0)}} {
+		if err := r.Enregistrer(Valeurs{"farm": mauvais}); err == nil {
 			t.Errorf("%v accepté", mauvais)
 		}
 	}
