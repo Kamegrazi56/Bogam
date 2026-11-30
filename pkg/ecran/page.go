@@ -1,0 +1,102 @@
+package ecran
+
+const page = `<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bogam – Écran</title>
+<style>
+ body{font-family:system-ui,sans-serif;background:#0f1722;color:#e6edf5;margin:0;padding:24px}
+ main{max-width:1320px;margin:0 auto;background:#182233;border-radius:12px;padding:24px}
+ h1{font-size:1.3rem;margin:0 0 4px} p.sub{margin:0 0 16px;color:#9fb0c6;font-size:.9rem}
+ nav a{color:#7fb2f5;margin-right:14px;font-size:.9rem}
+ button{padding:10px 16px;border:0;border-radius:8px;background:#2f7de1;color:#fff;font-size:.95rem;cursor:pointer;margin:0 8px 8px 0}
+ button.s{background:#33445f} button:disabled{opacity:.6;cursor:wait}
+ #etat{margin:8px 0 12px;font-size:.95rem}
+ .ok{color:#5fd38d}.ko{color:#ff7b7b}.att{color:#f1c40f}
+ #ecran{display:block;width:100%;height:auto;background:#070e18;border-radius:8px;outline:2px solid transparent;cursor:default}
+ #ecran:focus{outline-color:#2f7de1}
+ small{color:#9fb0c6;display:block;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+ <nav><a href="/compte">Compte</a><a href="/ecran">Écran</a></nav>
+ <h1>Écran</h1>
+ <p class="sub">Voir le navigateur de Bogam et le piloter à la main (connexion, captcha).</p>
+ <div id="boutons">
+  <button id="ouvrir">Ouvrir le navigateur</button>
+  <button id="reprendre" class="s" hidden>Utiliser cette connexion pour le robot</button>
+  <button id="fermer" class="s" hidden>Fermer le navigateur</button>
+ </div>
+ <div id="etat" role="status"></div>
+ <canvas id="ecran" tabindex="0" width="1280" height="720" hidden></canvas>
+ <small id="aide" hidden>Cliquez sur l'image pour donner la main au clavier. Le collage (Ctrl+V) est pris en compte.
+ Une fois connecté dans le jeu, cliquez sur « Utiliser cette connexion pour le robot ».</small>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const toile = $('ecran'), ctx = toile.getContext('2d');
+let socket = null, ouvert = false;
+const H = {'X-Bogam':'1'};
+function dire(t, c){ $('etat').textContent = t; $('etat').className = c || ''; }
+function montrer(actif){
+  ouvert = actif;
+  $('ouvrir').hidden = actif; $('fermer').hidden = !actif; $('reprendre').hidden = !actif;
+  toile.hidden = !actif; $('aide').hidden = !actif;
+}
+async function api(chemin, methode){
+  const r = await fetch(chemin, {method: methode || 'GET', headers: H});
+  let j = {}; try { j = await r.json(); } catch(_) {}
+  if (!r.ok) throw new Error(j.error || 'Erreur.');
+  return j;
+}
+function envoyer(m){ if (socket && socket.readyState === 1) socket.send(JSON.stringify(m)); }
+function flux(){
+  if (socket) socket.close();
+  socket = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ecran/flux');
+  socket.binaryType = 'blob';
+  socket.onopen = () => dire('Écran en direct.', 'ok');
+  socket.onmessage = async ev => {
+    const img = await createImageBitmap(ev.data);
+    if (toile.width !== img.width || toile.height !== img.height) { toile.width = img.width; toile.height = img.height; }
+    ctx.drawImage(img, 0, 0);
+  };
+  socket.onclose = async () => {
+    try { const s = await api('/ecran/api'); montrer(s.actif); if (s.actif) { dire('Flux interrompu, reconnexion…', 'att'); setTimeout(flux, 1500); } else dire(s.error || 'Navigateur fermé.', s.error ? 'ko' : ''); }
+    catch(_) { dire('Le service ne répond pas.', 'ko'); }
+  };
+}
+$('ouvrir').onclick = async () => {
+  $('ouvrir').disabled = true; dire('Ouverture du navigateur…', 'att');
+  try { await api('/ecran/api/demarrer', 'POST'); montrer(true); flux(); }
+  catch(e){ dire(e.message, 'ko'); }
+  $('ouvrir').disabled = false;
+};
+$('fermer').onclick = async () => { try { await api('/ecran/api/arreter', 'POST'); } catch(_) {} montrer(false); dire('Navigateur fermé.'); };
+$('reprendre').onclick = async () => {
+  $('reprendre').disabled = true; dire('Reprise de la connexion par le robot…', 'att');
+  try { await api('/ecran/api/reprendre', 'POST'); dire("Le robot se reconnecte avec cette session. Suivre l'état sur la page Compte.", "ok"); }
+  catch(e){ dire(e.message, 'ko'); }
+  $('reprendre').disabled = false;
+};
+function pos(ev){ const r = toile.getBoundingClientRect(); return {x:(ev.clientX-r.left)*toile.width/r.width, y:(ev.clientY-r.top)*toile.height/r.height}; }
+const B = ['left','middle','right'];
+const mods = ev => (ev.altKey?1:0)|(ev.ctrlKey?2:0)|(ev.metaKey?4:0)|(ev.shiftKey?8:0);
+toile.addEventListener('mousedown', ev => { toile.focus(); envoyer({t:'mouse',type:'mousePressed',...pos(ev),button:B[ev.button]||'left',clicks:ev.detail||1,mods:mods(ev)}); ev.preventDefault(); });
+toile.addEventListener('mouseup', ev => { envoyer({t:'mouse',type:'mouseReleased',...pos(ev),button:B[ev.button]||'left',clicks:ev.detail||1,mods:mods(ev)}); ev.preventDefault(); });
+let dernierMvt = 0;
+toile.addEventListener('mousemove', ev => { const n = Date.now(); if (n - dernierMvt < 50) return; dernierMvt = n; envoyer({t:'mouse',type:'mouseMoved',...pos(ev),button:'none',mods:mods(ev)}); });
+toile.addEventListener('wheel', ev => { envoyer({t:'wheel',...pos(ev),dx:ev.deltaX,dy:ev.deltaY,mods:mods(ev)}); ev.preventDefault(); }, {passive:false});
+toile.addEventListener('contextmenu', ev => ev.preventDefault());
+function touche(type){ return ev => {
+  if ((ev.ctrlKey||ev.metaKey) && ev.key.toLowerCase()==='v') return; // le collage passe par l'évènement « paste »
+  envoyer({t:'key',type,key:ev.key,code:ev.code,mods:mods(ev)}); ev.preventDefault(); }; }
+toile.addEventListener('keydown', touche('keyDown'));
+toile.addEventListener('keyup', touche('keyUp'));
+toile.addEventListener('paste', ev => { const t = ev.clipboardData.getData('text'); if (t) envoyer({t:'paste',text:t}); ev.preventDefault(); });
+(async () => { try { const s = await api('/ecran/api'); montrer(s.actif); if (s.actif) flux(); else dire(s.error || '', s.error ? 'ko' : ''); } catch(_) {} })();
+</script>
+</body>
+</html>`

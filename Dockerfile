@@ -12,7 +12,7 @@ RUN CGO_ENABLED=0 go build -o /out/ogamed ./cmd/ogamed \
 FROM debian:bookworm-slim
 LABEL org.opencontainers.image.source="https://github.com/Kamegrazi56/Bogam"
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates \
+    && apt-get install -y --no-install-recommends ca-certificates chromium fonts-liberation \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /out/ogamed /out/ogamed-tbot /usr/local/bin/
 
@@ -26,6 +26,8 @@ ENV OGAMED_HOST=0.0.0.0 \
     CORS_ENABLED=true
 # Le compte saisi dans la page /compte est enregistré dans /data (volume à conserver).
 ENV BOGAM_DATA_DIR=/data
+# Navigateur de l'onglet Écran (page /ecran) : ouvert seulement à la demande ; son profil est dans /data/navigateur.
+ENV BOGAM_CHROMIUM=chromium
 RUN mkdir -p /data && chmod 700 /data
 VOLUME /data
 EXPOSE 1020

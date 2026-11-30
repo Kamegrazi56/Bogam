@@ -25,6 +25,8 @@ type Config struct {
 	Language string `json:"language"`
 	Username string `json:"username"`
 	Password string `json:"password,omitempty"`
+	// Jeton : session reprise depuis l'onglet Écran. Jamais enregistré ni renvoyé à la page.
+	Jeton string `json:"-"`
 }
 
 // Factory crée le robot (et tente la connexion) pour un compte donné.
@@ -175,6 +177,22 @@ func (m *Manager) connecterLocked() {
 	}()
 }
 
+// ConnecterAvecJeton reconnecte le robot avec la session d'un navigateur (onglet Écran),
+// pour le compte déjà enregistré. Le jeton n'est gardé qu'en mémoire.
+func (m *Manager) ConnecterAvecJeton(jeton string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.has {
+		return errors.New("Enregistrez d'abord le serveur et le compte dans la page Compte.")
+	}
+	if jeton == "" {
+		return errors.New("Aucune session à reprendre.")
+	}
+	m.cfg.Jeton = jeton
+	m.connecterLocked()
+	return nil
+}
+
 // Enregistrer valide, sauvegarde puis lance la connexion.
 func (m *Manager) Enregistrer(c Config) error {
 	m.mu.Lock()
@@ -188,6 +206,7 @@ func (m *Manager) Enregistrer(c Config) error {
 	if err := m.enregistrer(c); err != nil {
 		return errors.New("Impossible d'enregistrer le compte dans le dossier de données.")
 	}
+	c.Jeton = ""
 	m.cfg, m.has = c, true
 	m.connecterLocked()
 	return nil
@@ -242,7 +261,7 @@ func (m *Manager) Middleware() echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
 			p := c.Request().URL.Path
-			if p == "/compte" || strings.HasPrefix(p, "/compte/") {
+			if p == "/compte" || strings.HasPrefix(p, "/compte/") || p == "/ecran" || strings.HasPrefix(p, "/ecran/") {
 				return next(c)
 			}
 			if b := m.Bot(); b != nil {

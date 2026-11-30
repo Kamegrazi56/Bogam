@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"github.com/alaingilbert/ogame/pkg/compte"
 	"github.com/alaingilbert/ogame/pkg/device"
+	"github.com/alaingilbert/ogame/pkg/ecran"
 	"github.com/alaingilbert/ogame/pkg/gameforge/solvers"
 	"github.com/alaingilbert/ogame/pkg/wrapper"
 	"github.com/labstack/echo/v4"
@@ -214,6 +215,7 @@ func start(ctx context.Context, c *cli.Command) error {
 			Universe:       cfg.Universe,
 			Username:       cfg.Username,
 			Password:       cfg.Password,
+			BearerToken:    cfg.Jeton,
 			Lang:           cfg.Language,
 			AutoLogin:      true,
 			Proxy:          proxyAddr,
@@ -268,6 +270,7 @@ func start(ctx context.Context, c *cli.Command) error {
 	e.HidePort = true
 	e.Debug = false
 	comptes.Routes(e)
+	ecran.New(compte.DossierDonnees(), comptes.ConnecterAvecJeton).Routes(e)
 	e.GET("/", wrapper.HomeHandler)
 	e.GET("/tasks", wrapper.TasksHandler)
 

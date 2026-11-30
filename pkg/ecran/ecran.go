@@ -1,0 +1,431 @@
+// Package ecran : onglet « Écran » de Bogam. Un Chromium sans fenêtre tourne dans le conteneur ;
+// ses images sont envoyées en continu à la page (WebSocket) et les clics, la molette et le clavier
+// faits sur l'image sont rejoués dans ce navigateur. Sert à passer un captcha ou à se connecter à la main.
+// Le profil du navigateur est gardé dans le dossier de données : la connexion survit au redémarrage.
+package ecran
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/gorilla/websocket"
+	"github.com/labstack/echo/v4"
+)
+
+const (
+	urlLobby     = "https://lobby.ogame.gameforge.com/"
+	nomCookieJWT = "gf-token-production"
+)
+
+// Reprise est appelée avec le jeton de session trouvé dans le navigateur.
+// Elle ne doit jamais écrire ce jeton dans un journal ni dans un message d'erreur.
+type Reprise func(jeton string) error
+
+// Manager pilote le navigateur.
+type Manager struct {
+	dossier   string
+	binaire   string
+	urlDepart string // adresse ouverte au démarrage (le lobby ; change seulement dans les tests)
+	reprise   Reprise
+	mu        sync.Mutex
+	cmd       *exec.Cmd
+	cdp       *cdp
+	erreur    string
+	cp        atomic.Pointer[cdp] // le même navigateur, lisible sans verrou (utilisé par la réception des images)
+	fm        sync.Mutex          // protège derniere et abonnes ; ne jamais attendre le navigateur en le tenant
+	derniere  []byte
+	abonnes   map[chan []byte]struct{}
+}
+
+// New crée le gestionnaire. dataDir : dossier de données ; reprise peut être nil.
+func New(dataDir string, reprise Reprise) *Manager {
+	bin := os.Getenv("BOGAM_CHROMIUM")
+	if bin == "" {
+		bin = "chromium"
+	}
+	return &Manager{dossier: filepath.Join(dataDir, "navigateur"), binaire: bin, urlDepart: urlLobby, reprise: reprise, abonnes: map[chan []byte]struct{}{}}
+}
+
+// Actif indique si le navigateur est ouvert.
+func (m *Manager) Actif() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.cdp != nil
+}
+
+func portLibre() (int, error) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return 0, err
+	}
+	defer l.Close()
+	return l.Addr().(*net.TCPAddr).Port, nil
+}
+
+// Demarrer ouvre le navigateur sur le lobby Ogame (sans effet s'il est déjà ouvert).
+func (m *Manager) Demarrer() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.cdp != nil {
+		return nil
+	}
+	m.erreur = ""
+	if err := m.demarrerLocked(); err != nil {
+		m.erreur = err.Error()
+		m.nettoyerLocked()
+		return err
+	}
+	return nil
+}
+
+func (m *Manager) demarrerLocked() error {
+	if err := os.MkdirAll(m.dossier, 0o700); err != nil {
+		return errors.New("Impossible de créer le dossier du navigateur dans le dossier de données.")
+	}
+	for _, f := range []string{"SingletonLock", "SingletonCookie", "SingletonSocket"} { // restes d'un arrêt brutal
+		_ = os.Remove(filepath.Join(m.dossier, f))
+	}
+	port, err := portLibre()
+	if err != nil {
+		return errors.New("Aucun port libre pour le navigateur.")
+	}
+	cmd := exec.Command(m.binaire,
+		"--headless=new", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--mute-audio",
+		"--no-first-run", "--no-default-browser-check", "--disable-features=Translate",
+		"--lang=fr-FR", fmt.Sprintf("--window-size=%d,%d", largeur, hauteur),
+		"--remote-debugging-address=127.0.0.1", fmt.Sprintf("--remote-debugging-port=%d", port),
+		"--user-data-dir="+m.dossier, "about:blank")
+	if err := cmd.Start(); err != nil {
+		return errors.New("Chromium ne démarre pas : " + err.Error())
+	}
+	m.cmd = cmd
+	go func() { // le navigateur s'est arrêté (fermé, planté) : on remet tout à zéro
+		_ = cmd.Wait()
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if m.cmd == cmd {
+			m.nettoyerLocked()
+		}
+	}()
+	wsURL, err := attendrePage(port)
+	if err != nil {
+		return err
+	}
+	c, err := ouvrirCDP(context.Background(), wsURL, m.evenement)
+	if err != nil {
+		return errors.New("Connexion au navigateur impossible.")
+	}
+	m.cdp = c
+	m.cp.Store(c)
+	if err := m.preparer(c); err != nil {
+		return err
+	}
+	return nil
+}
+
+// attendrePage attend que le navigateur propose une page, et rend son adresse de pilotage.
+func attendrePage(port int) (string, error) {
+	cl := &http.Client{Timeout: 2 * time.Second}
+	fin := time.Now().Add(20 * time.Second)
+	for time.Now().Before(fin) {
+		r, err := cl.Get(fmt.Sprintf("http://127.0.0.1:%d/json/list", port))
+		if err == nil {
+			var cibles []struct {
+				Type string `json:"type"`
+				WS   string `json:"webSocketDebuggerUrl"`
+			}
+			b, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+			r.Body.Close()
+			if json.Unmarshal(b, &cibles) == nil {
+				for _, c := range cibles {
+					if c.Type == "page" && c.WS != "" {
+						return c.WS, nil
+					}
+				}
+			}
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+	return "", errors.New("Le navigateur n'a pas répondu à temps.")
+}
+
+func (m *Manager) preparer(c *cdp) error {
+	if v, err := c.appeler("Browser.getVersion", map[string]any{}); err == nil {
+		var info struct {
+			UserAgent string `json:"userAgent"`
+		}
+		if json.Unmarshal(v, &info) == nil && info.UserAgent != "" { // un navigateur normal, pas « HeadlessChrome »
+			_, _ = c.appeler("Emulation.setUserAgentOverride", map[string]any{
+				"userAgent": strings.ReplaceAll(info.UserAgent, "HeadlessChrome", "Chrome"), "acceptLanguage": "fr-FR,fr"})
+		}
+	}
+	_, _ = c.appeler("Emulation.setDeviceMetricsOverride", map[string]any{"width": largeur, "height": hauteur, "deviceScaleFactor": 1, "mobile": false})
+	if _, err := c.appeler("Page.enable", map[string]any{}); err != nil {
+		return err
+	}
+	if _, err := c.appeler("Page.startScreencast", map[string]any{"format": "jpeg", "quality": 60, "maxWidth": largeur, "maxHeight": hauteur, "everyNthFrame": 1}); err != nil {
+		return err
+	}
+	_, err := c.appeler("Page.navigate", map[string]any{"url": m.urlDepart})
+	return err
+}
+
+// evenement reçoit les images du navigateur et les distribue aux pages ouvertes.
+func (m *Manager) evenement(methode string, params json.RawMessage) {
+	if methode != "Page.screencastFrame" {
+		return
+	}
+	var f struct {
+		Data      string `json:"data"`
+		SessionID int    `json:"sessionId"`
+	}
+	if json.Unmarshal(params, &f) != nil {
+		return
+	}
+	if c := m.cp.Load(); c != nil {
+		go func() { _, _ = c.appeler("Page.screencastFrameAck", map[string]any{"sessionId": f.SessionID}) }()
+	}
+	img, err := base64.StdEncoding.DecodeString(f.Data)
+	if err != nil {
+		return
+	}
+	m.fm.Lock()
+	defer m.fm.Unlock()
+	m.derniere = img
+	for ch := range m.abonnes {
+		select {
+		case ch <- img:
+		default: // page trop lente : on saute cette image
+		}
+	}
+}
+
+// Arreter ferme le navigateur. Le profil (donc la connexion) reste dans le dossier de données.
+func (m *Manager) Arreter() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.erreur = ""
+	m.nettoyerLocked()
+}
+
+func (m *Manager) nettoyerLocked() {
+	if m.cdp != nil {
+		_, _ = m.cdp.appeler("Browser.close", map[string]any{})
+		m.cdp.fermer()
+		m.cdp = nil
+		m.cp.Store(nil)
+	}
+	if m.cmd != nil && m.cmd.Process != nil {
+		_ = m.cmd.Process.Kill()
+	}
+	m.cmd = nil
+	m.fm.Lock()
+	defer m.fm.Unlock()
+	m.derniere = nil
+	for ch := range m.abonnes {
+		close(ch)
+		delete(m.abonnes, ch)
+	}
+}
+
+func (m *Manager) abonner() (chan []byte, []byte) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.cdp == nil {
+		return nil, nil
+	}
+	ch := make(chan []byte, 2)
+	m.fm.Lock()
+	defer m.fm.Unlock()
+	m.abonnes[ch] = struct{}{}
+	return ch, m.derniere
+}
+
+func (m *Manager) desabonner(ch chan []byte) {
+	m.fm.Lock()
+	defer m.fm.Unlock()
+	if _, ok := m.abonnes[ch]; ok {
+		delete(m.abonnes, ch)
+		close(ch)
+	}
+}
+
+func (m *Manager) saisir(s saisie) {
+	m.mu.Lock()
+	c := m.cdp
+	m.mu.Unlock()
+	if c == nil {
+		return
+	}
+	if methode, p, ok := s.versCommande(); ok {
+		_, _ = c.appeler(methode, p)
+	}
+}
+
+// Jeton lit dans le navigateur le jeton de session Gameforge (cookie de connexion).
+func (m *Manager) Jeton() (string, error) {
+	m.mu.Lock()
+	c := m.cdp
+	m.mu.Unlock()
+	if c == nil {
+		return "", errors.New("Le navigateur est fermé.")
+	}
+	r, err := c.appeler("Network.getAllCookies", map[string]any{})
+	if err != nil {
+		return "", errors.New("Impossible de lire la session du navigateur.")
+	}
+	var res struct {
+		Cookies []cookie `json:"cookies"`
+	}
+	if json.Unmarshal(r, &res) != nil {
+		return "", errors.New("Réponse du navigateur illisible.")
+	}
+	if j := choisirJeton(res.Cookies); j != "" {
+		return j, nil
+	}
+	return "", errors.New("Aucune connexion trouvée dans le navigateur : connectez-vous d'abord dans l'écran.")
+}
+
+type cookie struct {
+	Name   string `json:"name"`
+	Value  string `json:"value"`
+	Domain string `json:"domain"`
+}
+
+// choisirJeton ne retient que le cookie de connexion posé par Gameforge.
+func choisirJeton(cookies []cookie) string {
+	for _, ck := range cookies {
+		if ck.Name == nomCookieJWT && ck.Value != "" && strings.HasSuffix("."+strings.TrimPrefix(ck.Domain, "."), ".gameforge.com") {
+			return ck.Value
+		}
+	}
+	return ""
+}
+
+type statut struct {
+	Actif  bool   `json:"actif"`
+	Erreur string `json:"error,omitempty"`
+}
+
+func (m *Manager) statut() statut {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return statut{Actif: m.cdp != nil, Erreur: m.erreur}
+}
+
+var upgrader = websocket.Upgrader{
+	ReadBufferSize: 4096, WriteBufferSize: 64 << 10,
+	// Seule la page de Bogam elle-même peut ouvrir le flux (sinon un autre site pourrait piloter le navigateur).
+	CheckOrigin: func(r *http.Request) bool {
+		o := r.Header.Get("Origin")
+		if o == "" {
+			return false
+		}
+		u, err := url.Parse(o)
+		return err == nil && u.Host == r.Host
+	},
+}
+
+// actionAutorisee : les actions (ouvrir, fermer, reprendre) exigent un en-tête que seule notre page envoie.
+func actionAutorisee(c echo.Context) bool { return c.Request().Header.Get("X-Bogam") == "1" }
+
+// Routes ajoute les routes de l'onglet.
+func (m *Manager) Routes(e *echo.Echo) {
+	e.GET("/ecran", func(c echo.Context) error {
+		c.Response().Header().Set("Cache-Control", "no-store")
+		return c.HTMLBlob(http.StatusOK, []byte(page))
+	})
+	e.GET("/ecran/api", func(c echo.Context) error {
+		c.Response().Header().Set("Cache-Control", "no-store")
+		return c.JSON(http.StatusOK, m.statut())
+	})
+	action := func(f func(c echo.Context) error) echo.HandlerFunc {
+		return func(c echo.Context) error {
+			if !actionAutorisee(c) {
+				return c.JSON(http.StatusForbidden, map[string]string{"error": "Action refusée."})
+			}
+			return f(c)
+		}
+	}
+	e.POST("/ecran/api/demarrer", action(func(c echo.Context) error {
+		if err := m.Demarrer(); err != nil {
+			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		}
+		return c.JSON(http.StatusOK, m.statut())
+	}))
+	e.POST("/ecran/api/arreter", action(func(c echo.Context) error {
+		m.Arreter()
+		return c.JSON(http.StatusOK, m.statut())
+	}))
+	e.POST("/ecran/api/reprendre", action(func(c echo.Context) error {
+		if m.reprise == nil {
+			return c.JSON(http.StatusNotImplemented, map[string]string{"error": "Non disponible."})
+		}
+		jeton, err := m.Jeton()
+		if err != nil {
+			return c.JSON(http.StatusBadRequest, map[string]string{"error": err.Error()})
+		}
+		if err := m.reprise(jeton); err != nil {
+			return c.JSON(http.StatusBadRequest, map[string]string{"error": err.Error()})
+		}
+		return c.JSON(http.StatusOK, map[string]bool{"ok": true})
+	}))
+	e.GET("/ecran/flux", func(c echo.Context) error {
+		ch, derniere := m.abonner()
+		if ch == nil {
+			return c.JSON(http.StatusConflict, map[string]string{"error": "Le navigateur est fermé."})
+		}
+		ws, err := upgrader.Upgrade(c.Response(), c.Request(), nil)
+		if err != nil {
+			m.desabonner(ch)
+			return nil
+		}
+		defer ws.Close()
+		defer m.desabonner(ch)
+		ws.SetReadLimit(8192)
+		fin := make(chan struct{})
+		go func() { // ce que fait l'utilisateur sur l'image
+			defer close(fin)
+			for {
+				_, b, err := ws.ReadMessage()
+				if err != nil {
+					return
+				}
+				if s, ok := decoderSaisie(b); ok {
+					m.saisir(s)
+				}
+			}
+		}()
+		envoyer := func(img []byte) bool {
+			_ = ws.SetWriteDeadline(time.Now().Add(10 * time.Second))
+			return ws.WriteMessage(websocket.BinaryMessage, img) == nil
+		}
+		if derniere != nil && !envoyer(derniere) {
+			return nil
+		}
+		for {
+			select {
+			case img, ok := <-ch:
+				if !ok || !envoyer(img) {
+					return nil
+				}
+			case <-fin:
+				return nil
+			}
+		}
+	})
+}

@@ -133,3 +133,31 @@ func TestErreurDeConnexion(t *testing.T) {
 		t.Fatalf("attendu 503, reçu %d", w.Code)
 	}
 }
+
+func TestConnecterAvecJeton(t *testing.T) {
+	vu := make(chan Config, 4)
+	m, _, dir := serveur(t, func(ctx context.Context, c Config) (*wrapper.OGame, error) {
+		vu <- c
+		return nil, errors.New("test")
+	})
+	if err := m.ConnecterAvecJeton("jeton-secret"); err == nil {
+		t.Fatal("sans compte enregistré, la reprise doit être refusée")
+	}
+	if err := m.Enregistrer(Config{Universe: "Fornax", Language: "fr", Username: "a@b.c", Password: "mdp"}); err != nil {
+		t.Fatal(err)
+	}
+	<-vu
+	if err := m.ConnecterAvecJeton("jeton-secret"); err != nil {
+		t.Fatal(err)
+	}
+	if c := <-vu; c.Jeton != "jeton-secret" || c.Password != "mdp" {
+		t.Fatalf("le robot n'a pas reçu le jeton : %+v", c)
+	}
+	fichier, _ := os.ReadFile(filepath.Join(dir, "compte.json"))
+	if strings.Contains(string(fichier), "jeton-secret") {
+		t.Fatal("le jeton ne doit pas être écrit dans le dossier de données")
+	}
+	if b, _ := json.Marshal(m.statut()); strings.Contains(string(b), "jeton-secret") {
+		t.Fatal("le jeton ne doit pas être renvoyé à la page")
+	}
+}
