@@ -11,6 +11,7 @@ import (
 	"github.com/alaingilbert/ogame/pkg/decouverte"
 	"github.com/alaingilbert/ogame/pkg/device"
 	"github.com/alaingilbert/ogame/pkg/ecran"
+	"github.com/alaingilbert/ogame/pkg/expeditions"
 	"github.com/alaingilbert/ogame/pkg/farm"
 	"github.com/alaingilbert/ogame/pkg/formesdevie"
 	"github.com/alaingilbert/ogame/pkg/gameforge/solvers"
@@ -367,6 +368,16 @@ func start(ctx context.Context, c *cli.Command) error {
 	}, gardien.Dort)
 	cargosTache.Routes(e)
 	go cargosTache.Lancer(ctx.Done())
+	// Tâche Expéditions : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas allumé et
+	// qu'aucun départ n'est choisi ; n'envoie rien pendant le sommeil du robot.
+	expeds := expeditions.New(reglages, func() expeditions.Jeu {
+		if b := comptes.Bot(); b != nil {
+			return expeditions.JeuOgame{Bot: b}
+		}
+		return nil
+	}, gardien.Dort)
+	expeds.Routes(e)
+	go expeds.Lancer(ctx.Done())
 	// Tâche Découverte : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas allumé et
 	// qu'une planète de départ n'est pas choisie ; n'envoie rien pendant le sommeil du robot.
 	decouvertes := decouverte.New(reglages, func() decouverte.Jeu {

@@ -1,0 +1,371 @@
+package expeditions
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/alaingilbert/ogame/pkg/ogame"
+	"github.com/alaingilbert/ogame/pkg/reglage"
+)
+
+type param struct {
+	actif   bool
+	entiers map[string]int
+	textes  map[string]string
+	bools   map[string]bool
+}
+
+func (p *param) Actif(string) bool          { return p.actif }
+func (p *param) Entier(_, cle string) int   { return p.entiers[cle] }
+func (p *param) Texte(_, cle string) string { return p.textes[cle] }
+func (p *param) Booleen(_, cle string) bool { return p.bools[cle] }
+
+type envoi struct {
+	depuis Cible
+	flotte ogame.ShipsInfos
+	dest   ogame.Coordinate
+	fuel   int64
+	heures int64
+}
+
+// jeuFaux : aucune requête réelle ; compte les envois demandés.
+type jeuFaux struct {
+	planetes []Cible
+	univers  Univers
+	etat     Etat
+	navires  map[ogame.CelestialID]ogame.ShipsInfos
+	capacite int64
+	refus    error
+	envoyes  []envoi
+	errEtat  error
+}
+
+func (j *jeuFaux) Planetes() ([]Cible, error) { return j.planetes, nil }
+func (j *jeuFaux) Univers() Univers           { return j.univers }
+func (j *jeuFaux) Etat() (Etat, error) {
+	e := j.etat
+	e.Utilises += int64(len(j.envoyes))
+	e.ExpUtilises += int64(len(j.envoyes))
+	for range j.envoyes {
+		e.Retours = append(e.Retours, 90*time.Minute)
+	}
+	return e, j.errEtat
+}
+func (j *jeuFaux) Navires(c Cible) (ogame.ShipsInfos, error) { return j.navires[c.ID], nil }
+func (j *jeuFaux) Capacite(ogame.ID) (int64, error)          { return j.capacite, nil }
+func (j *jeuFaux) Envoyer(c Cible, n ogame.ShipsInfos, d ogame.Coordinate, fuel, heures int64) error {
+	if j.refus != nil {
+		return j.refus
+	}
+	j.envoyes = append(j.envoyes, envoi{c, n, d, fuel, heures})
+	return nil
+}
+
+func nouvelle(p *param, j *jeuFaux, dort *bool) (*Tache, *time.Time) {
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	t := New(p, func() Jeu { return j }, func() bool { return *dort })
+	t.local = func() time.Time { return now }
+	t.pause = nil
+	t.alea = func(int) int { return 0 }
+	return t, &now
+}
+
+var lune1 = Cible{ID: 11, Coord: ogame.Coordinate{Galaxy: 5, System: 63, Position: 8, Type: ogame.MoonType}}
+var lune2 = Cible{ID: 12, Coord: ogame.Coordinate{Galaxy: 5, System: 64, Position: 8, Type: ogame.MoonType}}
+var planete1 = Cible{ID: 1, Coord: ogame.Coordinate{Galaxy: 5, System: 63, Position: 8, Type: ogame.PlanetType}}
+
+func base() (*param, *jeuFaux, *bool) {
+	p := &param{actif: true,
+		textes: map[string]string{CleOrigines: "5:63:8 lune", ClePrincipal: "Grand transporteur"},
+		bools:  map[string]bool{CleHasard: false},
+		entiers: map[string]int{CleDuree: 1, ClePrincipalMin: 1, CleCarburant: 20000, CleSlotsLibres: 1,
+			CleAttenteMin: 5, CleAttenteMax: 15, CleTourMin: 30, CleTourMax: 300, ClePortee: 1, CleRatio: 2},
+	}
+	j := &jeuFaux{
+		planetes: []Cible{planete1, lune1, lune2},
+		univers:  Univers{Systemes: 499, Donut: true, TopScore: 60259362, Vitesse: 6},
+		etat:     Etat{Total: 10, ExpTotal: 4},
+		navires:  map[ogame.CelestialID]ogame.ShipsInfos{11: ships(int64(ogame.LargeCargoID), 100000), 12: ships(int64(ogame.LargeCargoID), 100000)},
+		capacite: 25000,
+	}
+	dort := false
+	return p, j, &dort
+}
+
+func TestEteinteOuSansRienDeChoisi(t *testing.T) {
+	p, j, dort := base()
+	tache, _ := nouvelle(p, j, dort)
+	p.actif = false
+	tache.Controler()
+	if len(j.envoyes) != 0 {
+		t.Fatal("tâche éteinte : rien ne doit partir")
+	}
+	p.actif = true
+	p.textes[CleOrigines] = ""
+	tache.Controler()
+	if len(j.envoyes) != 0 {
+		t.Fatal("sans départ : rien ne doit partir")
+	}
+	p.textes[CleOrigines] = "5:63:8 lune"
+	p.textes[ClePrincipal] = ""
+	tache.Controler()
+	if len(j.envoyes) != 0 {
+		t.Fatal("sans vaisseau principal : rien ne doit partir")
+	}
+	p.textes[ClePrincipal] = "Banane"
+	tache.Controler()
+	p.textes[ClePrincipal] = "Grand transporteur"
+	p.textes[CleOrigines] = "n'importe quoi"
+	tache.Controler()
+	if len(j.envoyes) != 0 {
+		t.Fatal("réglage invalide : rien ne doit partir")
+	}
+	*dort = true
+	p.textes[CleOrigines] = "5:63:8 lune"
+	tache.Controler()
+	if len(j.envoyes) != 0 {
+		t.Fatal("robot endormi : rien ne doit partir")
+	}
+}
+
+func TestEnvoieUneExpeditionParEmplacementLibreVersLaPosition16(t *testing.T) {
+	p, j, dort := base()
+	tache, _ := nouvelle(p, j, dort)
+	tache.Controler()
+	if len(j.envoyes) != 4 {
+		t.Fatalf("%d envois, 4 attendus", len(j.envoyes))
+	}
+	for _, e := range j.envoyes {
+		if e.depuis.ID != 11 || e.dest.Position != 16 || e.dest.System != 63 || e.dest.Galaxy != 5 || e.fuel != 20000 || e.heures != 1 {
+			t.Fatalf("envoi inattendu : %+v", e)
+		}
+		// 7,2 M de butin max (60 M de points) / 25 000 par vaisseau = 288 grands transporteurs.
+		if e.flotte.LargeCargo != 288 {
+			t.Fatalf("%d grands transporteurs", e.flotte.LargeCargo)
+		}
+	}
+	if tache.envoyes != 4 {
+		t.Fatalf("compteur : %d", tache.envoyes)
+	}
+	// Tous les emplacements d'expédition sont pris : prochain passage au retour de la première (90 min) + marge.
+	if d := tache.prochaine.Sub(time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)); d != 90*time.Minute+30*time.Second {
+		t.Fatalf("prochain passage dans %v", d)
+	}
+}
+
+func TestSlotsLibresEtUneSeuleLuneChoisie(t *testing.T) {
+	p, j, dort := base()
+	j.etat = Etat{Total: 3, ExpTotal: 5, Utilises: 0}
+	p.entiers[CleSlotsLibres] = 1
+	tache, _ := nouvelle(p, j, dort)
+	tache.Controler()
+	if len(j.envoyes) != 2 {
+		t.Fatalf("%d envois : 3 emplacements dont 1 à laisser libre = 2", len(j.envoyes))
+	}
+}
+
+func TestRepartitionEntreDeuxDeparts(t *testing.T) {
+	p, j, dort := base()
+	p.textes[CleOrigines] = "5:63:8 lune ; 5:64:8 lune"
+	tache, _ := nouvelle(p, j, dort)
+	tache.Controler()
+	par := map[ogame.CelestialID]int{}
+	for _, e := range j.envoyes {
+		par[e.depuis.ID]++
+		if e.dest.System != e.depuis.Coord.System {
+			t.Fatalf("sans répartition, le système visé est celui du départ : %+v", e)
+		}
+	}
+	if par[11] != 2 || par[12] != 2 {
+		t.Fatalf("répartition %v", par)
+	}
+}
+
+func TestRepartirEntreSystemes(t *testing.T) {
+	p, j, dort := base()
+	p.bools[CleRepartir] = true
+	tache, _ := nouvelle(p, j, dort)
+	tache.Controler()
+	vus := map[int64]bool{}
+	for _, e := range j.envoyes {
+		if e.dest.System < 61 || e.dest.System > 65 || vus[e.dest.System] || e.dest.Position != 16 {
+			t.Fatalf("destination %+v", e.dest)
+		}
+		vus[e.dest.System] = true
+	}
+	if len(j.envoyes) != 4 {
+		t.Fatalf("%d envois", len(j.envoyes))
+	}
+}
+
+func TestDepartPasAVousEstIgnore(t *testing.T) {
+	p, j, dort := base()
+	p.textes[CleOrigines] = "9:9:9 lune"
+	tache, _ := nouvelle(p, j, dort)
+	tache.Controler()
+	if len(j.envoyes) != 0 {
+		t.Fatal("départ inconnu : rien ne doit partir")
+	}
+	// La planète et la lune de mêmes coordonnées ne se confondent pas.
+	p.textes[CleOrigines] = "5:63:8"
+	tache.prochaine = time.Time{}
+	tache.Controler()
+	for _, e := range j.envoyes {
+		if e.depuis.ID != 1 {
+			t.Fatalf("la planète est choisie, pas la lune : %+v", e)
+		}
+	}
+}
+
+func TestPrincipalAGarder(t *testing.T) {
+	p, j, dort := base()
+	j.navires[11] = ships(int64(ogame.LargeCargoID), 1000)
+	p.entiers[ClePrincipalGarde] = 600
+	p.entiers[ClePrincipalMin] = 1
+	tache, _ := nouvelle(p, j, dort)
+	tache.Controler()
+	total := int64(0)
+	for _, e := range j.envoyes {
+		total += e.flotte.LargeCargo
+	}
+	if total > 400 || total == 0 {
+		t.Fatalf("%d grands transporteurs envoyés, 400 au plus (600 à garder)", total)
+	}
+}
+
+func TestRefusDuJeuArreteLeDepart(t *testing.T) {
+	p, j, dort := base()
+	j.refus = errors.New("pas assez de deutérium")
+	tache, _ := nouvelle(p, j, dort)
+	tache.Controler()
+	if len(j.envoyes) != 0 || tache.envoyes != 0 {
+		t.Fatal("refus : rien n'est compté")
+	}
+	if tache.prochaine.IsZero() || !tache.prochaine.After(time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)) {
+		t.Fatal("un prochain contrôle doit être prévu")
+	}
+	// Tous les emplacements pris entre-temps : on s'arrête sans bruit.
+	j.refus = ogame.ErrAllSlotsInUse
+	tache.prochaine = time.Time{}
+	tache.Controler()
+	if len(j.envoyes) != 0 {
+		t.Fatal("rien ne doit partir")
+	}
+}
+
+func TestPasAssezDeVaisseauxNeFaitRienPartir(t *testing.T) {
+	p, j, dort := base()
+	j.navires[11] = ships()
+	tache, _ := nouvelle(p, j, dort)
+	tache.Controler()
+	if len(j.envoyes) != 0 {
+		t.Fatal("sans vaisseau, rien ne part")
+	}
+	// Des emplacements restent libres : nouveau contrôle dans quelques minutes (4 à 6).
+	d := tache.prochaine.Sub(time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC))
+	if d < 4*time.Minute || d > 6*time.Minute {
+		t.Fatalf("prochain passage dans %v", d)
+	}
+}
+
+func TestSansAstrophysique(t *testing.T) {
+	p, j, dort := base()
+	j.etat.ExpTotal = 0
+	tache, _ := nouvelle(p, j, dort)
+	tache.Controler()
+	if len(j.envoyes) != 0 {
+		t.Fatal("aucun emplacement d'expédition")
+	}
+}
+
+func TestAttendreToutesLesExpeditions(t *testing.T) {
+	p, j, dort := base()
+	p.bools[CleToutes] = true
+	j.etat = Etat{Total: 10, ExpTotal: 4, ExpUtilises: 1, Utilises: 1, Retours: []time.Duration{20 * time.Minute}}
+	tache, now := nouvelle(p, j, dort)
+	tache.Controler()
+	if len(j.envoyes) != 0 {
+		t.Fatal("une expédition est encore en vol : on attend les autres")
+	}
+	if d := tache.prochaine.Sub(*now); d < 20*time.Minute+30*time.Second {
+		t.Fatalf("prochain passage trop tôt : %v", d)
+	}
+	// Plus aucune en vol : toutes partent.
+	j.etat = Etat{Total: 10, ExpTotal: 4}
+	tache.prochaine = time.Time{}
+	tache.Controler()
+	if len(j.envoyes) != 4 {
+		t.Fatalf("%d envois", len(j.envoyes))
+	}
+}
+
+func TestAttendreLaMajorite(t *testing.T) {
+	p, j, dort := base()
+	p.bools[CleMajorite] = true
+	j.etat = Etat{Total: 10, ExpTotal: 4, ExpUtilises: 3, Utilises: 3, Retours: []time.Duration{20 * time.Minute, 30 * time.Minute, 40 * time.Minute}}
+	tache, _ := nouvelle(p, j, dort)
+	tache.Controler()
+	if len(j.envoyes) != 0 {
+		t.Fatal("la majorité est encore en vol : rien ne part")
+	}
+	j.etat = Etat{Total: 10, ExpTotal: 4, ExpUtilises: 1, Utilises: 1, Retours: []time.Duration{20 * time.Minute}}
+	tache.prochaine = time.Time{}
+	tache.Controler()
+	if len(j.envoyes) != 3 {
+		t.Fatalf("%d envois, 3 attendus", len(j.envoyes))
+	}
+}
+
+func TestExtinctionRemetLaMemoireAZero(t *testing.T) {
+	p, j, dort := base()
+	tache, _ := nouvelle(p, j, dort)
+	j.navires[11] = ships()
+	tache.Controler()
+	if len(tache.derniereErr) == 0 {
+		t.Fatal("un message d'erreur devait être retenu")
+	}
+	p.actif = false
+	tache.Controler()
+	if len(tache.derniereErr) != 0 || !tache.prochaine.IsZero() {
+		t.Fatal("mémoire non remise à zéro")
+	}
+}
+
+// Les clés lues par la tâche doivent exister dans le catalogue de l'onglet Réglage.
+func TestClesDuCatalogue(t *testing.T) {
+	r := reglage.New(t.TempDir())
+	for _, s := range reglage.Catalogue() {
+		if s.Cle != Section {
+			continue
+		}
+		if !s.Disponible {
+			t.Error("section non disponible")
+		}
+		have := map[string]bool{}
+		for _, c := range s.Champs {
+			have[c.Cle] = true
+		}
+		cles := []string{CleOrigines, CleDuree, ClePrincipal, ClePrincipalMin, ClePrincipalGarde, CleSecondaire, CleSecondaireMin, CleRatio,
+			CleAttenteMin, CleAttenteMax, CleToutes, CleMajorite, CleTourMin, CleTourMax, CleRepartir, ClePortee, CleHasard, CleCarburant, CleSlotsLibres}
+		for _, k := range cles {
+			if !have[k] {
+				t.Errorf("clé %q absente du catalogue", k)
+			}
+		}
+		if len(have) != len(cles) {
+			t.Errorf("%d champs au catalogue, %d attendus", len(have), len(cles))
+		}
+		if r.Actif(Section) || r.Texte(Section, CleOrigines) != "" {
+			t.Error("active par défaut ou avec un départ par défaut")
+		}
+		// Les valeurs par défaut doivent être comprises par la tâche.
+		tache := New(r, func() Jeu { return nil }, nil)
+		reg, err := tache.lire()
+		if err != nil || reg.compo.Principal != ogame.LargeCargoID || reg.compo.Secondaire != 0 || len(reg.origines) != 0 {
+			t.Errorf("valeurs par défaut : %+v %v", reg, err)
+		}
+		return
+	}
+	t.Fatal("section absente du catalogue")
+}

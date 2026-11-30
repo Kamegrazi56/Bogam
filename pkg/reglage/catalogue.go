@@ -16,7 +16,7 @@ func Catalogue() []Section {
 		{Cle: "batiments", Titre: "Construction des bâtiments", Description: "Mines et bâtiments, montés un par un jusqu'aux niveaux maximum choisis. Dépense de vraies ressources. Mettre 0 pour ne pas construire un bâtiment.", Disponible: true, Champs: batiments()},
 		{Cle: "recherches", Titre: "Recherches", Description: "Recherches lancées automatiquement, jusqu'aux niveaux choisis."},
 		{Cle: "defense", Titre: "Défense contre les attaques", Description: "Réaction du robot quand une attaque arrive."},
-		{Cle: "expeditions", Titre: "Expéditions", Description: "Envoi d'expéditions."},
+		{Cle: "expeditions", Titre: "Expéditions", Description: "Envoie des expéditions vers la position 16 (espace lointain) du système de chaque départ choisi, avec un vaisseau principal qui porte le butin, un vaisseau secondaire facultatif, et en plus une sonde, un vaisseau militaire et un éclaireur quand il y en a assez. Dépense du carburant et de vrais vaisseaux (ils peuvent être perdus en expédition). Rien ne part tant qu'aucun départ n'est choisi. Pendant le sommeil du robot, rien ne part.", Disponible: true, Champs: expeditions()},
 		{Cle: "cargos", Titre: "Cargos et rapatriement", Description: "Construit des cargos sur vos planètes (si un nombre à avoir est choisi) et envoie leurs ressources vers une planète ou lune cible (si une cible est choisie). Dépense de vraies ressources et de vrais vaisseaux. Rien n'est construit tant que le nombre de cargos à avoir est 0, et rien ne part tant que la cible n'est pas choisie. Les heures de sommeil sont respectées.", Disponible: true, Champs: cargos()},
 		{Cle: "debris", Titre: "Récolte des champs de débris", Description: "Récolte les champs de débris des systèmes où vous avez une planète : ceux de vos planètes (recycleurs) et celui de l'espace profond laissé par les expéditions (éclaireurs). Seuls les champs au-dessus des seuils choisis sont récoltés. Utilise les vaisseaux déjà présents sur vos planètes et lunes (le robot n'en construit pas) et dépense le deutérium du vol. Les heures de sommeil sont respectées.", Disponible: true, Champs: debris()},
 		{Cle: "farm", Titre: "Farm (attaques de ressources)", Description: "Parcourt les systèmes de la portée choisie, espionne les joueurs inactifs avec des sondes, puis attaque avec des cargos ceux qui n'ont aucune défense et dont le butin dépasse le minimum. Utilise les sondes et les cargos déjà présents sur la planète de départ : le robot n'en construit pas. N'attaque que des planètes. Dépense de vrais vaisseaux et du carburant. Rien ne part tant que la planète de départ et la portée ne sont pas choisies.", Disponible: true, Champs: farm()},
@@ -208,5 +208,61 @@ func cargos() []Champ {
 		{Cle: "slots_libres", Libelle: "Emplacements de flotte à laisser libres", Aide: "Le robot ne prend jamais ces emplacements, pour garder de la place aux autres flottes.", Type: Entier, Defaut: 1, Min: &zero, Max: &vingt},
 		{Cle: "intervalle_min", Libelle: "Contrôle au plus tôt (minutes)", Aide: "Délai minimum entre deux passages.", Type: Entier, Defaut: 30, Min: &un, Max: &jour},
 		{Cle: "intervalle_max", Libelle: "Contrôle au plus tard (minutes)", Aide: "Délai maximum entre deux passages : le délai exact est tiré au hasard entre les deux.", Type: Entier, Defaut: 60, Min: &un, Max: &jour},
+	}
+}
+
+// expeditions : réglages de la tâche « Expéditions ». Les clés doivent rester les mêmes que celles
+// de pkg/expeditions (un test le vérifie).
+func expeditions() []Champ {
+	un, dixhuit, vingt, cinquante, gros, enorme, ratio, attente, tour := 1, 18, 20, 50, 100000000, 2000000000, 100, 3600, 86400
+	return []Champ{
+		{Cle: "origines", Libelle: "Planètes ou lunes de départ", Aide: "Coordonnées G:S:P pour une planète, G:S:P lune pour une lune, séparées par « ; », par exemple 5:63:8 lune ; 5:64:8 lune. Les expéditions sont réparties entre les départs. Vide = rien n'est envoyé.", Type: Texte, Defaut: "", LongMax: 500},
+		{Cle: "duree", Libelle: "Durée d'exploration (heures)", Aide: "Temps que la flotte reste sur place (1 à 18).", Type: Entier, Defaut: 1, Min: &un, Max: &dixhuit},
+		{Cle: "vaisseau_principal", Libelle: "Vaisseau principal", Aide: "Nom du vaisseau, comme dans le jeu (par exemple Grand transporteur). Il porte le butin : le robot en envoie assez pour le plus gros butin possible, selon les points du meilleur joueur.", Type: Texte, Defaut: "Grand transporteur", LongMax: 60},
+		{Cle: "principal_min", Libelle: "Vaisseaux principaux au moins par expédition", Aide: "Si le départ en a moins que ce nombre par expédition, rien ne part de ce départ.", Type: Entier, Defaut: 1, Min: &un, Max: &enorme},
+		{Cle: "principal_garder", Libelle: "Vaisseaux principaux à garder", Aide: "Nombre de vaisseaux principaux que le robot n'envoie jamais.", Type: Entier, Defaut: 0, Min: &zero, Max: &enorme},
+		{Cle: "vaisseau_secondaire", Libelle: "Vaisseau secondaire", Aide: "Facultatif : nom du vaisseau, comme dans le jeu (par exemple Chasseur léger). Vide = aucun.", Type: Texte, Defaut: "", LongMax: 60},
+		{Cle: "secondaire_min", Libelle: "Vaisseaux secondaires au moins par expédition", Aide: "Si le départ en a moins, rien ne part de ce départ. 0 = pas de minimum.", Type: Entier, Defaut: 0, Min: &zero, Max: &enorme},
+		{Cle: "secondaire_ratio", Libelle: "Vaisseaux secondaires au plus par vaisseau principal", Aide: "Limite le nombre de vaisseaux secondaires envoyés avec chaque vaisseau principal.", Type: Entier, Defaut: 2, Min: &zero, Max: &ratio},
+		{Cle: "carburant", Libelle: "Deutérium à emporter", Aide: "Quantité de deutérium chargée dans chaque expédition, pour le retour (limitée par la place disponible).", Type: Entier, Defaut: 20000, Min: &zero, Max: &gros},
+		{Cle: "attente_flotte_min", Libelle: "Attente au plus tôt entre deux envois (secondes)", Aide: "Délai minimum entre deux expéditions envoyées de suite.", Type: Entier, Defaut: 5, Min: &zero, Max: &attente},
+		{Cle: "attente_flotte_max", Libelle: "Attente au plus tard entre deux envois (secondes)", Aide: "Délai maximum : le délai exact est tiré au hasard entre les deux.", Type: Entier, Defaut: 15, Min: &un, Max: &attente},
+		{Cle: "attendre_toutes", Libelle: "Attendre le retour de toutes les expéditions", Aide: "Oui : une nouvelle série ne part que quand toutes les expéditions sont rentrées.", Type: Booleen, Defaut: false},
+		{Cle: "attendre_majorite", Libelle: "Attendre le retour de la moitié des expéditions", Aide: "Oui : une nouvelle série ne part que quand plus de la moitié des emplacements d'expédition est libre.", Type: Booleen, Defaut: false},
+		{Cle: "attente_tour_min", Libelle: "Attente au plus tôt après un retour (secondes)", Aide: "Délai minimum entre le retour d'une expédition et le tour suivant.", Type: Entier, Defaut: 30, Min: &zero, Max: &tour},
+		{Cle: "attente_tour_max", Libelle: "Attente au plus tard après un retour (secondes)", Aide: "Délai maximum : le délai exact est tiré au hasard entre les deux.", Type: Entier, Defaut: 300, Min: &un, Max: &tour},
+		{Cle: "repartir", Libelle: "Répartir les expéditions entre plusieurs systèmes", Aide: "Oui : les expéditions visent des systèmes différents autour du départ au lieu du même système.", Type: Booleen, Defaut: false},
+		{Cle: "repartir_portee", Libelle: "Portée de la répartition (systèmes)", Aide: "Nombre de systèmes de chaque côté du départ où les expéditions peuvent aller (agrandi si besoin).", Type: Entier, Defaut: 1, Min: &un, Max: &cinquante},
+		{Cle: "ordre_aleatoire", Libelle: "Départs dans un ordre aléatoire", Aide: "Oui : l'ordre des départs change à chaque passage.", Type: Booleen, Defaut: true},
+		{Cle: "slots_libres", Libelle: "Emplacements de flotte à laisser libres", Aide: "Le robot ne prend jamais ces emplacements, pour garder de la place aux autres flottes.", Type: Entier, Defaut: 1, Min: &zero, Max: &vingt},
+	}
+}
+
+// recherches : réglages de la tâche « Recherches ». Les clés doivent rester les mêmes que celles
+// de pkg/recherches (un test le vérifie).
+func recherches() []Champ {
+	un, jour, niv := 1, 1440, 100
+	niveau := func(cle, libelle string) Champ {
+		return Champ{Cle: cle, Libelle: libelle, Aide: "Niveau maximum voulu (0 = ne pas rechercher).", Type: Entier, Defaut: 0, Min: &zero, Max: &niv}
+	}
+	return []Champ{
+		{Cle: "planete", Libelle: "Planète qui lance les recherches", Aide: "Coordonnées G:S:P, par exemple 3:333:15. Vide = la planète qui a le plus gros laboratoire.", Type: Texte, Defaut: "", LongMax: 20},
+		niveau("energie", "Technologie énergie"),
+		niveau("laser", "Technologie laser"),
+		niveau("ions", "Technologie ions"),
+		niveau("hyperespace", "Technologie hyperespace"),
+		niveau("plasma", "Technologie plasma"),
+		niveau("combustion", "Réacteur à combustion"),
+		niveau("impulsion", "Réacteur à impulsion"),
+		niveau("propulsion_hyperespace", "Propulsion hyperespace"),
+		niveau("espionnage", "Technologie espionnage"),
+		niveau("ordinateur", "Technologie ordinateur"),
+		niveau("astrophysique", "Astrophysique"),
+		niveau("reseau_recherche", "Réseau de recherche intergalactique"),
+		niveau("armes", "Technologie armes"),
+		niveau("bouclier", "Technologie bouclier"),
+		niveau("protection", "Technologie protection des vaisseaux"),
+		{Cle: "intervalle_min", Libelle: "Contrôle au plus tôt (minutes)", Aide: "Délai minimum entre deux contrôles quand il n'y a rien à lancer.", Type: Entier, Defaut: 10, Min: &un, Max: &jour},
+		{Cle: "intervalle_max", Libelle: "Contrôle au plus tard (minutes)", Aide: "Délai maximum entre deux contrôles : le délai exact est tiré au hasard entre les deux.", Type: Entier, Defaut: 20, Min: &un, Max: &jour},
 	}
 }
