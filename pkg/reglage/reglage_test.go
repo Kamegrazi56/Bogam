@@ -34,7 +34,7 @@ func TestToutesLesTachesDuCatalogueSontDesactiveesParDefaut(t *testing.T) {
 		if r.Actif(s.Cle) {
 			t.Errorf("%s actif par défaut", s.Cle)
 		}
-		if s.Disponible && s.Cle != "sommeil" && s.Cle != "batiments" && s.Cle != "formes_de_vie" && s.Cle != "colonisation" {
+		if s.Disponible && s.Cle != "sommeil" && s.Cle != "batiments" && s.Cle != "formes_de_vie" && s.Cle != "colonisation" && s.Cle != "decouverte" {
 			t.Errorf("%s annoncée disponible alors que rien n'est branché", s.Cle)
 		}
 	}
@@ -256,6 +256,28 @@ func TestColonisationDuCatalogue(t *testing.T) {
 	}
 	for _, mauvais := range []map[string]any{{"planetes_libres": float64(-1)}, {"slots_libres": float64(21)}, {"temp_min": float64(-301)}, {"cases_min": float64(-1)}, {"intervalle_max": float64(0)}} {
 		if err := r.Enregistrer(Valeurs{"colonisation": mauvais}); err == nil {
+			t.Errorf("%v accepté", mauvais)
+		}
+	}
+}
+
+func TestDecouverteDuCatalogue(t *testing.T) {
+	r := New(t.TempDir())
+	if r.Actif("decouverte") || r.Texte("decouverte", "origine") != "" {
+		t.Fatalf("tout doit être éteint et sans planète de départ par défaut : %+v", r.Valeurs()["decouverte"])
+	}
+	if r.Entier("decouverte", "max_slots") != 3 || r.Entier("decouverte", "slots_libres") != 1 || r.Entier("decouverte", "max_echecs") != 5 ||
+		r.Entier("decouverte", "intervalle_min") != 30 || r.Entier("decouverte", "intervalle_max") != 60 {
+		t.Fatalf("valeurs par défaut inattendues : %+v", r.Valeurs()["decouverte"])
+	}
+	if err := r.Enregistrer(Valeurs{"decouverte": {"actif": true, "origine": "2:179:3", "max_slots": float64(4)}}); err != nil {
+		t.Fatal(err)
+	}
+	if !r.Actif("decouverte") || r.Texte("decouverte", "origine") != "2:179:3" || r.Entier("decouverte", "max_slots") != 4 {
+		t.Fatalf("valeurs non conservées : %+v", r.Valeurs()["decouverte"])
+	}
+	for _, mauvais := range []map[string]any{{"max_slots": float64(0)}, {"max_slots": float64(21)}, {"slots_libres": float64(-1)}, {"max_echecs": float64(0)}, {"intervalle_max": float64(0)}} {
+		if err := r.Enregistrer(Valeurs{"decouverte": mauvais}); err == nil {
 			t.Errorf("%v accepté", mauvais)
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"github.com/alaingilbert/ogame/pkg/batiments"
 	"github.com/alaingilbert/ogame/pkg/colonisation"
 	"github.com/alaingilbert/ogame/pkg/compte"
+	"github.com/alaingilbert/ogame/pkg/decouverte"
 	"github.com/alaingilbert/ogame/pkg/device"
 	"github.com/alaingilbert/ogame/pkg/ecran"
 	"github.com/alaingilbert/ogame/pkg/formesdevie"
@@ -332,6 +333,16 @@ func start(ctx context.Context, c *cli.Command) error {
 	}, gardien.Dort)
 	colonisations.Routes(e)
 	go colonisations.Lancer(ctx.Done())
+	// Tâche Découverte : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas allumé et
+	// qu'une planète de départ n'est pas choisie ; n'envoie rien pendant le sommeil du robot.
+	decouvertes := decouverte.New(reglages, func() decouverte.Jeu {
+		if b := comptes.Bot(); b != nil {
+			return decouverte.JeuOgame{Bot: b}
+		}
+		return nil
+	}, gardien.Dort)
+	decouvertes.Routes(e)
+	go decouvertes.Lancer(ctx.Done())
 	e.GET("/", wrapper.HomeHandler)
 	e.GET("/tasks", wrapper.TasksHandler)
 

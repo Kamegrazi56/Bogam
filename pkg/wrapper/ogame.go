@@ -4469,7 +4469,7 @@ func (b *OGame) getPositionsAvailableForDiscoveryFleet(galaxy int64, system int6
 	availablePositions := make([]ogame.Coordinate, 0)
 	for _, position := range galaxyPage.System.GalaxyContent {
 		for _, availableMission := range position.AvailableMissions {
-			if availableMission.CanSend == true {
+			if availableMission.MissionType == ogame.SearchForLifeforms && availableMission.CanSend == true {
 				availablePositions = append(availablePositions, ogame.Coordinate{Galaxy: galaxy, System: system, Position: position.Position, Type: ogame.PlanetType})
 			}
 		}
