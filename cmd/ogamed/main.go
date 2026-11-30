@@ -198,8 +198,8 @@ func start(ctx context.Context, c *cli.Command) error {
 		ScreenColorDepth(24).
 		SetScreenWidth(1900).
 		SetScreenHeight(900).
-		SetTimezone("America/Los_Angeles").
-		SetLanguages("en-US,en").
+		SetTimezone("Europe/Paris").
+		SetLanguages("fr-FR,fr").
 		Build()
 	if err != nil {
 		panic(err)

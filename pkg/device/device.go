@@ -368,6 +368,12 @@ func (d *Builder) newFingerprint() (*JsFingerprint, error) {
 	return fprt, nil
 }
 
+// correspond : l'empreinte enregistrée respecte-t-elle le fuseau horaire et les langues demandés ?
+// Un réglage non demandé (vide) n'empêche pas de la réutiliser.
+func (d *Builder) correspond(f *JsFingerprint) bool {
+	return (d.timezone == "" || d.timezone == f.Timezone) && (d.languages == "" || d.languages == f.Languages)
+}
+
 func (d *Builder) Build() (*Device, error) {
 	defaultStoragePath := DefaultStoragePath()
 	deviceStorageDir := filepath.Join(defaultStoragePath, d.name)
@@ -380,6 +386,10 @@ func (d *Builder) Build() (*Device, error) {
 	}
 
 	fprt, err := d.persistor.Load()
+	if err == nil && !d.correspond(fprt) {
+		// Le fuseau horaire ou les langues demandés ont changé : on refait l'empreinte.
+		err = errors.New("empreinte enregistrée différente du réglage demandé")
+	}
 	if err != nil {
 		fprt, err = d.newFingerprint()
 		if err != nil {
@@ -939,7 +949,7 @@ var languages = []string{"af", "sq", "ar-SA", "ar-IQ", "ar-EG", "ar-LY", "ar-DZ"
 	"ar-YE", "ar-SY", "ar-JO", "ar-LB", "ar-KW", "ar-AE", "ar-BH", "ar-QA", "eu", "bg",
 	"be", "ca", "zh-TW", "zh-CN", "zh-HK", "zh-SG", "hr", "cs", "da", "nl", "nl-BE", "en",
 	"en-US", "en-EG", "en-AU", "en-GB", "en-CA", "en-NZ", "en-IE", "en-ZA", "en-JM",
-	"en-BZ", "en-TT", "et", "fo", "fa", "fi", "fr", "fr-BE", "fr-CA", "fr-CH", "fr-LU",
+	"en-BZ", "en-TT", "et", "fo", "fa", "fi", "fr", "fr-FR", "fr-BE", "fr-CA", "fr-CH", "fr-LU",
 	"gd", "gd-IE", "de", "de-CH", "de-AT", "de-LU", "de-LI", "el", "he", "hi", "hu",
 	"is", "id", "it", "it-CH", "ja", "ko", "lv", "lt", "mk", "mt", "no", "pl",
 	"pt-BR", "pt", "rm", "ro", "ro-MO", "ru", "ru-MI", "sz", "sr", "sk", "sl", "sb",

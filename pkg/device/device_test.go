@@ -2,6 +2,7 @@ package device
 
 import (
 	"github.com/stretchr/testify/assert"
+	"path/filepath"
 	"testing"
 )
 
@@ -50,4 +51,32 @@ func Test_DecryptBlackbox(t *testing.T) {
 	assert.Equal(t, "dNlM", EncryptBlackbox("tes"))
 	assert.Equal(t, "dNlMwA", EncryptBlackbox("test"))
 	assert.Equal(t, "dNlMwPE", EncryptBlackbox("test1"))
+}
+
+func Test_EmpreinteRefaiteSiFuseauOuLangueChange(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	nouveau := func(tz, langues string) *Builder {
+		return NewBuilder("test").SetOsName(Windows).SetBrowserName(Chrome).SetMemory(8).SetHardwareConcurrency(16).ScreenColorDepth(24).SetScreenWidth(1900).SetScreenHeight(900).SetTimezone(tz).SetLanguages(langues)
+	}
+	lire := func() *JsFingerprint {
+		f, err := FilePersistor{deviceStorageDir: filepath.Join(DefaultStoragePath(), "test")}.Load()
+		assert.NoError(t, err)
+		return f
+	}
+	_, err := nouveau("America/Los_Angeles", "en-US,en").Build()
+	assert.NoError(t, err)
+	ancien := lire()
+	assert.Equal(t, "America/Los_Angeles", ancien.Timezone)
+
+	// Même réglage : l'empreinte enregistrée est gardée.
+	_, err = nouveau("America/Los_Angeles", "en-US,en").Build()
+	assert.NoError(t, err)
+	assert.Equal(t, ancien.XVecB64, lire().XVecB64)
+
+	// Réglage Paris / français : l'empreinte est refaite.
+	_, err = nouveau("Europe/Paris", "fr-FR,fr").Build()
+	assert.NoError(t, err)
+	f := lire()
+	assert.Equal(t, "Europe/Paris", f.Timezone)
+	assert.Equal(t, "fr-FR,fr", f.Languages)
 }
