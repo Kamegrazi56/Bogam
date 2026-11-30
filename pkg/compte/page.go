@@ -22,7 +22,7 @@ const page = `<!doctype html>
 </head>
 <body>
 <main>
- <nav style="margin-bottom:14px"><a href="/compte" style="color:#7fb2f5;margin-right:14px;font-size:.9rem">Compte</a><a href="/ecran" style="color:#7fb2f5;font-size:.9rem">Écran</a></nav>
+ <nav style="margin-bottom:14px"><a href="/compte" style="color:#7fb2f5;margin-right:14px;font-size:.9rem">Compte</a><a href="/ecran" style="color:#7fb2f5;margin-right:14px;font-size:.9rem">Écran</a><a href="/journal" style="color:#7fb2f5;font-size:.9rem">Journal</a></nav>
  <h1>Compte Ogame</h1>
  <p class="sub">Renseigner le serveur et le compte utilisés par Bogam.</p>
  <form id="f" autocomplete="off">

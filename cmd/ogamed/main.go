@@ -7,6 +7,7 @@ import (
 	"github.com/alaingilbert/ogame/pkg/device"
 	"github.com/alaingilbert/ogame/pkg/ecran"
 	"github.com/alaingilbert/ogame/pkg/gameforge/solvers"
+	"github.com/alaingilbert/ogame/pkg/journal"
 	"github.com/alaingilbert/ogame/pkg/wrapper"
 	"github.com/labstack/echo/v4"
 	"github.com/labstack/echo/v4/middleware"
@@ -208,8 +209,14 @@ func start(ctx context.Context, c *cli.Command) error {
 	// Le compte (serveur, langue, identifiant, mot de passe) se saisit dans la page /compte
 	// et s'enregistre dans le dossier de données. Les variables d'environnement
 	// OGAMED_* restent un secours quand aucun compte n'est enregistré.
+	// Onglet Journal : tout ce que le robot écrit est aussi gardé en mémoire pour la page /journal.
+	jrn := journal.New()
+	log.SetOutput(jrn.Sortie(os.Stderr))
 	factory := func(ctx context.Context, cfg compte.Config) (*wrapper.OGame, error) {
+		jrn.MasquerValeur(cfg.Password)
+		jrn.MasquerValeur(cfg.Jeton)
 		params := wrapper.Params{
+			Logger:         log.New(jrn.Sortie(os.Stdout), "", 0),
 			Ctx:            ctx,
 			Device:         deviceInst,
 			Universe:       cfg.Universe,
@@ -271,6 +278,7 @@ func start(ctx context.Context, c *cli.Command) error {
 	e.Debug = false
 	comptes.Routes(e)
 	ecran.New(compte.DossierDonnees(), comptes.ConnecterAvecJeton).Routes(e)
+	jrn.Routes(e)
 	e.GET("/", wrapper.HomeHandler)
 	e.GET("/tasks", wrapper.TasksHandler)
 

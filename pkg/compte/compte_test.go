@@ -221,3 +221,15 @@ func TestPageAfficheBoutonVoir(t *testing.T) {
 		t.Fatal("bouton Afficher absent")
 	}
 }
+
+// La page Journal doit rester visible même sans compte connecté.
+func TestJournalAccessibleSansCompte(t *testing.T) {
+	_, e, _ := serveur(t, func(ctx context.Context, c Config) (*wrapper.OGame, error) { return &wrapper.OGame{}, nil })
+	e.GET("/journal", func(c echo.Context) error { return c.String(200, "journal") })
+	e.GET("/journal/api", func(c echo.Context) error { return c.String(200, "[]") })
+	for _, p := range []string{"/journal", "/journal/api"} {
+		if w := appel(e, "GET", p, "", ""); w.Code != 200 {
+			t.Errorf("%s sans compte : attendu 200, reçu %d", p, w.Code)
+		}
+	}
+}

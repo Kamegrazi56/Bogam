@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -164,6 +165,7 @@ func (m *Manager) connecterLocked() {
 	m.state, m.errMsg, m.errCode = EtatConnexion, "", ""
 	cfg := m.cfg
 	go func() {
+		log.Println("Connexion au serveur", cfg.Universe, "("+cfg.Language+") en cours…")
 		b, err := m.factory(ctx, cfg)
 		m.mu.Lock()
 		defer m.mu.Unlock()
@@ -172,11 +174,13 @@ func (m *Manager) connecterLocked() {
 		}
 		if err != nil {
 			ex := Expliquer(err)
+			log.Println("Connexion impossible :", ex.Message)
 			m.state, m.errMsg, m.errCode = EtatErreur, ex.Message, ex.Code
 			return
 		}
 		m.bot.Store(b)
 		m.state = EtatConnecte
+		log.Println("Connecté au serveur", cfg.Universe+".")
 	}()
 }
 
@@ -270,7 +274,7 @@ func (m *Manager) Middleware() echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
 			p := c.Request().URL.Path
-			if p == "/compte" || strings.HasPrefix(p, "/compte/") || p == "/ecran" || strings.HasPrefix(p, "/ecran/") {
+			if p == "/compte" || strings.HasPrefix(p, "/compte/") || p == "/ecran" || strings.HasPrefix(p, "/ecran/") || p == "/journal" || strings.HasPrefix(p, "/journal/") {
 				return next(c)
 			}
 			if b := m.Bot(); b != nil {
