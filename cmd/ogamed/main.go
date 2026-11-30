@@ -8,7 +8,9 @@ import (
 	"github.com/alaingilbert/ogame/pkg/ecran"
 	"github.com/alaingilbert/ogame/pkg/gameforge/solvers"
 	"github.com/alaingilbert/ogame/pkg/journal"
+	"github.com/alaingilbert/ogame/pkg/ogame"
 	"github.com/alaingilbert/ogame/pkg/reglage"
+	"github.com/alaingilbert/ogame/pkg/sommeil"
 	"github.com/alaingilbert/ogame/pkg/wrapper"
 	"github.com/labstack/echo/v4"
 	"github.com/labstack/echo/v4/middleware"
@@ -16,6 +18,7 @@ import (
 	"log"
 	"os"
 	"strconv"
+	"time"
 )
 
 var version = "0.0.0"
@@ -286,6 +289,16 @@ func start(ctx context.Context, c *cli.Command) error {
 		log.Println("Réglages enregistrés illisibles, valeurs par défaut utilisées :", err)
 	}
 	reglages.Routes(e)
+	// Tâche Sommeil : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas allumé.
+	// Elle ne fait que lire l'heure du serveur et la liste des flottes.
+	gardien := sommeil.New(reglages, func() sommeil.Jeu {
+		if b := comptes.Bot(); b != nil {
+			return jeuSommeil{b}
+		}
+		return nil
+	})
+	gardien.Routes(e)
+	go gardien.Lancer(ctx.Done())
 	e.GET("/", wrapper.HomeHandler)
 	e.GET("/tasks", wrapper.TasksHandler)
 
@@ -406,4 +419,13 @@ func start(ctx context.Context, c *cli.Command) error {
 	}
 	log.Println("Disable TLS Support")
 	return e.Start(host + ":" + strconv.Itoa(port))
+}
+
+// jeuSommeil donne au gardien du sommeil l'heure du serveur et les flottes (lecture seule).
+type jeuSommeil struct{ bot *wrapper.OGame }
+
+func (j jeuSommeil) HeureServeur() (time.Time, error) { return j.bot.ServerTime() }
+func (j jeuSommeil) Flottes() ([]ogame.Fleet, error) {
+	f, _, err := j.bot.GetFleets()
+	return f, err
 }

@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -28,7 +29,10 @@ const (
 	Booleen Type = "booleen"
 	Entier  Type = "entier"
 	Texte   Type = "texte"
+	Heure   Type = "heure" // « HH:MM » (00:00 à 23:59)
 )
+
+var reHeure = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
 
 // CleActif est le champ présent dans toutes les sections : il allume la tâche.
 const CleActif = "actif"
@@ -154,6 +158,12 @@ func (c *Champ) convertir(v any) (any, error) {
 		}
 		if len([]rune(s)) > max {
 			return nil, fmt.Errorf("« %s » : %d caractères au plus", c.Libelle, max)
+		}
+		return s, nil
+	case Heure:
+		s, ok := v.(string)
+		if !ok || !reHeure.MatchString(s) {
+			return nil, fmt.Errorf("« %s » : heure attendue au format HH:MM (par exemple 23:15)", c.Libelle)
 		}
 		return s, nil
 	}
@@ -282,7 +292,7 @@ func (r *Reglages) Actif(section string) bool {
 	return b
 }
 
-// Entier, Texte, Booleen : lecture d'un réglage (valeur par défaut du catalogue si inconnu).
+// Entier, Texte, Booleen : lecture (Texte sert aussi pour les heures) d'un réglage (valeur par défaut du catalogue si inconnu).
 func (r *Reglages) Entier(section, cle string) int   { n, _ := r.val(section, cle).(int); return n }
 func (r *Reglages) Texte(section, cle string) string { s, _ := r.val(section, cle).(string); return s }
 func (r *Reglages) Booleen(section, cle string) bool { b, _ := r.val(section, cle).(bool); return b }

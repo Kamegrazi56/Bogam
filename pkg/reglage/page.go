@@ -17,7 +17,7 @@ const page = `<!doctype html>
  .bientot{color:#f1c40f;font-size:.8rem;margin-top:6px}
  .champs{margin-top:10px;display:grid;gap:10px}
  label.ch{display:block;font-size:.88rem}
- label.ch input[type=number],label.ch input[type=text]{display:block;width:100%;box-sizing:border-box;margin-top:4px;padding:8px;border-radius:8px;border:1px solid #33445f;background:#182233;color:#e6edf5}
+ label.ch input[type=number],label.ch input[type=text],label.ch input[type=time]{display:block;width:100%;box-sizing:border-box;margin-top:4px;padding:8px;border-radius:8px;border:1px solid #33445f;background:#182233;color:#e6edf5}
  small{color:#9fb0c6;display:block;margin-top:2px}
  .sw{display:flex;align-items:center;gap:8px;font-size:.9rem;white-space:nowrap}
  .sw input{width:18px;height:18px}
@@ -48,6 +48,7 @@ function champ(s, c, v){
   const l = el('label', 'ch'); l.append(c.libelle);
   const i = el('input'); i.id = id;
   if (c.type === 'entier') { i.type = 'number'; i.step = 1; if (c.min !== undefined) i.min = c.min; if (c.max !== undefined) i.max = c.max; }
+  else if (c.type === 'heure') { i.type = 'time'; i.required = true; }
   else { i.type = 'text'; i.maxLength = c.longMax || 500; }
   i.value = v; l.append(i);
   if (c.aide) l.append(el('small', '', c.aide));

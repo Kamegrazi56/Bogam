@@ -8,7 +8,11 @@ package reglage
 // s'enregistre mais le robot ne fait rien : la page le dit clairement.
 func Catalogue() []Section {
 	return []Section{
-		{Cle: "sommeil", Titre: "Sommeil", Description: "Heures où le robot ne fait rien."},
+		{Cle: "sommeil", Titre: "Sommeil", Description: "Heures où le robot ne fait rien. Les heures sont celles du serveur de jeu.", Disponible: true, Champs: []Champ{
+			{Cle: "coucher", Libelle: "Heure du coucher", Aide: "Le robot s'arrête à cette heure (HH:MM).", Type: Heure, Defaut: "23:15"},
+			{Cle: "reveil", Libelle: "Heure du réveil", Aide: "Le robot reprend à cette heure (HH:MM). Doit être différente du coucher.", Type: Heure, Defaut: "07:05"},
+			{Cle: "pas_si_flottes", Libelle: "Ne pas dormir si des flottes sont en vol", Aide: "Si une flotte doit rentrer pendant le sommeil, le robot attend son retour avant de s'endormir.", Type: Booleen, Defaut: true},
+		}},
 		{Cle: "batiments", Titre: "Construction des bâtiments", Description: "Mines et bâtiments, jusqu'aux niveaux choisis."},
 		{Cle: "recherches", Titre: "Recherches", Description: "Recherches lancées automatiquement, jusqu'aux niveaux choisis."},
 		{Cle: "defense", Titre: "Défense contre les attaques", Description: "Réaction du robot quand une attaque arrive."},

@@ -19,6 +19,7 @@ func catalogueTest() []Section {
 		{Cle: "a", Titre: "Tâche A", Disponible: true, Champs: []Champ{
 			{Cle: "niveau", Libelle: "Niveau", Type: Entier, Defaut: 5, Min: ptr(1), Max: ptr(10)},
 			{Cle: "nom", Libelle: "Nom", Type: Texte, Defaut: "x", LongMax: 5},
+			{Cle: "quand", Libelle: "Heure", Type: Heure, Defaut: "23:15"},
 		}},
 		{Cle: "b", Titre: "Tâche B"},
 	}
@@ -33,7 +34,7 @@ func TestToutesLesTachesDuCatalogueSontDesactiveesParDefaut(t *testing.T) {
 		if r.Actif(s.Cle) {
 			t.Errorf("%s actif par défaut", s.Cle)
 		}
-		if s.Disponible {
+		if s.Disponible && s.Cle != "sommeil" {
 			t.Errorf("%s annoncée disponible alors que rien n'est branché", s.Cle)
 		}
 	}
@@ -77,6 +78,11 @@ func TestValidationToutOuRien(t *testing.T) {
 		{"a": {"niveau": "3"}},
 		{"a": {"nom": "trop long"}},
 		{"a": {"nom": float64(3)}},
+		{"a": {"quand": "24:00"}},
+		{"a": {"quand": "7:05"}},
+		{"a": {"quand": "07:60"}},
+		{"a": {"quand": ""}},
+		{"a": {"quand": float64(7)}},
 		{"a": {"actif": true, "niveau": float64(99)}}, // un bon + un mauvais : rien ne doit changer
 	}
 	for i, v := range mauvais {
@@ -165,5 +171,28 @@ func TestDossierNonEcrivable(t *testing.T) {
 	r := NewAvec(filepath.Join(f, "sous"), catalogueTest()) // un fichier tient lieu de dossier
 	if err := r.Enregistrer(Valeurs{"a": {"actif": true}}); err == nil || r.Actif("a") {
 		t.Fatalf("erreur attendue sans changement : %v", err)
+	}
+}
+
+func TestSommeilDuCatalogue(t *testing.T) {
+	r := New(t.TempDir())
+	if r.Actif("sommeil") {
+		t.Fatal("sommeil actif par défaut")
+	}
+	if r.Texte("sommeil", "coucher") != "23:15" || r.Texte("sommeil", "reveil") != "07:05" || !r.Booleen("sommeil", "pas_si_flottes") {
+		t.Fatalf("valeurs par défaut inattendues : %+v", r.Valeurs()["sommeil"])
+	}
+	if err := r.Enregistrer(Valeurs{"sommeil": {"actif": true, "coucher": "22:30", "reveil": "06:45", "pas_si_flottes": false}}); err != nil {
+		t.Fatal(err)
+	}
+	r2 := New(filepath.Dir(r.path))
+	if _, err := r2.Charger(); err != nil {
+		t.Fatal(err)
+	}
+	if !r2.Actif("sommeil") || r2.Texte("sommeil", "coucher") != "22:30" || r2.Texte("sommeil", "reveil") != "06:45" || r2.Booleen("sommeil", "pas_si_flottes") {
+		t.Fatalf("valeurs non conservées : %+v", r2.Valeurs()["sommeil"])
+	}
+	if err := r.Enregistrer(Valeurs{"sommeil": {"coucher": "25:00"}}); err == nil {
+		t.Error("heure invalide acceptée")
 	}
 }
