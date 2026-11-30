@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alaingilbert/ogame/pkg/gameforge"
 	"github.com/alaingilbert/ogame/pkg/wrapper"
 	"github.com/labstack/echo/v4"
 )
@@ -122,7 +124,7 @@ func TestErreurDeConnexion(t *testing.T) {
 	})
 	appel(e, "POST", "/compte/api", `{"universe":"Fornax","language":"fr","username":"a@b.c","password":"x"}`, "")
 	attendre(t, m, EtatErreur)
-	if s := m.statut(); s.Error != "mauvais mot de passe" {
+	if s := m.statut(); s.Error != "La connexion a échoué : mauvais mot de passe" {
 		t.Fatalf("erreur non affichée : %+v", s)
 	}
 	b, _ := json.Marshal(m.statut())
@@ -159,5 +161,63 @@ func TestConnecterAvecJeton(t *testing.T) {
 	}
 	if b, _ := json.Marshal(m.statut()); strings.Contains(string(b), "jeton-secret") {
 		t.Fatal("le jeton ne doit pas être renvoyé à la page")
+	}
+}
+
+func TestExpliquerRefusGameforge(t *testing.T) {
+	err := fmt.Errorf("x: %w", &gameforge.LoginError{Status: 409, Body: `{"error":"Invalid credentials"}`,
+		Headers: http.Header{"Secret": {"valeur-technique"}}})
+	ex := Expliquer(err)
+	if ex.Code != "409 – Invalid credentials" {
+		t.Fatalf("code : %q", ex.Code)
+	}
+	if !strings.Contains(ex.Message, "Gameforge a refusé") || strings.Contains(ex.Message, "valeur-technique") || strings.Contains(ex.Message, "headers") {
+		t.Fatalf("message : %q", ex.Message)
+	}
+	if ex := Expliquer(&gameforge.LoginError{Status: 500, Body: "<html>"}); ex.Code != "500" {
+		t.Fatalf("code sans JSON : %q", ex.Code)
+	}
+	if ex := Expliquer(errors.New("login failed (status 1): a | headers: map[Z:[1]]")); strings.Contains(ex.Message, "headers") {
+		t.Fatalf("en-têtes affichés : %q", ex.Message)
+	}
+}
+
+func TestDiagnosticSansSecret(t *testing.T) {
+	d := diagnostiquer(Config{Username: "a@b.c", Password: " sécret1 "}, true)
+	if d.LongueurMotDePasse != 9 || !d.EspaceDebut || !d.EspaceFin || !d.CaracteresSpeciaux || !d.MotDePasseConserve {
+		t.Fatalf("diagnostic : %+v", d)
+	}
+	b, _ := json.Marshal(d)
+	if strings.Contains(string(b), "sécret") {
+		t.Fatal("le mot de passe fuit dans le diagnostic")
+	}
+	if d := diagnostiquer(Config{}, false); d.LongueurMotDePasse != 0 || d.EspaceDebut {
+		t.Fatalf("mot de passe vide : %+v", d)
+	}
+}
+
+func TestStatutMontreDiagnosticEtCode(t *testing.T) {
+	m, e, _ := serveur(t, func(ctx context.Context, c Config) (*wrapper.OGame, error) {
+		return nil, &gameforge.LoginError{Status: 409, Body: `{"error":"Invalid credentials"}`}
+	})
+	appel(e, "POST", "/compte/api", `{"universe":"Fornax","language":"fr","username":"a@b.c","password":"abc "}`, "")
+	attendre(t, m, EtatErreur)
+	s := m.statut()
+	if s.ErrorCode != "409 – Invalid credentials" || s.Diagnostic == nil || s.Diagnostic.LongueurMotDePasse != 4 || !s.Diagnostic.EspaceFin || s.Diagnostic.MotDePasseConserve {
+		t.Fatalf("statut : %+v %+v", s, s.Diagnostic)
+	}
+	appel(e, "POST", "/compte/api", `{"universe":"Fornax","language":"fr","username":"a@b.c","password":""}`, "")
+	if !m.statut().Diagnostic.MotDePasseConserve {
+		t.Fatal("mot de passe conservé non signalé")
+	}
+	b, _ := json.Marshal(m.statut())
+	if strings.Contains(string(b), "abc") {
+		t.Fatal("mot de passe renvoyé à la page")
+	}
+}
+
+func TestPageAfficheBoutonVoir(t *testing.T) {
+	if !strings.Contains(page, `id="voir"`) {
+		t.Fatal("bouton Afficher absent")
 	}
 }

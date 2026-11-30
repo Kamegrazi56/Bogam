@@ -77,13 +77,15 @@ type Manager struct {
 
 	bot atomic.Pointer[wrapper.OGame]
 
-	mu     sync.Mutex
-	cfg    Config
-	has    bool
-	state  string
-	errMsg string
-	gen    int
-	cancel context.CancelFunc
+	mu       sync.Mutex
+	cfg      Config
+	has      bool
+	state    string
+	errMsg   string
+	errCode  string
+	gardeMdp bool // le mot de passe vient de l'enregistrement précédent (champ laissé vide)
+	gen      int
+	cancel   context.CancelFunc
 }
 
 // New crée le gestionnaire. dataDir est le dossier de données (ex. /data).
@@ -159,7 +161,7 @@ func (m *Manager) connecterLocked() {
 	gen := m.gen
 	ctx, cancel := context.WithCancel(m.parent)
 	m.cancel = cancel
-	m.state, m.errMsg = EtatConnexion, ""
+	m.state, m.errMsg, m.errCode = EtatConnexion, "", ""
 	cfg := m.cfg
 	go func() {
 		b, err := m.factory(ctx, cfg)
@@ -169,7 +171,8 @@ func (m *Manager) connecterLocked() {
 			return
 		}
 		if err != nil {
-			m.state, m.errMsg = EtatErreur, err.Error()
+			ex := Expliquer(err)
+			m.state, m.errMsg, m.errCode = EtatErreur, ex.Message, ex.Code
 			return
 		}
 		m.bot.Store(b)
@@ -197,8 +200,10 @@ func (m *Manager) ConnecterAvecJeton(jeton string) error {
 func (m *Manager) Enregistrer(c Config) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	garde := false
 	if c.Password == "" && m.has {
 		c.Password = m.cfg.Password
+		garde = c.Password != ""
 	}
 	if err := c.Valider(false); err != nil {
 		return err
@@ -207,28 +212,32 @@ func (m *Manager) Enregistrer(c Config) error {
 		return errors.New("Impossible d'enregistrer le compte dans le dossier de données.")
 	}
 	c.Jeton = ""
-	m.cfg, m.has = c, true
+	m.cfg, m.has, m.gardeMdp = c, true, garde
 	m.connecterLocked()
 	return nil
 }
 
 type statut struct {
-	Configure   bool   `json:"configured"`
-	Universe    string `json:"universe"`
-	Language    string `json:"language"`
-	Username    string `json:"username"`
-	HasPassword bool   `json:"hasPassword"`
-	State       string `json:"state"`
-	Error       string `json:"error,omitempty"`
+	Configure   bool        `json:"configured"`
+	Universe    string      `json:"universe"`
+	Language    string      `json:"language"`
+	Username    string      `json:"username"`
+	HasPassword bool        `json:"hasPassword"`
+	State       string      `json:"state"`
+	Error       string      `json:"error,omitempty"`
+	ErrorCode   string      `json:"errorCode,omitempty"`
+	Diagnostic  *Diagnostic `json:"diagnostic,omitempty"`
 }
 
 func (m *Manager) statut() statut {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	s := statut{Configure: m.has, State: m.state, Error: m.errMsg}
+	s := statut{Configure: m.has, State: m.state, Error: m.errMsg, ErrorCode: m.errCode}
 	if m.has {
 		s.Universe, s.Language, s.Username = m.cfg.Universe, m.cfg.Language, m.cfg.Username
 		s.HasPassword = m.cfg.Password != ""
+		d := diagnostiquer(m.cfg, m.gardeMdp)
+		s.Diagnostic = &d
 	}
 	return s
 }

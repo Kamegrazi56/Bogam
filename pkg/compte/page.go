@@ -15,6 +15,7 @@ const page = `<!doctype html>
  small{color:#9fb0c6;display:block;margin-top:3px}
  button{margin-top:20px;width:100%;padding:12px;border:0;border-radius:8px;background:#2f7de1;color:#fff;font-size:1rem;cursor:pointer}
  button:disabled{opacity:.6;cursor:wait}
+ #diag{margin-top:12px;font-size:.85rem;color:#9fb0c6}#diag b{color:#e6edf5}
  #etat{margin-top:18px;padding:10px;border-radius:8px;background:#0f1722;font-size:.95rem}
  .ok{color:#5fd38d}.ko{color:#ff7b7b}.att{color:#f1c40f}
 </style>
@@ -33,11 +34,12 @@ const page = `<!doctype html>
   <label for="username">Identifiant (adresse e-mail)</label>
   <input id="username" name="username" type="email" required autocomplete="off">
   <label for="password">Mot de passe</label>
-  <input id="password" name="password" type="password" autocomplete="new-password">
+  <div style="display:flex;gap:8px"><input id="password" name="password" type="password" autocomplete="new-password"><button id="voir" type="button" style="margin:0;width:auto;padding:0 14px;background:#33445f">Afficher</button></div>
   <small id="pwnote"></small>
   <button id="go" type="submit">Enregistrer et se connecter</button>
  </form>
  <div id="etat" role="status"></div>
+ <div id="diag"></div>
 </main>
 <script>
 const $ = id => document.getElementById(id);
@@ -51,11 +53,28 @@ function afficher(s){
   } else if (!s.configured) { $('password').required = true; }
   if (s.state === 'connecte') { e.className='ok'; e.textContent='Connecté.'; }
   else if (s.state === 'connexion') { e.className='att'; e.textContent='Connexion en cours…'; }
-  else if (s.state === 'erreur') { e.className='ko'; e.textContent='Connexion impossible : ' + (s.error || 'erreur inconnue'); }
+  else if (s.state === 'erreur') { e.className='ko'; e.textContent=(s.error || 'Connexion impossible.') + (s.errorCode ? ' (code Gameforge : ' + s.errorCode + ')' : ''); }
   else { e.className=''; e.textContent='Aucun compte enregistré.'; }
+  diag(s.diagnostic);
   clearTimeout(timer);
   if (s.state === 'connexion') timer = setTimeout(charger, 2000);
 }
+function diag(d){
+  const z = $('diag'); z.textContent = '';
+  if (!d) return;
+  const l = (t, v) => { const p = document.createElement('div'); p.append(t + ' : '); const b = document.createElement('b'); b.textContent = v; p.append(b); z.append(p); };
+  const oui = x => x ? 'oui' : 'non';
+  z.append('Ce que Bogam envoie à Gameforge (sans le mot de passe) :');
+  l('Identifiant', d.identifiant);
+  l('Longueur du mot de passe', d.longueurMotDePasse + ' caractères');
+  l('Espace au début', oui(d.espaceDebut)); l('Espace à la fin', oui(d.espaceFin));
+  l('Caractères accentués ou spéciaux', oui(d.caracteresNonAscii));
+  l('Mot de passe', d.motDePasseConserve ? 'ancien mot de passe conservé (champ laissé vide)' : 'tel que saisi');
+}
+$('voir').addEventListener('click', () => {
+  const p = $('password'), v = p.type === 'password';
+  p.type = v ? 'text' : 'password'; $('voir').textContent = v ? 'Masquer' : 'Afficher';
+});
 async function charger(){ try { afficher(await (await fetch('/compte/api')).json()); } catch(_) {} }
 $('f').addEventListener('submit', async ev => {
   ev.preventDefault();

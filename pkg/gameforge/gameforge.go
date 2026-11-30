@@ -643,6 +643,17 @@ func extractChallengeID(resp *http.Response) (challengeID string) {
 	return
 }
 
+// LoginError : refus de connexion renvoyé par Gameforge (statut HTTP, corps, en-têtes).
+type LoginError struct {
+	Status  int
+	Body    string
+	Headers http.Header
+}
+
+func (e *LoginError) Error() string {
+	return fmt.Sprintf("login failed (status %d): %s | headers: %v", e.Status, e.Body, e.Headers)
+}
+
 func login(params *loginParams) (out *LoginResponse, err error) {
 	setDefaultParams(params)
 	if params.Device == nil {
@@ -705,7 +716,7 @@ func login(params *loginParams) (out *LoginResponse, err error) {
 		if string(by) == `{"reason":"OTP_INVALID"}` {
 			return out, ErrOTPInvalid
 		}
-		return out, fmt.Errorf("login failed (status %d): %s | headers: %v", resp.StatusCode, string(by), resp.Header)
+		return out, &LoginError{Status: resp.StatusCode, Body: string(by), Headers: resp.Header}
 	}
 
 	if err := json.Unmarshal(by, &out); err != nil {
