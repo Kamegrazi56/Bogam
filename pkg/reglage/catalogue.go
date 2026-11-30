@@ -17,7 +17,7 @@ func Catalogue() []Section {
 		{Cle: "recherches", Titre: "Recherches", Description: "Recherches lancées automatiquement, jusqu'aux niveaux choisis."},
 		{Cle: "defense", Titre: "Défense contre les attaques", Description: "Réaction du robot quand une attaque arrive."},
 		{Cle: "expeditions", Titre: "Expéditions", Description: "Envoi d'expéditions."},
-		{Cle: "cargos", Titre: "Cargos et rapatriement", Description: "Cargos construits au besoin, ressources ramenées vers une planète."},
+		{Cle: "cargos", Titre: "Cargos et rapatriement", Description: "Construit des cargos sur vos planètes (si un nombre à avoir est choisi) et envoie leurs ressources vers une planète ou lune cible (si une cible est choisie). Dépense de vraies ressources et de vrais vaisseaux. Rien n'est construit tant que le nombre de cargos à avoir est 0, et rien ne part tant que la cible n'est pas choisie. Les heures de sommeil sont respectées.", Disponible: true, Champs: cargos()},
 		{Cle: "debris", Titre: "Récolte des champs de débris", Description: "Récolte les champs de débris des systèmes où vous avez une planète : ceux de vos planètes (recycleurs) et celui de l'espace profond laissé par les expéditions (éclaireurs). Seuls les champs au-dessus des seuils choisis sont récoltés. Utilise les vaisseaux déjà présents sur vos planètes et lunes (le robot n'en construit pas) et dépense le deutérium du vol. Les heures de sommeil sont respectées.", Disponible: true, Champs: debris()},
 		{Cle: "farm", Titre: "Farm (attaques de ressources)", Description: "Parcourt les systèmes de la portée choisie, espionne les joueurs inactifs avec des sondes, puis attaque avec des cargos ceux qui n'ont aucune défense et dont le butin dépasse le minimum. Utilise les sondes et les cargos déjà présents sur la planète de départ : le robot n'en construit pas. N'attaque que des planètes. Dépense de vrais vaisseaux et du carburant. Rien ne part tant que la planète de départ et la portée ne sont pas choisies.", Disponible: true, Champs: farm()},
 		{Cle: "colonisation", Titre: "Colonisation", Description: "Envoie un vaisseau de colonisation vers une position libre des zones choisies quand le compte peut avoir une planète de plus (selon l'Astrophysique). Utilise les vaisseaux de colonisation déjà présents sur la planète de départ : le robot n'en construit pas et n'abandonne jamais de planète. Dépense de vrais vaisseaux. Rien ne part tant que la planète de départ et les zones ne sont pas choisies.", Disponible: true, Champs: colonisation()},
@@ -185,3 +185,28 @@ func formesDeVie() []Champ {
 }
 
 const rech = "Seules les recherches déjà choisies dans un emplacement de la page Recherche de forme de vie du jeu sont lancées. Le numéro est la position de l'emplacement (1 à 18). Niveau maximum voulu (0 = ne pas rechercher)."
+
+// cargos : réglages de la tâche « Cargos et rapatriement des ressources ». Les clés doivent rester
+// les mêmes que celles de pkg/cargos (un test le vérifie).
+func cargos() []Champ {
+	un, jour, vingt, nb, enorme := 1, 1440, 20, 1000000, 2000000000
+	return []Champ{
+		{Cle: "grands_cargos", Libelle: "Utiliser des grands transporteurs", Aide: "Oui : grands transporteurs. Non : petits transporteurs. Sert à la construction et au rapatriement.", Type: Booleen, Defaut: true},
+		{Cle: "cargos_a_garder", Libelle: "Cargos à avoir sur chaque planète (0 = ne pas construire)", Aide: "Nombre maximum de cargos de ce type sur une planète : le robot n'en construit jamais au-delà.", Type: Entier, Defaut: 0, Min: &zero, Max: &nb},
+		{Cle: "cargos_par_passage", Libelle: "Cargos construits au plus par passage", Aide: "Nombre maximum de cargos mis en production sur une planète à chaque passage.", Type: Entier, Defaut: 50, Min: &un, Max: &nb},
+		{Cle: "limiter_capacite", Libelle: "Construire seulement si la capacité manque", Aide: "Oui : des cargos ne sont construits que si la soute de la flotte de la planète est plus petite que ses ressources. Non : le robot remplit jusqu'au nombre à avoir.", Type: Booleen, Defaut: true},
+		{Cle: "sans_lunes_construction", Libelle: "Ne pas construire de cargos sur les lunes", Aide: "Oui : seules les planètes reçoivent des cargos.", Type: Booleen, Defaut: true},
+		{Cle: "cible", Libelle: "Cible du rapatriement", Aide: "Coordonnées G:S:P de la planète ou lune vers où partent les ressources, par exemple 3:190:15. Vide = rien n'est envoyé.", Type: Texte, Defaut: "", LongMax: 20},
+		{Cle: "cible_lune", Libelle: "La cible est une lune", Aide: "Oui : la cible est la lune de ces coordonnées. Non : la planète.", Type: Booleen, Defaut: false},
+		{Cle: "ressources_min", Libelle: "Ressources minimum à rapatrier", Aide: "Une planète n'envoie que si son total (métal + cristal + deutérium, hors deutérium à laisser) atteint ce nombre.", Type: Entier, Defaut: 1000000, Min: &zero, Max: &enorme},
+		{Cle: "deut_a_laisser", Libelle: "Deutérium à laisser sur place", Aide: "Quantité de deutérium qui reste sur la planète ou lune après l'envoi.", Type: Entier, Defaut: 1000000, Min: &zero, Max: &enorme},
+		{Cle: "deut_lunes_seulement", Libelle: "Laisser le deutérium seulement sur les lunes", Aide: "Oui : les planètes envoient tout leur deutérium, seules les lunes en gardent.", Type: Booleen, Defaut: true},
+		{Cle: "sans_lunes_rapatriement", Libelle: "Ne pas rapatrier depuis les lunes", Aide: "Oui : seules les planètes envoient leurs ressources.", Type: Booleen, Defaut: false},
+		{Cle: "ordre_hasard", Libelle: "Parcourir les planètes dans un ordre aléatoire", Aide: "Non : de la plus proche à la plus lointaine de la cible.", Type: Booleen, Defaut: true},
+		{Cle: "sauter_si_transport", Libelle: "Ignorer une planète qui reçoit déjà un transport", Aide: "Oui : si un transport chargé est en route vers la planète, elle est laissée de côté ce passage.", Type: Booleen, Defaut: true},
+		{Cle: "exclure", Libelle: "Planètes à ne pas toucher", Aide: "Coordonnées G:S:P séparées par des virgules, par exemple 3:333:15. S'applique aussi à la lune de cette planète.", Type: Texte, Defaut: "", LongMax: 300},
+		{Cle: "slots_libres", Libelle: "Emplacements de flotte à laisser libres", Aide: "Le robot ne prend jamais ces emplacements, pour garder de la place aux autres flottes.", Type: Entier, Defaut: 1, Min: &zero, Max: &vingt},
+		{Cle: "intervalle_min", Libelle: "Contrôle au plus tôt (minutes)", Aide: "Délai minimum entre deux passages.", Type: Entier, Defaut: 30, Min: &un, Max: &jour},
+		{Cle: "intervalle_max", Libelle: "Contrôle au plus tard (minutes)", Aide: "Délai maximum entre deux passages : le délai exact est tiré au hasard entre les deux.", Type: Entier, Defaut: 60, Min: &un, Max: &jour},
+	}
+}

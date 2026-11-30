@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"github.com/alaingilbert/ogame/pkg/batiments"
+	"github.com/alaingilbert/ogame/pkg/cargos"
 	"github.com/alaingilbert/ogame/pkg/colonisation"
 	"github.com/alaingilbert/ogame/pkg/compte"
 	"github.com/alaingilbert/ogame/pkg/debris"
@@ -355,6 +356,17 @@ func start(ctx context.Context, c *cli.Command) error {
 	}, gardien.Dort)
 	recoltes.Routes(e)
 	go recoltes.Lancer(ctx.Done())
+	// Tâche Cargos et rapatriement : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas
+	// allumé ; ne construit rien tant que le nombre de cargos à avoir est 0 et n'envoie rien tant que
+	// la cible n'est pas choisie ; ne fait rien pendant le sommeil.
+	cargosTache := cargos.New(reglages, func() cargos.Jeu {
+		if b := comptes.Bot(); b != nil {
+			return cargos.JeuOgame{Bot: b}
+		}
+		return nil
+	}, gardien.Dort)
+	cargosTache.Routes(e)
+	go cargosTache.Lancer(ctx.Done())
 	// Tâche Découverte : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas allumé et
 	// qu'une planète de départ n'est pas choisie ; n'envoie rien pendant le sommeil du robot.
 	decouvertes := decouverte.New(reglages, func() decouverte.Jeu {

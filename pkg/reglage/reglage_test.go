@@ -34,7 +34,7 @@ func TestToutesLesTachesDuCatalogueSontDesactiveesParDefaut(t *testing.T) {
 		if r.Actif(s.Cle) {
 			t.Errorf("%s actif par défaut", s.Cle)
 		}
-		if s.Disponible && s.Cle != "sommeil" && s.Cle != "batiments" && s.Cle != "formes_de_vie" && s.Cle != "colonisation" && s.Cle != "decouverte" && s.Cle != "farm" && s.Cle != "debris" {
+		if s.Disponible && s.Cle != "sommeil" && s.Cle != "batiments" && s.Cle != "formes_de_vie" && s.Cle != "colonisation" && s.Cle != "decouverte" && s.Cle != "farm" && s.Cle != "debris" && s.Cle != "cargos" {
 			t.Errorf("%s annoncée disponible alors que rien n'est branché", s.Cle)
 		}
 	}
