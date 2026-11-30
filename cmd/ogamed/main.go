@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/subtle"
+	"github.com/alaingilbert/ogame/pkg/batiments"
 	"github.com/alaingilbert/ogame/pkg/compte"
 	"github.com/alaingilbert/ogame/pkg/device"
 	"github.com/alaingilbert/ogame/pkg/ecran"
@@ -299,6 +300,16 @@ func start(ctx context.Context, c *cli.Command) error {
 	})
 	gardien.Routes(e)
 	go gardien.Lancer(ctx.Done())
+	// Tâche Construction des bâtiments : éteinte tant que l'interrupteur de l'onglet Réglage
+	// n'est pas allumé ; ne construit rien pendant le sommeil du robot.
+	constructeur := batiments.New(reglages, func() batiments.Jeu {
+		if b := comptes.Bot(); b != nil {
+			return batiments.JeuOgame{Bot: b}
+		}
+		return nil
+	}, gardien.Dort)
+	constructeur.Routes(e)
+	go constructeur.Lancer(ctx.Done())
 	e.GET("/", wrapper.HomeHandler)
 	e.GET("/tasks", wrapper.TasksHandler)
 

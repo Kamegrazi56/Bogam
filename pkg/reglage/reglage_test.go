@@ -34,7 +34,7 @@ func TestToutesLesTachesDuCatalogueSontDesactiveesParDefaut(t *testing.T) {
 		if r.Actif(s.Cle) {
 			t.Errorf("%s actif par défaut", s.Cle)
 		}
-		if s.Disponible && s.Cle != "sommeil" {
+		if s.Disponible && s.Cle != "sommeil" && s.Cle != "batiments" {
 			t.Errorf("%s annoncée disponible alors que rien n'est branché", s.Cle)
 		}
 	}
@@ -194,5 +194,26 @@ func TestSommeilDuCatalogue(t *testing.T) {
 	}
 	if err := r.Enregistrer(Valeurs{"sommeil": {"coucher": "25:00"}}); err == nil {
 		t.Error("heure invalide acceptée")
+	}
+}
+
+func TestBatimentsDuCatalogue(t *testing.T) {
+	r := New(t.TempDir())
+	if r.Actif("batiments") || r.Entier("batiments", "mine_metal") != 0 || r.Entier("batiments", "lune_base") != 0 {
+		t.Fatalf("tout doit être éteint et à 0 par défaut : %+v", r.Valeurs()["batiments"])
+	}
+	if r.Entier("batiments", "intervalle_min") != 10 || r.Entier("batiments", "intervalle_max") != 20 || r.Texte("batiments", "exclure") != "" {
+		t.Fatalf("valeurs par défaut inattendues : %+v", r.Valeurs()["batiments"])
+	}
+	if err := r.Enregistrer(Valeurs{"batiments": {"actif": true, "mine_metal": float64(40), "exclure": "3:333:15"}}); err != nil {
+		t.Fatal(err)
+	}
+	if !r.Actif("batiments") || r.Entier("batiments", "mine_metal") != 40 || r.Texte("batiments", "exclure") != "3:333:15" {
+		t.Fatalf("valeurs non conservées : %+v", r.Valeurs()["batiments"])
+	}
+	for _, mauvais := range []map[string]any{{"mine_metal": float64(-1)}, {"mine_metal": float64(101)}, {"intervalle_min": float64(0)}} {
+		if err := r.Enregistrer(Valeurs{"batiments": mauvais}); err == nil {
+			t.Errorf("%v accepté", mauvais)
+		}
 	}
 }
