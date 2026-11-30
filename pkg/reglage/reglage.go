@@ -1,0 +1,332 @@
+// Package reglage : onglet « Réglage » de Bogam. Il garde les réglages du robot, une section
+// par tâche (sommeil, bâtiments, expéditions…), chacune avec un interrupteur « Actif »
+// désactivé par défaut. Les valeurs sont enregistrées dans le dossier de données
+// (reglage.json), donc conservées après un redémarrage.
+//
+// Ajouter une tâche ou un champ = ajouter une entrée dans Catalogue (catalogue.go).
+// Ce paquet ne fait rien dans le jeu : il ne fait que garder et servir les réglages.
+package reglage
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+
+	"github.com/labstack/echo/v4"
+)
+
+// Type d'un champ de réglage.
+type Type string
+
+const (
+	Booleen Type = "booleen"
+	Entier  Type = "entier"
+	Texte   Type = "texte"
+)
+
+// CleActif est le champ présent dans toutes les sections : il allume la tâche.
+const CleActif = "actif"
+
+// Champ décrit un réglage d'une section.
+type Champ struct {
+	Cle     string `json:"cle"`
+	Libelle string `json:"libelle"`
+	Aide    string `json:"aide,omitempty"`
+	Type    Type   `json:"type"`
+	Defaut  any    `json:"defaut"`
+	Min     *int   `json:"min,omitempty"`     // entier : valeur minimale
+	Max     *int   `json:"max,omitempty"`     // entier : valeur maximale
+	LongMax int    `json:"longMax,omitempty"` // texte : longueur maximale (500 par défaut)
+}
+
+// Section décrit une tâche du robot et ses réglages.
+type Section struct {
+	Cle         string  `json:"cle"`
+	Titre       string  `json:"titre"`
+	Description string  `json:"description"`
+	Disponible  bool    `json:"disponible"` // false : le robot n'exécute pas encore cette tâche
+	Champs      []Champ `json:"champs"`     // sans « actif », ajouté automatiquement
+}
+
+// Valeurs : section -> champ -> valeur (bool, int ou string).
+type Valeurs map[string]map[string]any
+
+// Reglages garde les valeurs et les enregistre.
+type Reglages struct {
+	mu        sync.RWMutex
+	catalogue []Section
+	vals      Valeurs
+	path      string
+}
+
+// New crée les réglages avec le catalogue du projet. dataDir est le dossier de données.
+func New(dataDir string) *Reglages { return NewAvec(dataDir, Catalogue()) }
+
+// NewAvec : comme New, avec un catalogue donné (utile pour les tests).
+func NewAvec(dataDir string, catalogue []Section) *Reglages {
+	r := &Reglages{catalogue: avecActif(catalogue), path: filepath.Join(dataDir, "reglage.json")}
+	r.vals = r.defauts()
+	return r
+}
+
+func avecActif(cat []Section) []Section {
+	out := make([]Section, len(cat))
+	for i, s := range cat {
+		s.Champs = append([]Champ{{
+			Cle: CleActif, Libelle: "Actif", Type: Booleen, Defaut: false,
+			Aide: "Interrupteur de la tâche (désactivé par défaut).",
+		}}, s.Champs...)
+		out[i] = s
+	}
+	return out
+}
+
+func (r *Reglages) defauts() Valeurs {
+	v := Valeurs{}
+	for _, s := range r.catalogue {
+		v[s.Cle] = map[string]any{}
+		for _, c := range s.Champs {
+			v[s.Cle][c.Cle] = c.Defaut
+		}
+	}
+	return v
+}
+
+func (r *Reglages) section(cle string) *Section {
+	for i := range r.catalogue {
+		if r.catalogue[i].Cle == cle {
+			return &r.catalogue[i]
+		}
+	}
+	return nil
+}
+
+func (s *Section) champ(cle string) *Champ {
+	for i := range s.Champs {
+		if s.Champs[i].Cle == cle {
+			return &s.Champs[i]
+		}
+	}
+	return nil
+}
+
+// convertir vérifie la valeur d'un champ et la renvoie au bon type.
+func (c *Champ) convertir(v any) (any, error) {
+	switch c.Type {
+	case Booleen:
+		b, ok := v.(bool)
+		if !ok {
+			return nil, fmt.Errorf("« %s » : oui ou non attendu", c.Libelle)
+		}
+		return b, nil
+	case Entier:
+		f, ok := v.(float64) // nombre venu du JSON
+		if !ok {
+			if i, ok2 := v.(int); ok2 {
+				f, ok = float64(i), true
+			}
+		}
+		if !ok || f != float64(int(f)) {
+			return nil, fmt.Errorf("« %s » : nombre entier attendu", c.Libelle)
+		}
+		n := int(f)
+		if c.Min != nil && n < *c.Min {
+			return nil, fmt.Errorf("« %s » : au moins %d", c.Libelle, *c.Min)
+		}
+		if c.Max != nil && n > *c.Max {
+			return nil, fmt.Errorf("« %s » : au plus %d", c.Libelle, *c.Max)
+		}
+		return n, nil
+	case Texte:
+		s, ok := v.(string)
+		if !ok {
+			return nil, fmt.Errorf("« %s » : texte attendu", c.Libelle)
+		}
+		max := c.LongMax
+		if max == 0 {
+			max = 500
+		}
+		if len([]rune(s)) > max {
+			return nil, fmt.Errorf("« %s » : %d caractères au plus", c.Libelle, max)
+		}
+		return s, nil
+	}
+	return nil, fmt.Errorf("« %s » : type inconnu", c.Libelle)
+}
+
+// fusionner applique les valeurs reçues sur une copie des valeurs actuelles.
+// Tout ou rien : à la première erreur, rien n'est changé.
+func (r *Reglages) fusionner(base, in Valeurs) (Valeurs, error) {
+	out := Valeurs{}
+	for k, m := range base {
+		out[k] = map[string]any{}
+		for kk, vv := range m {
+			out[k][kk] = vv
+		}
+	}
+	cles := make([]string, 0, len(in))
+	for k := range in {
+		cles = append(cles, k)
+	}
+	sort.Strings(cles)
+	for _, sk := range cles {
+		s := r.section(sk)
+		if s == nil {
+			return nil, fmt.Errorf("section inconnue : %q", sk)
+		}
+		for ck, v := range in[sk] {
+			c := s.champ(ck)
+			if c == nil {
+				return nil, fmt.Errorf("réglage inconnu : %s / %q", s.Titre, ck)
+			}
+			cv, err := c.convertir(v)
+			if err != nil {
+				return nil, fmt.Errorf("%s : %w", s.Titre, err)
+			}
+			out[sk][ck] = cv
+		}
+	}
+	return out, nil
+}
+
+// Charger lit reglage.json. Renvoie false s'il n'existe pas encore (les valeurs par défaut restent).
+// Les sections ou champs qui n'existent plus sont ignorés, les valeurs invalides retombent
+// sur le défaut : un fichier abîmé ne doit pas empêcher le démarrage.
+func (r *Reglages) Charger() (bool, error) {
+	b, err := os.ReadFile(r.path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var brut Valeurs
+	if err := json.Unmarshal(b, &brut); err != nil {
+		return false, fmt.Errorf("reglage.json illisible : %w", err)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	v := r.defauts()
+	for sk, m := range brut {
+		s := r.section(sk)
+		if s == nil {
+			continue
+		}
+		for ck, x := range m {
+			if c := s.champ(ck); c != nil {
+				if cv, err := c.convertir(x); err == nil {
+					v[sk][ck] = cv
+				}
+			}
+		}
+	}
+	r.vals = v
+	return true, nil
+}
+
+func (r *Reglages) ecrire(v Valeurs) error {
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(r.path), 0o700); err != nil {
+		return err
+	}
+	tmp := r.path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, r.path)
+}
+
+// Enregistrer applique et enregistre les valeurs reçues (seulement celles qui sont données).
+func (r *Reglages) Enregistrer(in Valeurs) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	v, err := r.fusionner(r.vals, in)
+	if err != nil {
+		return err
+	}
+	if err := r.ecrire(v); err != nil {
+		return errors.New("enregistrement impossible dans le dossier de données")
+	}
+	r.vals = v
+	return nil
+}
+
+// Valeurs renvoie une copie des valeurs actuelles.
+func (r *Reglages) Valeurs() Valeurs {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := Valeurs{}
+	for k, m := range r.vals {
+		out[k] = map[string]any{}
+		for kk, vv := range m {
+			out[k][kk] = vv
+		}
+	}
+	return out
+}
+
+// Actif dit si la tâche est allumée (faux si la section n'existe pas).
+func (r *Reglages) Actif(section string) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	b, _ := r.vals[section][CleActif].(bool)
+	return b
+}
+
+// Entier, Texte, Booleen : lecture d'un réglage (valeur par défaut du catalogue si inconnu).
+func (r *Reglages) Entier(section, cle string) int   { n, _ := r.val(section, cle).(int); return n }
+func (r *Reglages) Texte(section, cle string) string { s, _ := r.val(section, cle).(string); return s }
+func (r *Reglages) Booleen(section, cle string) bool { b, _ := r.val(section, cle).(bool); return b }
+
+func (r *Reglages) val(section, cle string) any {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.vals[section][cle]
+}
+
+type reponse struct {
+	Sections []Section `json:"sections"`
+	Valeurs  Valeurs   `json:"valeurs"`
+}
+
+// Routes ajoute les routes de l'onglet.
+func (r *Reglages) Routes(e *echo.Echo) {
+	e.GET("/reglage", func(c echo.Context) error {
+		c.Response().Header().Set("Cache-Control", "no-store")
+		return c.HTMLBlob(http.StatusOK, []byte(page))
+	})
+	e.GET("/reglage/api", func(c echo.Context) error {
+		c.Response().Header().Set("Cache-Control", "no-store")
+		return c.JSON(http.StatusOK, reponse{Sections: r.catalogue, Valeurs: r.Valeurs()})
+	})
+	e.POST("/reglage/api", func(c echo.Context) error {
+		if c.Request().Header.Get("X-Bogam") != "1" {
+			return c.JSON(http.StatusForbidden, map[string]string{"error": "Action refusée."})
+		}
+		var in struct {
+			Valeurs Valeurs `json:"valeurs"`
+		}
+		dec := json.NewDecoder(http.MaxBytesReader(c.Response(), c.Request().Body, 64<<10))
+		if err := dec.Decode(&in); err != nil || in.Valeurs == nil {
+			return c.JSON(http.StatusBadRequest, map[string]string{"error": "Données illisibles."})
+		}
+		if err := r.Enregistrer(in.Valeurs); err != nil {
+			msg := err.Error()
+			code := http.StatusBadRequest
+			if strings.HasPrefix(msg, "enregistrement impossible") {
+				code = http.StatusInternalServerError
+			}
+			return c.JSON(code, map[string]string{"error": msg})
+		}
+		return c.JSON(http.StatusOK, reponse{Sections: r.catalogue, Valeurs: r.Valeurs()})
+	})
+}

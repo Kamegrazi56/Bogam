@@ -22,7 +22,7 @@ const page = `<!doctype html>
 </head>
 <body>
 <main>
- <nav><a href="/compte">Compte</a><a href="/ecran">Écran</a><a href="/journal">Journal</a></nav>
+ <nav><a href="/compte">Compte</a><a href="/ecran">Écran</a><a href="/journal">Journal</a><a href="/reglage">Réglage</a></nav>
  <h1>Écran</h1>
  <p class="sub">Voir le navigateur de Bogam et le piloter à la main (connexion, captcha).</p>
  <div id="boutons">

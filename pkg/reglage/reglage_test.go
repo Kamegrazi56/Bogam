@@ -1,0 +1,169 @@
+package reglage
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/labstack/echo/v4"
+)
+
+func ptr(n int) *int { return &n }
+
+func catalogueTest() []Section {
+	return []Section{
+		{Cle: "a", Titre: "Tâche A", Disponible: true, Champs: []Champ{
+			{Cle: "niveau", Libelle: "Niveau", Type: Entier, Defaut: 5, Min: ptr(1), Max: ptr(10)},
+			{Cle: "nom", Libelle: "Nom", Type: Texte, Defaut: "x", LongMax: 5},
+		}},
+		{Cle: "b", Titre: "Tâche B"},
+	}
+}
+
+func TestToutesLesTachesDuCatalogueSontDesactiveesParDefaut(t *testing.T) {
+	r := New(t.TempDir())
+	if len(r.catalogue) != 11 {
+		t.Fatalf("%d sections", len(r.catalogue))
+	}
+	for _, s := range Catalogue() {
+		if r.Actif(s.Cle) {
+			t.Errorf("%s actif par défaut", s.Cle)
+		}
+		if s.Disponible {
+			t.Errorf("%s annoncée disponible alors que rien n'est branché", s.Cle)
+		}
+	}
+	if r.Actif("inconnue") {
+		t.Error("section inconnue active")
+	}
+}
+
+func TestEnregistrerPuisRecharger(t *testing.T) {
+	dir := t.TempDir()
+	r := NewAvec(dir, catalogueTest())
+	if ok, err := r.Charger(); ok || err != nil {
+		t.Fatalf("premier chargement : %v %v", ok, err)
+	}
+	err := r.Enregistrer(Valeurs{"a": {"actif": true, "niveau": float64(7), "nom": "abc"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := os.Stat(filepath.Join(dir, "reglage.json"))
+	if err != nil || st.Mode().Perm() != 0o600 {
+		t.Fatalf("fichier : %v %v", err, st)
+	}
+	r2 := NewAvec(dir, catalogueTest())
+	if ok, err := r2.Charger(); !ok || err != nil {
+		t.Fatalf("rechargement : %v %v", ok, err)
+	}
+	if !r2.Actif("a") || r2.Entier("a", "niveau") != 7 || r2.Texte("a", "nom") != "abc" || r2.Actif("b") {
+		t.Fatalf("valeurs rechargées : %+v", r2.Valeurs())
+	}
+}
+
+func TestValidationToutOuRien(t *testing.T) {
+	r := NewAvec(t.TempDir(), catalogueTest())
+	mauvais := []Valeurs{
+		{"zzz": {"actif": true}},
+		{"a": {"inconnu": true}},
+		{"a": {"actif": "oui"}},
+		{"a": {"niveau": float64(11)}},
+		{"a": {"niveau": float64(0)}},
+		{"a": {"niveau": 2.5}},
+		{"a": {"niveau": "3"}},
+		{"a": {"nom": "trop long"}},
+		{"a": {"nom": float64(3)}},
+		{"a": {"actif": true, "niveau": float64(99)}}, // un bon + un mauvais : rien ne doit changer
+	}
+	for i, v := range mauvais {
+		if err := r.Enregistrer(v); err == nil {
+			t.Errorf("cas %d accepté : %v", i, v)
+		}
+	}
+	if r.Actif("a") || r.Entier("a", "niveau") != 5 {
+		t.Fatalf("des valeurs ont changé : %+v", r.Valeurs())
+	}
+	if _, err := os.Stat(r.path); err == nil {
+		t.Fatal("fichier écrit malgré les erreurs")
+	}
+}
+
+func TestFichierAbimeOuAncien(t *testing.T) {
+	dir := t.TempDir()
+	r := NewAvec(dir, catalogueTest())
+	if err := os.WriteFile(r.path, []byte("pas du json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := r.Charger(); ok || err == nil {
+		t.Fatalf("fichier abîmé accepté : %v %v", ok, err)
+	}
+	if r.Actif("a") {
+		t.Fatal("valeurs non par défaut après erreur")
+	}
+	// Section disparue, champ disparu, valeur invalide : ignorés, le reste est gardé.
+	vieux := `{"disparue":{"actif":true},"a":{"actif":true,"niveau":999,"vieux":1,"nom":"ok"}}`
+	if err := os.WriteFile(r.path, []byte(vieux), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := r.Charger(); !ok || err != nil {
+		t.Fatalf("%v %v", ok, err)
+	}
+	if !r.Actif("a") || r.Entier("a", "niveau") != 5 || r.Texte("a", "nom") != "ok" {
+		t.Fatalf("%+v", r.Valeurs())
+	}
+}
+
+func TestRoutes(t *testing.T) {
+	dir := t.TempDir()
+	r := NewAvec(dir, catalogueTest())
+	e := echo.New()
+	r.Routes(e)
+	do := func(m, u, corps string, h map[string]string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(m, u, strings.NewReader(corps))
+		req.Header.Set("Content-Type", "application/json")
+		for k, v := range h {
+			req.Header.Set(k, v)
+		}
+		w := httptest.NewRecorder()
+		e.ServeHTTP(w, req)
+		return w
+	}
+	ok := map[string]string{"X-Bogam": "1"}
+	if w := do("GET", "/reglage", "", nil); w.Code != 200 || !strings.Contains(w.Body.String(), "Réglage") {
+		t.Fatalf("page : %d", w.Code)
+	}
+	var rep reponse
+	w := do("GET", "/reglage/api", "", nil)
+	if err := json.Unmarshal(w.Body.Bytes(), &rep); err != nil || len(rep.Sections) != 2 || rep.Sections[0].Champs[0].Cle != "actif" {
+		t.Fatalf("api : %s", w.Body.String())
+	}
+	if w := do("POST", "/reglage/api", `{"valeurs":{"a":{"actif":true}}}`, nil); w.Code != http.StatusForbidden || r.Actif("a") {
+		t.Fatalf("sans en-tête : %d", w.Code)
+	}
+	if w := do("POST", "/reglage/api", `{"valeurs":{"a":{"niveau":50}}}`, ok); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "au plus 10") {
+		t.Fatalf("valeur invalide : %d %s", w.Code, w.Body.String())
+	}
+	if w := do("POST", "/reglage/api", `n'importe quoi`, ok); w.Code != http.StatusBadRequest {
+		t.Fatalf("json illisible : %d", w.Code)
+	}
+	w = do("POST", "/reglage/api", `{"valeurs":{"a":{"actif":true,"niveau":3}}}`, ok)
+	if w.Code != 200 || !r.Actif("a") || r.Entier("a", "niveau") != 3 {
+		t.Fatalf("enregistrement : %d %s", w.Code, w.Body.String())
+	}
+	if _, err := os.Stat(filepath.Join(dir, "reglage.json")); err != nil {
+		t.Fatal("fichier non écrit")
+	}
+}
+
+func TestDossierNonEcrivable(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "fichier")
+	_ = os.WriteFile(f, nil, 0o600)
+	r := NewAvec(filepath.Join(f, "sous"), catalogueTest()) // un fichier tient lieu de dossier
+	if err := r.Enregistrer(Valeurs{"a": {"actif": true}}); err == nil || r.Actif("a") {
+		t.Fatalf("erreur attendue sans changement : %v", err)
+	}
+}

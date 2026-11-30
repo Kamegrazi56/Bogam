@@ -233,3 +233,15 @@ func TestJournalAccessibleSansCompte(t *testing.T) {
 		}
 	}
 }
+
+// La page Réglage doit rester visible même sans compte connecté.
+func TestReglageAccessibleSansCompte(t *testing.T) {
+	_, e, _ := serveur(t, func(ctx context.Context, c Config) (*wrapper.OGame, error) { return &wrapper.OGame{}, nil })
+	e.GET("/reglage", func(c echo.Context) error { return c.String(200, "reglage") })
+	e.GET("/reglage/api", func(c echo.Context) error { return c.String(200, "{}") })
+	for _, p := range []string{"/reglage", "/reglage/api"} {
+		if w := appel(e, "GET", p, "", ""); w.Code != 200 {
+			t.Errorf("%s sans compte : attendu 200, reçu %d", p, w.Code)
+		}
+	}
+}

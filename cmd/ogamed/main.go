@@ -8,6 +8,7 @@ import (
 	"github.com/alaingilbert/ogame/pkg/ecran"
 	"github.com/alaingilbert/ogame/pkg/gameforge/solvers"
 	"github.com/alaingilbert/ogame/pkg/journal"
+	"github.com/alaingilbert/ogame/pkg/reglage"
 	"github.com/alaingilbert/ogame/pkg/wrapper"
 	"github.com/labstack/echo/v4"
 	"github.com/labstack/echo/v4/middleware"
@@ -279,6 +280,12 @@ func start(ctx context.Context, c *cli.Command) error {
 	comptes.Routes(e)
 	ecran.New(compte.DossierDonnees(), comptes.ConnecterAvecJeton).Routes(e)
 	jrn.Routes(e)
+	// Onglet Réglage : réglages des tâches du robot, enregistrés dans le dossier de données.
+	reglages := reglage.New(compte.DossierDonnees())
+	if _, err := reglages.Charger(); err != nil {
+		log.Println("Réglages enregistrés illisibles, valeurs par défaut utilisées :", err)
+	}
+	reglages.Routes(e)
 	e.GET("/", wrapper.HomeHandler)
 	e.GET("/tasks", wrapper.TasksHandler)
 
