@@ -15,7 +15,7 @@ func Catalogue() []Section {
 		}},
 		{Cle: "batiments", Titre: "Construction des bâtiments", Description: "Mines et bâtiments, montés un par un jusqu'aux niveaux maximum choisis. Dépense de vraies ressources. Mettre 0 pour ne pas construire un bâtiment.", Disponible: true, Champs: batiments()},
 		{Cle: "recherches", Titre: "Recherches", Description: "Recherches lancées automatiquement, jusqu'aux niveaux choisis."},
-		{Cle: "defense", Titre: "Défense contre les attaques", Description: "Réaction du robot quand une attaque arrive."},
+		{Cle: "defense", Titre: "Défense contre les attaques", Description: "Surveille les attaques qui arrivent (liste des événements du jeu, lecture seule) et écrit une alerte dans le journal. Si une planète ou lune de repli est choisie, envoie aussi la flotte de la planète ou lune visée « Stationner » vers ce repli, avec ou sans ressources : dépense du carburant. Pas de son d'alarme, pas d'espionnage ni de message à l'attaquant, pas de missiles d'interception. Rien ne part tant que la destination de repli n'est pas choisie.", Disponible: true, Champs: defense()},
 		{Cle: "expeditions", Titre: "Expéditions", Description: "Envoie des expéditions vers la position 16 (espace lointain) du système de chaque départ choisi, avec un vaisseau principal qui porte le butin, un vaisseau secondaire facultatif, et en plus une sonde, un vaisseau militaire et un éclaireur quand il y en a assez. Dépense du carburant et de vrais vaisseaux (ils peuvent être perdus en expédition). Rien ne part tant qu'aucun départ n'est choisi. Pendant le sommeil du robot, rien ne part.", Disponible: true, Champs: expeditions()},
 		{Cle: "cargos", Titre: "Cargos et rapatriement", Description: "Construit des cargos sur vos planètes (si un nombre à avoir est choisi) et envoie leurs ressources vers une planète ou lune cible (si une cible est choisie). Dépense de vraies ressources et de vrais vaisseaux. Rien n'est construit tant que le nombre de cargos à avoir est 0, et rien ne part tant que la cible n'est pas choisie. Les heures de sommeil sont respectées.", Disponible: true, Champs: cargos()},
 		{Cle: "debris", Titre: "Récolte des champs de débris", Description: "Récolte les champs de débris des systèmes où vous avez une planète : ceux de vos planètes (recycleurs) et celui de l'espace profond laissé par les expéditions (éclaireurs). Seuls les champs au-dessus des seuils choisis sont récoltés. Utilise les vaisseaux déjà présents sur vos planètes et lunes (le robot n'en construit pas) et dépense le deutérium du vol. Les heures de sommeil sont respectées.", Disponible: true, Champs: debris()},
@@ -98,6 +98,22 @@ func decouverte() []Champ {
 		{Cle: "max_echecs", Libelle: "Refus du jeu avant d'arrêter le passage", Aide: "Après ce nombre d'envois refusés par le jeu, le robot s'arrête jusqu'au prochain contrôle.", Type: Entier, Defaut: 5, Min: &un, Max: &cent},
 		{Cle: "intervalle_min", Libelle: "Contrôle au plus tôt (minutes)", Aide: "Délai minimum entre deux passages quand il n'y a rien à envoyer.", Type: Entier, Defaut: 30, Min: &un, Max: &jour},
 		{Cle: "intervalle_max", Libelle: "Contrôle au plus tard (minutes)", Aide: "Délai maximum entre deux passages : le délai exact est tiré au hasard entre les deux.", Type: Entier, Defaut: 60, Min: &un, Max: &jour},
+	}
+}
+
+// defense : réglages de la tâche « Défense contre les attaques ». Les clés doivent rester les mêmes
+// que celles de pkg/defense (un test le vérifie).
+func defense() []Champ {
+	un, heure := 1, 60
+	return []Champ{
+		{Cle: "surveiller_sommeil", Libelle: "Surveiller aussi pendant le sommeil", Aide: "Oui : le robot surveille et met la flotte à l'abri même pendant ses heures de sommeil (c'est là qu'on est le plus exposé). Non : il ne fait rien quand il dort.", Type: Booleen, Defaut: true},
+		{Cle: "intervalle_min", Libelle: "Contrôle au plus tôt (minutes)", Aide: "Délai minimum entre deux lectures de la liste des événements.", Type: Entier, Defaut: 2, Min: &un, Max: &heure},
+		{Cle: "intervalle_max", Libelle: "Contrôle au plus tard (minutes)", Aide: "Délai maximum entre deux lectures : le délai exact est tiré au hasard entre les deux.", Type: Entier, Defaut: 10, Min: &un, Max: &heure},
+		{Cle: "ignorer_sondes", Libelle: "Ignorer les sondes d'espionnage", Aide: "Oui : un espionnage ou une attaque faite seulement de sondes ne déclenche ni alerte ni repli.", Type: Booleen, Defaut: true},
+		{Cle: "liste_blanche", Libelle: "Liste blanche (numéros de joueur)", Aide: "Numéros de joueur à ne jamais considérer comme attaquants (amis, alliés), séparés par des virgules. Le numéro s'affiche dans l'alerte du journal. Vide = personne.", Type: Texte, Defaut: "", LongMax: 500},
+		{Cle: "alarme", Libelle: "Alarme dans le journal", Aide: "Oui : une attaque écrit une ligne « ALERTE !!! » dans le journal et s'affiche dans l'état de la tâche. Il n'y a pas de son.", Type: Booleen, Defaut: true},
+		{Cle: "destination", Libelle: "Planète ou lune de repli", Aide: "Où envoyer la flotte attaquée (mission Stationner) : une de vos planètes ou lunes, par exemple 3:190:15 pour une planète, 3:190:15 lune pour une lune. Vide = aucune flotte n'est envoyée (alerte seulement). Choisir un endroit qui n'est pas attaqué.", Type: Texte, Defaut: "", LongMax: 20},
+		{Cle: "ressources", Libelle: "Emporter aussi les ressources", Aide: "Oui : la flotte emporte les ressources de la planète ou lune (deutérium, cristal, métal) dans la limite de sa capacité.", Type: Booleen, Defaut: true},
 	}
 }
 
