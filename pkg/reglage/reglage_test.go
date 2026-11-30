@@ -34,7 +34,7 @@ func TestToutesLesTachesDuCatalogueSontDesactiveesParDefaut(t *testing.T) {
 		if r.Actif(s.Cle) {
 			t.Errorf("%s actif par défaut", s.Cle)
 		}
-		if s.Disponible && s.Cle != "sommeil" && s.Cle != "batiments" {
+		if s.Disponible && s.Cle != "sommeil" && s.Cle != "batiments" && s.Cle != "formes_de_vie" {
 			t.Errorf("%s annoncée disponible alors que rien n'est branché", s.Cle)
 		}
 	}
@@ -213,6 +213,27 @@ func TestBatimentsDuCatalogue(t *testing.T) {
 	}
 	for _, mauvais := range []map[string]any{{"mine_metal": float64(-1)}, {"mine_metal": float64(101)}, {"intervalle_min": float64(0)}} {
 		if err := r.Enregistrer(Valeurs{"batiments": mauvais}); err == nil {
+			t.Errorf("%v accepté", mauvais)
+		}
+	}
+}
+
+func TestFormesDeVieDuCatalogue(t *testing.T) {
+	r := New(t.TempDir())
+	if r.Actif("formes_de_vie") || r.Entier("formes_de_vie", "base_population") != 0 || r.Entier("formes_de_vie", "tech_36") != 0 {
+		t.Fatalf("tout doit être éteint et à 0 par défaut : %+v", r.Valeurs()["formes_de_vie"])
+	}
+	if r.Entier("formes_de_vie", "intervalle_min") != 30 || r.Entier("formes_de_vie", "intervalle_max") != 60 {
+		t.Fatalf("intervalles par défaut inattendus : %+v", r.Valeurs()["formes_de_vie"])
+	}
+	if err := r.Enregistrer(Valeurs{"formes_de_vie": {"actif": true, "base_population": float64(20), "tech_11": float64(6)}}); err != nil {
+		t.Fatal(err)
+	}
+	if !r.Actif("formes_de_vie") || r.Entier("formes_de_vie", "base_population") != 20 || r.Entier("formes_de_vie", "tech_11") != 6 {
+		t.Fatalf("valeurs non conservées : %+v", r.Valeurs()["formes_de_vie"])
+	}
+	for _, mauvais := range []map[string]any{{"tech_11": float64(-1)}, {"batiment_12": float64(101)}, {"intervalle_max": float64(0)}} {
+		if err := r.Enregistrer(Valeurs{"formes_de_vie": mauvais}); err == nil {
 			t.Errorf("%v accepté", mauvais)
 		}
 	}

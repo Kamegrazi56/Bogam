@@ -7,6 +7,7 @@ import (
 	"github.com/alaingilbert/ogame/pkg/compte"
 	"github.com/alaingilbert/ogame/pkg/device"
 	"github.com/alaingilbert/ogame/pkg/ecran"
+	"github.com/alaingilbert/ogame/pkg/formesdevie"
 	"github.com/alaingilbert/ogame/pkg/gameforge/solvers"
 	"github.com/alaingilbert/ogame/pkg/journal"
 	"github.com/alaingilbert/ogame/pkg/ogame"
@@ -310,6 +311,16 @@ func start(ctx context.Context, c *cli.Command) error {
 	}, gardien.Dort)
 	constructeur.Routes(e)
 	go constructeur.Lancer(ctx.Done())
+	// Tâche Formes de vie : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas allumé ;
+	// ne lance rien pendant le sommeil du robot.
+	formes := formesdevie.New(reglages, func() formesdevie.Jeu {
+		if b := comptes.Bot(); b != nil {
+			return formesdevie.JeuOgame{Bot: b}
+		}
+		return nil
+	}, gardien.Dort)
+	formes.Routes(e)
+	go formes.Lancer(ctx.Done())
 	e.GET("/", wrapper.HomeHandler)
 	e.GET("/tasks", wrapper.TasksHandler)
 
