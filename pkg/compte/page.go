@@ -10,6 +10,9 @@ const page = `<!doctype html>
  body{font-family:system-ui,sans-serif;background:#0f1722;color:#e6edf5;margin:0;padding:24px}
  main{max-width:460px;margin:0 auto;background:#182233;border-radius:12px;padding:24px}
  h1{font-size:1.3rem;margin:0 0 4px} p.sub{margin:0 0 20px;color:#9fb0c6;font-size:.9rem}
+ nav{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:18px;padding-bottom:10px;border-bottom:1px solid #26354d}
+ nav a{color:#9fb0c6;text-decoration:none;padding:6px 14px;border-radius:8px;font-size:.9rem}
+ nav a:hover{background:#0f1722;color:#e6edf5} nav a.cur{background:#2f7de1;color:#fff}
  label{display:block;margin:14px 0 4px;font-size:.9rem}
  input{width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid #33445f;background:#0f1722;color:#e6edf5;font-size:1rem}
  small{color:#9fb0c6;display:block;margin-top:3px}
@@ -22,7 +25,7 @@ const page = `<!doctype html>
 </head>
 <body>
 <main>
- <nav style="margin-bottom:14px"><a href="/compte" style="color:#7fb2f5;margin-right:14px;font-size:.9rem">Compte</a><a href="/ecran" style="color:#7fb2f5;margin-right:14px;font-size:.9rem">Écran</a><a href="/journal" style="color:#7fb2f5;margin-right:14px;font-size:.9rem">Journal</a><a href="/reglage" style="color:#7fb2f5;font-size:.9rem">Réglage</a></nav>
+ <nav><a href="/compte" class="cur">Compte</a><a href="/ecran">Écran</a><a href="/journal">Journal</a><a href="/reglage">Réglage</a></nav>
  <h1>Compte Ogame</h1>
  <p class="sub">Renseigner le serveur et le compte utilisés par Bogam.</p>
  <form id="f" autocomplete="off">

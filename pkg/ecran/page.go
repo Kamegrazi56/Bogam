@@ -10,7 +10,9 @@ const page = `<!doctype html>
  body{font-family:system-ui,sans-serif;background:#0f1722;color:#e6edf5;margin:0;padding:24px}
  main{max-width:1320px;margin:0 auto;background:#182233;border-radius:12px;padding:24px}
  h1{font-size:1.3rem;margin:0 0 4px} p.sub{margin:0 0 16px;color:#9fb0c6;font-size:.9rem}
- nav a{color:#7fb2f5;margin-right:14px;font-size:.9rem}
+ nav{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:18px;padding-bottom:10px;border-bottom:1px solid #26354d}
+ nav a{color:#9fb0c6;text-decoration:none;padding:6px 14px;border-radius:8px;font-size:.9rem}
+ nav a:hover{background:#0f1722;color:#e6edf5} nav a.cur{background:#2f7de1;color:#fff}
  button{padding:10px 16px;border:0;border-radius:8px;background:#2f7de1;color:#fff;font-size:.95rem;cursor:pointer;margin:0 8px 8px 0}
  button.s{background:#33445f} button:disabled{opacity:.6;cursor:wait}
  #etat{margin:8px 0 12px;font-size:.95rem}
@@ -22,7 +24,7 @@ const page = `<!doctype html>
 </head>
 <body>
 <main>
- <nav><a href="/compte">Compte</a><a href="/ecran">Écran</a><a href="/journal">Journal</a><a href="/reglage">Réglage</a></nav>
+ <nav><a href="/compte">Compte</a><a href="/ecran" class="cur">Écran</a><a href="/journal">Journal</a><a href="/reglage">Réglage</a></nav>
  <h1>Écran</h1>
  <p class="sub">Voir le navigateur de Bogam et le piloter à la main (connexion, captcha).</p>
  <div id="boutons">
