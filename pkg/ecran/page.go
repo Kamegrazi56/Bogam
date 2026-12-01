@@ -27,7 +27,7 @@ const page = `<!doctype html>
 </head>
 <body>
 <main>
- <nav><a href="/compte">Compte</a><a href="/ecran" class="cur">Écran</a><a href="/journal">Journal</a><a href="/reglage">Réglage</a></nav>
+ <nav><a href="/compte">Compte</a><a href="/ecran" class="cur">Écran</a><a href="/jeu">Jeu</a><a href="/journal">Journal</a><a href="/reglage">Réglage</a></nav>
  <h1>Écran</h1>
  <p class="sub">Voir le navigateur de Bogam et le piloter à la main (connexion, captcha).</p>
  <label class="vue"><input type="checkbox" id="vue"> Vue en direct (éteinte = aucune image calculée ni envoyée, le serveur est moins sollicité)</label>

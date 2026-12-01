@@ -24,7 +24,7 @@ const page = `<!doctype html>
 </head>
 <body>
 <main>
- <nav><a href="/compte">Compte</a><a href="/ecran">Écran</a><a href="/journal" class="cur">Journal</a><a href="/reglage">Réglage</a></nav>
+ <nav><a href="/compte">Compte</a><a href="/ecran">Écran</a><a href="/jeu">Jeu</a><a href="/journal" class="cur">Journal</a><a href="/reglage">Réglage</a></nav>
  <h1>Journal</h1>
  <p class="sub">Ce que fait le robot, comme dans un terminal. Les mots de passe et les jetons sont masqués.</p>
  <div class="barre">

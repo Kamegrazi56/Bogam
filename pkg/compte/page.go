@@ -25,7 +25,7 @@ const page = `<!doctype html>
 </head>
 <body>
 <main>
- <nav><a href="/compte" class="cur">Compte</a><a href="/ecran">Écran</a><a href="/journal">Journal</a><a href="/reglage">Réglage</a></nav>
+ <nav><a href="/compte" class="cur">Compte</a><a href="/ecran">Écran</a><a href="/jeu">Jeu</a><a href="/journal">Journal</a><a href="/reglage">Réglage</a></nav>
  <h1>Compte Ogame</h1>
  <p class="sub">Renseigner le serveur et le compte utilisés par Bogam.</p>
  <form id="f" autocomplete="off">

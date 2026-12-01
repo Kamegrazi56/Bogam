@@ -16,6 +16,7 @@ import (
 	"github.com/alaingilbert/ogame/pkg/farm"
 	"github.com/alaingilbert/ogame/pkg/formesdevie"
 	"github.com/alaingilbert/ogame/pkg/gameforge/solvers"
+	"github.com/alaingilbert/ogame/pkg/jeu"
 	"github.com/alaingilbert/ogame/pkg/journal"
 	"github.com/alaingilbert/ogame/pkg/ogame"
 	"github.com/alaingilbert/ogame/pkg/recherches"
@@ -521,8 +522,14 @@ func start(ctx context.Context, c *cli.Command) error {
 	e.GET("/game/allianceInfo.php", wrapper.GetAlliancePageContentHandler) // Example: //game/allianceInfo.php?allianceId=500127
 
 	// Get/Post Page Content
-	e.GET("/game/index.php", wrapper.GetFromGameHandler)
-	e.POST("/game/index.php", wrapper.PostToGameHandler)
+	// Jeu : onglet /jeu et relais /game/index.php avec la session du robot (aucune seconde connexion).
+	jeuNav := jeu.New(func() jeu.Bot {
+		if b := comptes.Bot(); b != nil {
+			return b
+		}
+		return nil
+	})
+	jeuNav.Routes(e)
 
 	// For AntiGame plugin
 	// Static content

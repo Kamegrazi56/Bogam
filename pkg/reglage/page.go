@@ -96,7 +96,7 @@ const page = `<!doctype html>
 <body>
 <header class="haut">
  <span class="marque">BOGAM</span>
- <nav aria-label="Pages de Bogam"><a href="/compte">Compte</a><a href="/ecran">Écran</a><a href="/journal">Journal</a><a href="/reglage" class="cur" aria-current="page">Réglage</a></nav>
+ <nav aria-label="Pages de Bogam"><a href="/compte">Compte</a><a href="/ecran">Écran</a><a href="/jeu">Jeu</a><a href="/journal">Journal</a><a href="/reglage" class="cur" aria-current="page">Réglage</a></nav>
 </header>
 <div class="page">
  <aside class="lateral" aria-label="Rubriques de réglage">
