@@ -230,10 +230,24 @@ func TestModeManuelSansRobot(t *testing.T) {
 	}
 }
 
-func TestPageJeu(t *testing.T) {
+func TestPageJeuAfficheLeJeuDansLaPage(t *testing.T) {
 	_, e := nouveau(&fauxBot{})
 	w := appel(e, "GET", "/jeu", "", nil)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), `href="/jeu" class="cur"`) {
+	s := w.Body.String()
+	if w.Code != 200 || !strings.Contains(s, `href="/jeu" class="cur"`) {
 		t.Fatalf("page Jeu : %d", w.Code)
+	}
+	if !strings.Contains(s, `<iframe id="jeu"`) || !strings.Contains(s, "/game/index.php?page=ingame&component=overview") {
+		t.Error("le jeu doit s'afficher dans un cadre de la page")
+	}
+	if strings.Contains(s, `target="_blank"`) || strings.Contains(s, "Ouvrir le jeu") {
+		t.Error("la page ne doit plus ouvrir le jeu dans un nouvel onglet")
+	}
+}
+
+func TestBoutonAbsentDansLeCadre(t *testing.T) {
+	// Dans le cadre de l'onglet Jeu, le bouton du jeu ne s'ajoute pas (la barre de Bogam a le sien).
+	if !strings.Contains(boutonJS, "window.top !== window.self") {
+		t.Fatal("le bouton ajouté dans le jeu doit s'effacer quand le jeu est dans un cadre")
 	}
 }
