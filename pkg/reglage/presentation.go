@@ -55,7 +55,7 @@ func presentationPage() presentation {
 				Groupes: []groupe{
 					{Titre: "Mines et énergie", Cles: []string{"mine_metal", "mine_cristal", "synthetiseur_deuterium", "centrale_solaire", "centrale_fusion"}},
 					{Titre: "Stockage", Cles: []string{"entrepot_metal", "entrepot_cristal", "reservoir_deuterium"}},
-					{Titre: "Production et infrastructure", Cles: []string{"usine_robots", "chantier_spatial", "laboratoire", "silo_missiles", "usine_nanites", "terraformeur", "dock_spatial"}},
+					{Titre: "Production et infrastructure", Cles: []string{"usine_robots", "chantier_spatial", "laboratoire", "silo_missiles", "usine_nanites", "terraformeur", "dock_spatial", "scanner_anomalies"}},
 					{Titre: "Lunes", Cles: []string{"lune_base", "lune_usine_robots", "lune_porte_saut", "lune_phalange", "lune_chantier"}},
 					{Titre: "Rythme et exclusions", Cles: []string{"intervalle_min", "intervalle_max", "exclure"}},
 				},

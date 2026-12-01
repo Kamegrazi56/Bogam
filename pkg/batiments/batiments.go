@@ -51,6 +51,7 @@ var Niveaux = []Niveau{
 	{"usine_nanites", ogame.NaniteFactoryID, false},
 	{"terraformeur", ogame.TerraformerID, false},
 	{"dock_spatial", ogame.SpaceDockID, false},
+	{"scanner_anomalies", ogame.InterstellarAnomalyScannerID, false},
 	{"lune_base", ogame.LunarBaseID, true},
 	{"lune_usine_robots", ogame.RoboticsFactoryID, true},
 	{"lune_porte_saut", ogame.JumpGateID, true},
@@ -67,7 +68,7 @@ var noms = map[ogame.ID]string{
 	ogame.RoboticsFactoryID: "usine de robots", ogame.ShipyardID: "chantier spatial",
 	ogame.ResearchLabID: "laboratoire de recherche", ogame.MissileSiloID: "silo de missiles",
 	ogame.NaniteFactoryID: "usine de nanites", ogame.TerraformerID: "terraformeur",
-	ogame.SpaceDockID: "dock spatial", ogame.LunarBaseID: "base lunaire",
+	ogame.SpaceDockID: "dock spatial", ogame.InterstellarAnomalyScannerID: "scanner d'anomalies interstellaire", ogame.LunarBaseID: "base lunaire",
 	ogame.JumpGateID: "porte de saut spatial", ogame.SensorPhalanxID: "phalange de capteur",
 }
 
@@ -172,7 +173,7 @@ var ordreLune = []ogame.ID{ogame.LunarBaseID, ogame.RoboticsFactoryID, ogame.Jum
 var progression = []ogame.ID{
 	ogame.MetalMineID, ogame.CrystalMineID, ogame.DeuteriumSynthesizerID,
 	ogame.RoboticsFactoryID, ogame.ShipyardID, ogame.ResearchLabID, ogame.NaniteFactoryID,
-	ogame.SpaceDockID, ogame.TerraformerID, ogame.MissileSiloID,
+	ogame.SpaceDockID, ogame.TerraformerID, ogame.MissileSiloID, ogame.InterstellarAnomalyScannerID,
 }
 
 // Seuil de remplissage d'un hangar à partir duquel on l'agrandit.

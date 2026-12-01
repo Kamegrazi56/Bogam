@@ -144,6 +144,7 @@ func batiments() []Champ {
 		niveauMax("usine_nanites", "Usine de nanites"),
 		niveauMax("terraformeur", "Terraformeur"),
 		niveauMax("dock_spatial", "Dock spatial"),
+		niveauMax("scanner_anomalies", "Scanner d'anomalies interstellaire"),
 		niveauMax("lune_base", "Lune : base lunaire"),
 		niveauMax("lune_usine_robots", "Lune : usine de robots"),
 		niveauMax("lune_porte_saut", "Lune : porte de saut spatial"),

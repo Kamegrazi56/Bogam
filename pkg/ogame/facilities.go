@@ -15,10 +15,13 @@ func (f LazyFacilities) GetMissileSilo() int64     { return f().MissileSilo }
 func (f LazyFacilities) GetNaniteFactory() int64   { return f().NaniteFactory }
 func (f LazyFacilities) GetTerraformer() int64     { return f().Terraformer }
 func (f LazyFacilities) GetSpaceDock() int64       { return f().SpaceDock }
-func (f LazyFacilities) GetLunarBase() int64       { return f().LunarBase }
-func (f LazyFacilities) GetSensorPhalanx() int64   { return f().SensorPhalanx }
-func (f LazyFacilities) GetJumpGate() int64        { return f().JumpGate }
-func (f LazyFacilities) ByID(id ID) int64          { return f().ByID(id) }
+func (f LazyFacilities) GetInterstellarAnomalyScanner() int64 {
+	return f().InterstellarAnomalyScanner
+}
+func (f LazyFacilities) GetLunarBase() int64     { return f().LunarBase }
+func (f LazyFacilities) GetSensorPhalanx() int64 { return f().SensorPhalanx }
+func (f LazyFacilities) GetJumpGate() int64      { return f().JumpGate }
+func (f LazyFacilities) ByID(id ID) int64        { return f().ByID(id) }
 
 // Facilities represent a planet facilities information
 type Facilities struct {
@@ -30,9 +33,11 @@ type Facilities struct {
 	NaniteFactory   int64 // 15
 	Terraformer     int64 // 33
 	SpaceDock       int64 // 36
-	LunarBase       int64 // 41
-	SensorPhalanx   int64 // 42
-	JumpGate        int64 // 43
+	// InterstellarAnomalyScanner : Scanner d'anomalies interstellaire (45)
+	InterstellarAnomalyScanner int64
+	LunarBase                  int64 // 41
+	SensorPhalanx              int64 // 42
+	JumpGate                   int64 // 43
 }
 
 func (f Facilities) GetRoboticsFactory() int64 { return f.RoboticsFactory }
@@ -43,9 +48,12 @@ func (f Facilities) GetMissileSilo() int64     { return f.MissileSilo }
 func (f Facilities) GetNaniteFactory() int64   { return f.NaniteFactory }
 func (f Facilities) GetTerraformer() int64     { return f.Terraformer }
 func (f Facilities) GetSpaceDock() int64       { return f.SpaceDock }
-func (f Facilities) GetLunarBase() int64       { return f.LunarBase }
-func (f Facilities) GetSensorPhalanx() int64   { return f.SensorPhalanx }
-func (f Facilities) GetJumpGate() int64        { return f.JumpGate }
+func (f Facilities) GetInterstellarAnomalyScanner() int64 {
+	return f.InterstellarAnomalyScanner
+}
+func (f Facilities) GetLunarBase() int64     { return f.LunarBase }
+func (f Facilities) GetSensorPhalanx() int64 { return f.SensorPhalanx }
+func (f Facilities) GetJumpGate() int64      { return f.JumpGate }
 
 // Lazy returns a function that return self
 func (f Facilities) Lazy() LazyFacilities {
@@ -71,6 +79,8 @@ func (f Facilities) ByID(id ID) int64 {
 		return f.GetTerraformer()
 	case SpaceDockID:
 		return f.GetSpaceDock()
+	case InterstellarAnomalyScannerID:
+		return f.GetInterstellarAnomalyScanner()
 	case LunarBaseID:
 		return f.GetLunarBase()
 	case SensorPhalanxID:

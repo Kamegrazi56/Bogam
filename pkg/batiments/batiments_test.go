@@ -175,3 +175,28 @@ func TestCatalogueCoherent(t *testing.T) {
 		t.Errorf("clé %q du catalogue inconnue de la tâche", k)
 	}
 }
+
+func TestScannerAnomaliesPrerequis(t *testing.T) {
+	max := Maxima{ogame.InterstellarAnomalyScannerID: 30}
+	e := etatDe(map[ogame.ID]int64{ogame.ShipyardID: 5, ogame.InterstellarAnomalyScannerID: 26})
+	e.Recherches[ogame.AstrophysicsID], e.Recherches[ogame.CombustionDriveID] = 5, 1
+	if id, ok := Prochain(e, max, false); !ok || id != ogame.InterstellarAnomalyScannerID {
+		t.Errorf("le scanner doit monter, obtenu %v %v", id, ok)
+	}
+	e.Recherches[ogame.AstrophysicsID] = 4
+	if _, ok := Prochain(e, max, false); ok {
+		t.Error("sans astrophysique 5, le scanner ne doit pas être construit")
+	}
+	e.Recherches[ogame.AstrophysicsID] = 5
+	e.Niveaux[ogame.ShipyardID] = 4
+	if _, ok := Prochain(e, max, false); ok {
+		t.Error("sans chantier spatial 5, le scanner ne doit pas être construit")
+	}
+	e.Niveaux[ogame.ShipyardID] = 5
+	if _, ok := Prochain(e, Maxima{}, false); ok {
+		t.Error("réglé à 0, le scanner ne doit pas être construit")
+	}
+	if Nom(ogame.InterstellarAnomalyScannerID) != "scanner d'anomalies interstellaire" {
+		t.Errorf("nom inattendu : %s", Nom(ogame.InterstellarAnomalyScannerID))
+	}
+}
