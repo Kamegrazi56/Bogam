@@ -128,6 +128,9 @@ func TestAvecVraiNavigateur(t *testing.T) {
 	m, e := serveur(t, nil)
 	m.binaire = bin
 	m.urlDepart = page.URL
+	if err := m.ChangerVue(true); err != nil { // la vue est éteinte par défaut : sans elle, aucune image
+		t.Fatal(err)
+	}
 	if err := m.Demarrer(); err != nil {
 		t.Fatal(err)
 	}

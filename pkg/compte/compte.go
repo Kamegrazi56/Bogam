@@ -184,6 +184,34 @@ func (m *Manager) connecterLocked() {
 	}()
 }
 
+// AttendreSession annonce « connexion en cours » pendant que la session du navigateur est cherchée,
+// et rend un numéro à redonner à ConnecterApres. Rend 0 s'il n'y a pas de compte enregistré.
+func (m *Manager) AttendreSession() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.has {
+		return 0
+	}
+	m.gen++
+	m.state, m.errMsg, m.errCode = EtatConnexion, "", ""
+	return m.gen
+}
+
+// ConnecterApres lance la connexion une fois la session du navigateur cherchée (jeton vide = pas trouvée :
+// connexion par identifiant et mot de passe). Sans effet si le compte a changé ou si une autre connexion
+// a été lancée entre-temps (numéro rendu par AttendreSession).
+func (m *Manager) ConnecterApres(numero int, jeton string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if numero == 0 || numero != m.gen {
+		return
+	}
+	if jeton != "" {
+		m.cfg.Jeton = jeton
+	}
+	m.connecterLocked()
+}
+
 // ConnecterAvecJeton reconnecte le robot avec la session d'un navigateur (onglet Écran),
 // pour le compte déjà enregistré. Le jeton n'est gardé qu'en mémoire.
 func (m *Manager) ConnecterAvecJeton(jeton string) error {

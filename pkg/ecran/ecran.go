@@ -49,6 +49,9 @@ type Manager struct {
 	fm        sync.Mutex          // protège derniere et abonnes ; ne jamais attendre le navigateur en le tenant
 	derniere  []byte
 	abonnes   map[chan []byte]struct{}
+	vue       bool          // la vue en direct est allumée (images envoyées) ; éteinte par défaut pour ménager le serveur
+	fichier   string        // où la vue est mémorisée (ecran.json, dans le dossier de données)
+	fini      chan struct{} // fermé quand le processus du navigateur en cours s'est arrêté
 }
 
 // New crée le gestionnaire. dataDir : dossier de données ; reprise peut être nil.
@@ -57,7 +60,73 @@ func New(dataDir string, reprise Reprise) *Manager {
 	if bin == "" {
 		bin = "chromium"
 	}
-	return &Manager{dossier: filepath.Join(dataDir, "navigateur"), binaire: bin, urlDepart: urlLobby, reprise: reprise, abonnes: map[chan []byte]struct{}{}}
+	m := &Manager{dossier: filepath.Join(dataDir, "navigateur"), binaire: bin, urlDepart: urlLobby, reprise: reprise,
+		abonnes: map[chan []byte]struct{}{}, fichier: filepath.Join(dataDir, "ecran.json")}
+	m.vue = lireVue(m.fichier)
+	return m
+}
+
+// lireVue lit la vue mémorisée ; absente ou illisible = éteinte.
+func lireVue(chemin string) bool {
+	b, err := os.ReadFile(chemin)
+	if err != nil {
+		return false
+	}
+	var v struct {
+		Vue bool `json:"vue"`
+	}
+	return json.Unmarshal(b, &v) == nil && v.Vue
+}
+
+func ecrireVue(chemin string, vue bool) error {
+	if err := os.MkdirAll(filepath.Dir(chemin), 0o700); err != nil {
+		return err
+	}
+	b, _ := json.Marshal(map[string]bool{"vue": vue})
+	tmp := chemin + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, chemin)
+}
+
+// VueAllumee dit si la vue en direct est allumée.
+func (m *Manager) VueAllumee() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.vue
+}
+
+// ChangerVue allume ou éteint la vue en direct et s'en souvient. Éteinte, le navigateur n'envoie plus
+// aucune image (c'est la partie qui coûte le plus au serveur) et les pages ouvertes sont déconnectées.
+// Le navigateur lui-même n'est ni ouvert ni fermé : la session du bot n'en dépend pas.
+func (m *Manager) ChangerVue(allumee bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := ecrireVue(m.fichier, allumee); err != nil {
+		return errors.New("Impossible d'enregistrer ce choix dans le dossier de données.")
+	}
+	m.vue = allumee
+	if m.cdp == nil {
+		return nil
+	}
+	if allumee {
+		return m.lancerImagesLocked(m.cdp)
+	}
+	_, _ = m.cdp.appeler("Page.stopScreencast", map[string]any{})
+	m.fm.Lock()
+	defer m.fm.Unlock()
+	m.derniere = nil
+	for ch := range m.abonnes {
+		close(ch)
+		delete(m.abonnes, ch)
+	}
+	return nil
+}
+
+func (m *Manager) lancerImagesLocked(c *cdp) error {
+	_, err := c.appeler("Page.startScreencast", map[string]any{"format": "jpeg", "quality": 60, "maxWidth": largeur, "maxHeight": hauteur, "everyNthFrame": 1})
+	return err
 }
 
 // Actif indique si le navigateur est ouvert.
@@ -113,8 +182,11 @@ func (m *Manager) demarrerLocked() error {
 		return errors.New("Chromium ne démarre pas : " + err.Error())
 	}
 	m.cmd = cmd
+	fini := make(chan struct{})
+	m.fini = fini
 	go func() { // le navigateur s'est arrêté (fermé, planté) : on remet tout à zéro
 		_ = cmd.Wait()
+		close(fini)
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		if m.cmd == cmd {
@@ -177,8 +249,10 @@ func (m *Manager) preparer(c *cdp) error {
 	if _, err := c.appeler("Page.enable", map[string]any{}); err != nil {
 		return err
 	}
-	if _, err := c.appeler("Page.startScreencast", map[string]any{"format": "jpeg", "quality": 60, "maxWidth": largeur, "maxHeight": hauteur, "everyNthFrame": 1}); err != nil {
-		return err
+	if m.vue {
+		if err := m.lancerImagesLocked(c); err != nil {
+			return err
+		}
 	}
 	_, err := c.appeler("Page.navigate", map[string]any{"url": m.urlDepart})
 	return err
@@ -230,6 +304,11 @@ func (m *Manager) nettoyerLocked() {
 		m.cp.Store(nil)
 	}
 	if m.cmd != nil && m.cmd.Process != nil {
+		// On laisse le navigateur se fermer proprement (il écrit alors la session dans le profil), puis on force.
+		select {
+		case <-m.fini:
+		case <-time.After(5 * time.Second):
+		}
 		_ = m.cmd.Process.Kill()
 	}
 	m.cmd = nil
@@ -245,7 +324,7 @@ func (m *Manager) nettoyerLocked() {
 func (m *Manager) abonner() (chan []byte, []byte) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.cdp == nil {
+	if m.cdp == nil || !m.vue {
 		return nil, nil
 	}
 	ch := make(chan []byte, 2)
@@ -318,13 +397,14 @@ func choisirJeton(cookies []cookie) string {
 
 type statut struct {
 	Actif  bool   `json:"actif"`
+	Vue    bool   `json:"vue"`
 	Erreur string `json:"error,omitempty"`
 }
 
 func (m *Manager) statut() statut {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return statut{Actif: m.cdp != nil, Erreur: m.erreur}
+	return statut{Actif: m.cdp != nil, Vue: m.vue, Erreur: m.erreur}
 }
 
 var upgrader = websocket.Upgrader{
@@ -367,6 +447,18 @@ func (m *Manager) Routes(e *echo.Echo) {
 		}
 		return c.JSON(http.StatusOK, m.statut())
 	}))
+	e.POST("/ecran/api/vue", action(func(c echo.Context) error {
+		var corps struct {
+			Vue bool `json:"vue"`
+		}
+		if err := json.NewDecoder(io.LimitReader(c.Request().Body, 1024)).Decode(&corps); err != nil {
+			return c.JSON(http.StatusBadRequest, map[string]string{"error": "Demande illisible."})
+		}
+		if err := m.ChangerVue(corps.Vue); err != nil {
+			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		}
+		return c.JSON(http.StatusOK, m.statut())
+	}))
 	e.POST("/ecran/api/arreter", action(func(c echo.Context) error {
 		m.Arreter()
 		return c.JSON(http.StatusOK, m.statut())
@@ -387,7 +479,7 @@ func (m *Manager) Routes(e *echo.Echo) {
 	e.GET("/ecran/flux", func(c echo.Context) error {
 		ch, derniere := m.abonner()
 		if ch == nil {
-			return c.JSON(http.StatusConflict, map[string]string{"error": "Le navigateur est fermé."})
+			return c.JSON(http.StatusConflict, map[string]string{"error": "Le navigateur est fermé ou la vue est éteinte."})
 		}
 		ws, err := upgrader.Upgrade(c.Response(), c.Request(), nil)
 		if err != nil {
@@ -428,4 +520,49 @@ func (m *Manager) Routes(e *echo.Echo) {
 			}
 		}
 	})
+}
+
+// ProfilExiste dit si le navigateur a déjà été ouvert une fois (son profil est dans le dossier de données).
+func (m *Manager) ProfilExiste() bool {
+	_, err := os.Stat(m.dossier)
+	return err == nil
+}
+
+// SessionEnregistree cherche la session Gameforge gardée dans le profil du navigateur, pour que le
+// robot s'en serve au démarrage au lieu de l'identifiant et du mot de passe (qui peuvent valoir un captcha).
+// Le navigateur est ouvert le temps de lire le cookie, puis refermé si la vue est éteinte.
+// Le jeton rendu ne doit jamais être écrit dans un journal.
+func (m *Manager) SessionEnregistree(ctx context.Context) (string, error) {
+	if !m.ProfilExiste() {
+		return "", errors.New("Le navigateur n'a jamais été ouvert : pas de session gardée.")
+	}
+	dejaOuvert := m.Actif()
+	if err := m.Demarrer(); err != nil {
+		return "", err
+	}
+	var derniere error
+	fin := time.Now().Add(20 * time.Second)
+	for {
+		jeton, err := m.Jeton()
+		if err == nil {
+			if !dejaOuvert && !m.VueAllumee() {
+				m.Arreter()
+			}
+			return jeton, nil
+		}
+		derniere = err
+		if time.Now().After(fin) {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			derniere = ctx.Err()
+			fin = time.Now()
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+	if !dejaOuvert && !m.VueAllumee() {
+		m.Arreter()
+	}
+	return "", derniere
 }

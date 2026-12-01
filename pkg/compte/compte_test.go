@@ -245,3 +245,63 @@ func TestReglageAccessibleSansCompte(t *testing.T) {
 		}
 	}
 }
+
+func TestConnecterApresSessionDuNavigateur(t *testing.T) {
+	vu := make(chan Config, 4)
+	m, _, _ := serveur(t, func(ctx context.Context, c Config) (*wrapper.OGame, error) {
+		vu <- c
+		return nil, errors.New("test")
+	})
+	if m.AttendreSession() != 0 {
+		t.Fatal("sans compte enregistré, il n'y a rien à attendre")
+	}
+	m.mu.Lock()
+	m.cfg, m.has = Config{Universe: "Fornax", Language: "fr", Username: "a@b.c", Password: "mdp"}, true
+	m.mu.Unlock()
+	n := m.AttendreSession()
+	if n == 0 || m.statut().State != EtatConnexion {
+		t.Fatalf("l'état doit être « connexion » pendant la recherche (n=%d, état %q)", n, m.statut().State)
+	}
+	select {
+	case <-vu:
+		t.Fatal("rien ne doit être lancé avant la fin de la recherche")
+	case <-time.After(100 * time.Millisecond):
+	}
+	m.ConnecterApres(n, "jeton-navigateur")
+	if c := <-vu; c.Jeton != "jeton-navigateur" || c.Password != "mdp" {
+		t.Fatalf("le robot doit recevoir le jeton et garder le mot de passe en secours : %+v", c)
+	}
+	// session non trouvée : connexion par mot de passe, sans jeton
+	n = m.AttendreSession()
+	m.mu.Lock()
+	m.cfg.Jeton = ""
+	m.mu.Unlock()
+	m.ConnecterApres(n, "")
+	if c := <-vu; c.Jeton != "" {
+		t.Fatalf("pas de jeton attendu : %+v", c)
+	}
+}
+
+func TestConnecterApresIgnoreSiUneAutreConnexionAEuLieu(t *testing.T) {
+	vu := make(chan Config, 4)
+	m, _, _ := serveur(t, func(ctx context.Context, c Config) (*wrapper.OGame, error) {
+		vu <- c
+		return nil, errors.New("test")
+	})
+	m.mu.Lock()
+	m.cfg, m.has = Config{Universe: "Fornax", Language: "fr", Username: "a@b.c", Password: "mdp"}, true
+	m.mu.Unlock()
+	n := m.AttendreSession()
+	if err := m.Enregistrer(Config{Universe: "Fornax", Language: "fr", Username: "autre@b.c", Password: "mdp2"}); err != nil {
+		t.Fatal(err)
+	}
+	if c := <-vu; c.Username != "autre@b.c" {
+		t.Fatalf("première connexion inattendue : %+v", c)
+	}
+	m.ConnecterApres(n, "vieux-jeton")
+	select {
+	case c := <-vu:
+		t.Fatalf("la recherche périmée ne doit plus rien lancer : %+v", c)
+	case <-time.After(150 * time.Millisecond):
+	}
+}

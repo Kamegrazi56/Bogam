@@ -253,10 +253,27 @@ func start(ctx context.Context, c *cli.Command) error {
 		return wrapper.NewWithParams(params)
 	}
 	comptes := compte.New(ctx, compte.DossierDonnees(), factory)
+	ecranNav := ecran.New(compte.DossierDonnees(), comptes.ConnecterAvecJeton)
 	if ok, err := comptes.Charger(); err != nil {
 		log.Println("Compte enregistré illisible :", err)
 	} else if ok {
-		comptes.Connecter()
+		if ecranNav.ProfilExiste() {
+			// Le robot essaie d'abord la session gardée par le navigateur de l'onglet Écran ; sans elle, ou si
+			// elle est refusée, il se connecte avec l'identifiant et le mot de passe (qui peuvent valoir un captcha).
+			numero := comptes.AttendreSession()
+			go func() {
+				jeton, err := ecranNav.SessionEnregistree(ctx)
+				if err != nil {
+					log.Println("Session du navigateur non utilisée :", err)
+					jeton = ""
+				} else {
+					log.Println("Session du navigateur trouvée : le robot s'en sert pour se connecter.")
+				}
+				comptes.ConnecterApres(numero, jeton)
+			}()
+		} else {
+			comptes.Connecter()
+		}
 	} else if envCfg := (compte.Config{Universe: universe, Language: language, Username: username, Password: password}); autoLogin && envCfg.Valider(false) == nil {
 		comptes.UtiliserSansEnregistrer(envCfg)
 	} else {
@@ -291,7 +308,7 @@ func start(ctx context.Context, c *cli.Command) error {
 	e.HidePort = true
 	e.Debug = false
 	comptes.Routes(e)
-	ecran.New(compte.DossierDonnees(), comptes.ConnecterAvecJeton).Routes(e)
+	ecranNav.Routes(e)
 	jrn.Routes(e)
 	// Onglet Réglage : réglages des tâches du robot, enregistrés dans le dossier de données.
 	reglages := reglage.New(compte.DossierDonnees())

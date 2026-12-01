@@ -20,6 +20,9 @@ const page = `<!doctype html>
  #ecran{display:block;width:100%;height:auto;background:#070e18;border-radius:8px;outline:2px solid transparent;cursor:default}
  #ecran:focus{outline-color:#2f7de1}
  small{color:#9fb0c6;display:block;margin-top:8px}
+ [hidden]{display:none !important}
+ label.vue{display:flex;align-items:center;gap:8px;margin:0 0 12px;font-size:.95rem;cursor:pointer}
+ label.vue input{width:18px;height:18px}
 </style>
 </head>
 <body>
@@ -27,6 +30,7 @@ const page = `<!doctype html>
  <nav><a href="/compte">Compte</a><a href="/ecran" class="cur">Écran</a><a href="/journal">Journal</a><a href="/reglage">Réglage</a></nav>
  <h1>Écran</h1>
  <p class="sub">Voir le navigateur de Bogam et le piloter à la main (connexion, captcha).</p>
+ <label class="vue"><input type="checkbox" id="vue"> Vue en direct (éteinte = aucune image calculée ni envoyée, le serveur est moins sollicité)</label>
  <div id="boutons">
   <button id="ouvrir">Ouvrir le navigateur</button>
   <button id="reprendre" class="s" hidden>Utiliser cette connexion pour le robot</button>
@@ -40,16 +44,16 @@ const page = `<!doctype html>
 <script>
 const $ = id => document.getElementById(id);
 const toile = $('ecran'), ctx = toile.getContext('2d');
-let socket = null, ouvert = false;
+let socket = null, ouvert = false, vue = false;
 const H = {'X-Bogam':'1'};
 function dire(t, c){ $('etat').textContent = t; $('etat').className = c || ''; }
-function montrer(actif){
-  ouvert = actif;
+function montrer(actif, v){
+  ouvert = actif; if (v !== undefined) { vue = v; $('vue').checked = v; }
   $('ouvrir').hidden = actif; $('fermer').hidden = !actif; $('reprendre').hidden = !actif;
-  toile.hidden = !actif; $('aide').hidden = !actif;
+  toile.hidden = !(actif && vue); $('aide').hidden = !(actif && vue);
 }
-async function api(chemin, methode){
-  const r = await fetch(chemin, {method: methode || 'GET', headers: H});
+async function api(chemin, methode, corps){
+  const r = await fetch(chemin, {method: methode || 'GET', headers: corps ? {...H, 'Content-Type':'application/json'} : H, body: corps ? JSON.stringify(corps) : undefined});
   let j = {}; try { j = await r.json(); } catch(_) {}
   if (!r.ok) throw new Error(j.error || 'Erreur.');
   return j;
@@ -66,13 +70,13 @@ function flux(){
     ctx.drawImage(img, 0, 0);
   };
   socket.onclose = async () => {
-    try { const s = await api('/ecran/api'); montrer(s.actif); if (s.actif) { dire('Flux interrompu, reconnexion…', 'att'); setTimeout(flux, 1500); } else dire(s.error || 'Navigateur fermé.', s.error ? 'ko' : ''); }
+    try { const s = await api('/ecran/api'); montrer(s.actif, s.vue); if (s.actif && s.vue) { dire('Flux interrompu, reconnexion…', 'att'); setTimeout(flux, 1500); } else if (s.actif) dire('Vue éteinte : le navigateur tourne sans afficher d\'images.'); else dire(s.error || 'Navigateur fermé.', s.error ? 'ko' : ''); }
     catch(_) { dire('Le service ne répond pas.', 'ko'); }
   };
 }
 $('ouvrir').onclick = async () => {
   $('ouvrir').disabled = true; dire('Ouverture du navigateur…', 'att');
-  try { await api('/ecran/api/demarrer', 'POST'); montrer(true); flux(); }
+  try { const s = await api('/ecran/api/demarrer', 'POST'); montrer(true, s.vue); if (s.vue) flux(); else dire('Navigateur ouvert, vue éteinte. Cochez « Vue en direct » pour le voir.'); }
   catch(e){ dire(e.message, 'ko'); }
   $('ouvrir').disabled = false;
 };
@@ -98,7 +102,16 @@ function touche(type){ return ev => {
 toile.addEventListener('keydown', touche('keyDown'));
 toile.addEventListener('keyup', touche('keyUp'));
 toile.addEventListener('paste', ev => { const t = ev.clipboardData.getData('text'); if (t) envoyer({t:'paste',text:t}); ev.preventDefault(); });
-(async () => { try { const s = await api('/ecran/api'); montrer(s.actif); if (s.actif) flux(); else dire(s.error || '', s.error ? 'ko' : ''); } catch(_) {} })();
+$('vue').onchange = async () => {
+  const voulue = $('vue').checked; $('vue').disabled = true;
+  try {
+    const s = await api('/ecran/api/vue', 'POST', {vue: voulue});
+    montrer(s.actif, s.vue);
+    if (s.actif && s.vue) { flux(); } else { if (socket) socket.close(); dire(s.actif ? 'Vue éteinte : le navigateur tourne sans afficher d\'images.' : (s.vue ? 'Vue allumée : elle s\'affichera à l\'ouverture du navigateur.' : 'Vue éteinte.')); }
+  } catch(e){ $('vue').checked = !voulue; dire(e.message, 'ko'); }
+  $('vue').disabled = false;
+};
+(async () => { try { const s = await api('/ecran/api'); montrer(s.actif, s.vue); if (s.actif && s.vue) flux(); else if (s.actif) dire('Vue éteinte : le navigateur tourne sans afficher d\'images.'); else dire(s.error || '', s.error ? 'ko' : ''); } catch(_) {} })();
 </script>
 </body>
 </html>`
