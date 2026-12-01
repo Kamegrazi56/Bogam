@@ -18,6 +18,7 @@ func Catalogue() []Section {
 		{Cle: "defense", Titre: "Défense contre les attaques", Description: "Surveille les attaques qui arrivent (liste des événements du jeu, lecture seule) et écrit une alerte dans le journal. Si une planète ou lune de repli est choisie, envoie aussi la flotte de la planète ou lune visée « Stationner » vers ce repli, avec ou sans ressources : dépense du carburant. Pas de son d'alarme, pas d'espionnage ni de message à l'attaquant, pas de missiles d'interception. Rien ne part tant que la destination de repli n'est pas choisie.", Disponible: true, Champs: defense()},
 		{Cle: "expeditions", Titre: "Expéditions", Description: "Envoie des expéditions vers la position 16 (espace lointain) du système de chaque départ choisi, avec un vaisseau principal qui porte le butin, un vaisseau secondaire facultatif, et en plus une sonde, un vaisseau militaire et un éclaireur quand il y en a assez. Dépense du carburant et de vrais vaisseaux (ils peuvent être perdus en expédition). Rien ne part tant qu'aucun départ n'est choisi. Pendant le sommeil du robot, rien ne part.", Disponible: true, Champs: expeditions()},
 		{Cle: "cargos", Titre: "Cargos et rapatriement", Description: "Construit des cargos sur vos planètes (si un nombre à avoir est choisi) et envoie leurs ressources vers une planète ou lune cible (si une cible est choisie). Dépense de vraies ressources et de vrais vaisseaux. Rien n'est construit tant que le nombre de cargos à avoir est 0, et rien ne part tant que la cible n'est pas choisie. Les heures de sommeil sont respectées.", Disponible: true, Champs: cargos()},
+		{Cle: "ferraillage", Titre: "Ferraillage automatique", Description: "Ferraille chez le Ferrailleur (Marchands) les vaisseaux en trop sur les planètes choisies : pour chaque type de vaisseau, vous écrivez le nombre à GARDER sur chaque planète, et le robot ferraille tout ce qui dépasse. Un ferraillage est définitif et ne rend qu'une partie du coût (35 % observé). Une case vide = ce type de vaisseau n'est jamais touché ; 0 = tous sont ferraillés. Rien n'est ferraillé tant qu'aucune planète n'est choisie. Les lunes et les défenses ne sont jamais touchées. Les heures de sommeil sont respectées.", Disponible: true, Champs: ferraillage()},
 		{Cle: "debris", Titre: "Récolte des champs de débris", Description: "Récolte les champs de débris des systèmes où vous avez une planète : ceux de vos planètes (recycleurs) et celui de l'espace profond laissé par les expéditions (éclaireurs). Seuls les champs au-dessus des seuils choisis sont récoltés. Utilise les vaisseaux déjà présents sur vos planètes et lunes (le robot n'en construit pas) et dépense le deutérium du vol. Les heures de sommeil sont respectées.", Disponible: true, Champs: debris()},
 		{Cle: "farm", Titre: "Farm (attaques de ressources)", Description: "Parcourt les systèmes de la portée choisie, espionne les joueurs inactifs avec des sondes, puis attaque avec des cargos ceux qui n'ont aucune défense et dont le butin dépasse le minimum. Utilise les sondes et les cargos déjà présents sur la planète de départ : le robot n'en construit pas. N'attaque que des planètes. Dépense de vrais vaisseaux et du carburant. Rien ne part tant que la planète de départ et la portée ne sont pas choisies.", Disponible: true, Champs: farm()},
 		{Cle: "colonisation", Titre: "Colonisation", Description: "Envoie un vaisseau de colonisation vers une position libre des zones choisies quand le compte peut avoir une planète de plus (selon l'Astrophysique). Utilise les vaisseaux de colonisation déjà présents sur la planète de départ : le robot n'en construit pas et n'abandonne jamais de planète. Dépense de vrais vaisseaux. Rien ne part tant que la planète de départ et les zones ne sont pas choisies.", Disponible: true, Champs: colonisation()},
@@ -282,4 +283,26 @@ func recherches() []Champ {
 		{Cle: "intervalle_min", Libelle: "Contrôle au plus tôt (minutes)", Aide: "Délai minimum entre deux contrôles quand il n'y a rien à lancer.", Type: Entier, Defaut: 10, Min: &un, Max: &jour},
 		{Cle: "intervalle_max", Libelle: "Contrôle au plus tard (minutes)", Aide: "Délai maximum entre deux contrôles : le délai exact est tiré au hasard entre les deux.", Type: Entier, Defaut: 20, Min: &un, Max: &jour},
 	}
+}
+
+// ferraillage : réglages de la tâche « Ferraillage automatique ». Les clés doivent rester les mêmes
+// que celles de pkg/ferraillage (un test le vérifie). Un type de vaisseau a une case texte « à
+// garder » : vide = jamais touché.
+func ferraillage() []Champ {
+	un, jour := 1, 1440
+	champs := []Champ{
+		{Cle: "planetes", Libelle: "Planètes à ferrailler", Aide: "Coordonnées G:S:P séparées par des virgules, par exemple 3:333:15, 2:100:4. Seules ces planètes sont visitées (jamais leurs lunes). Vide = rien n'est ferraillé.", Type: Texte, Defaut: "", LongMax: 300, Position: PosListePlanetes},
+	}
+	for _, v := range []struct{ id, nom string }{
+		{"202", "Petit transporteur"}, {"203", "Grand transporteur"}, {"204", "Chasseur léger"}, {"205", "Chasseur lourd"},
+		{"206", "Croiseur"}, {"207", "Vaisseau de bataille"}, {"208", "Vaisseau de colonisation"}, {"209", "Recycleur"},
+		{"210", "Sonde d'espionnage"}, {"211", "Bombardier"}, {"212", "Satellite solaire"}, {"213", "Destructeur"},
+		{"214", "Étoile de la mort"}, {"215", "Traqueur"}, {"217", "Foreuse"}, {"218", "Faucheur"}, {"219", "Éclaireur"},
+	} {
+		champs = append(champs, Champ{Cle: "garder_" + v.id, Libelle: v.nom + " à garder", Aide: "Nombre de " + v.nom + " à garder sur chaque planète choisie : le robot ferraille tout ce qui dépasse. Case vide = ce vaisseau n'est jamais ferraillé ; 0 = tous sont ferraillés.", Type: Texte, Defaut: "", LongMax: 12})
+	}
+	return append(champs,
+		Champ{Cle: "intervalle_min", Libelle: "Contrôle au plus tôt (minutes)", Aide: "Délai minimum entre deux passages.", Type: Entier, Defaut: 30, Min: &un, Max: &jour},
+		Champ{Cle: "intervalle_max", Libelle: "Contrôle au plus tard (minutes)", Aide: "Délai maximum entre deux passages : le délai exact est tiré au hasard entre les deux.", Type: Entier, Defaut: 60, Min: &un, Max: &jour},
+	)
 }

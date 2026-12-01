@@ -27,14 +27,14 @@ func catalogueTest() []Section {
 
 func TestToutesLesTachesDuCatalogueSontDesactiveesParDefaut(t *testing.T) {
 	r := New(t.TempDir())
-	if len(r.catalogue) != 11 {
+	if len(r.catalogue) != 12 {
 		t.Fatalf("%d sections", len(r.catalogue))
 	}
 	for _, s := range Catalogue() {
 		if r.Actif(s.Cle) {
 			t.Errorf("%s actif par défaut", s.Cle)
 		}
-		if s.Disponible && s.Cle != "sommeil" && s.Cle != "batiments" && s.Cle != "recherches" && s.Cle != "formes_de_vie" && s.Cle != "decouverte" && s.Cle != "colonisation" && s.Cle != "farm" && s.Cle != "debris" && s.Cle != "cargos" && s.Cle != "expeditions" && s.Cle != "defense" {
+		if s.Disponible && s.Cle != "sommeil" && s.Cle != "batiments" && s.Cle != "recherches" && s.Cle != "formes_de_vie" && s.Cle != "decouverte" && s.Cle != "colonisation" && s.Cle != "farm" && s.Cle != "debris" && s.Cle != "cargos" && s.Cle != "ferraillage" && s.Cle != "expeditions" && s.Cle != "defense" {
 			t.Errorf("%s annoncée disponible alors que rien n'est branché", s.Cle)
 		}
 	}
@@ -340,6 +340,7 @@ func TestChampsPositionDuCatalogue(t *testing.T) {
 		"formes_de_vie/exclure": PosListePlanetes,
 		"cargos/cible":          PosCelesteCase,
 		"cargos/exclure":        PosListePlanetes,
+		"ferraillage/planetes":  PosListePlanetes,
 		"expeditions/origines":  PosListeCelestes,
 		"recherches/planete":    PosPlanete,
 	}

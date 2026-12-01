@@ -14,6 +14,7 @@ import (
 	"github.com/alaingilbert/ogame/pkg/ecran"
 	"github.com/alaingilbert/ogame/pkg/expeditions"
 	"github.com/alaingilbert/ogame/pkg/farm"
+	"github.com/alaingilbert/ogame/pkg/ferraillage"
 	"github.com/alaingilbert/ogame/pkg/formesdevie"
 	"github.com/alaingilbert/ogame/pkg/gameforge/solvers"
 	"github.com/alaingilbert/ogame/pkg/jeu"
@@ -421,6 +422,17 @@ func start(ctx context.Context, c *cli.Command) error {
 	}, gardien.Dort)
 	cargosTache.Routes(e)
 	go cargosTache.Lancer(ctx.Done())
+	// Tâche Ferraillage automatique : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas
+	// allumé ; ne ferraille rien tant qu'aucune planète n'est choisie, ne touche jamais un type de
+	// vaisseau dont la case « à garder » est vide, ne fait rien pendant le sommeil.
+	ferraillageTache := ferraillage.New(reglages, func() ferraillage.Jeu {
+		if b := comptes.Bot(); b != nil {
+			return ferraillage.JeuOgame{Bot: b}
+		}
+		return nil
+	}, gardien.Dort)
+	ferraillageTache.Routes(e)
+	go ferraillageTache.Lancer(ctx.Done())
 	// Tâche Défense contre les attaques : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas
 	// allumé ; ne lit que la liste des événements, et n'envoie une flotte que si une planète ou lune
 	// de repli est choisie. Elle surveille aussi pendant le sommeil sauf si le réglage dit non.

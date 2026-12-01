@@ -39,7 +39,7 @@ func presentationPage() presentation {
 		Familles: []famille{
 			{Titre: "Rythme", Cles: []string{"sommeil"}},
 			{Titre: "Développement", Cles: []string{"batiments", "recherches", "formes_de_vie"}},
-			{Titre: "Flotte et ressources", Cles: []string{"expeditions", "cargos", "debris", "farm"}},
+			{Titre: "Flotte et ressources", Cles: []string{"expeditions", "cargos", "ferraillage", "debris", "farm"}},
 			{Titre: "Protection et exploration", Cles: []string{"defense", "colonisation", "decouverte"}},
 		},
 		Rubriques: map[string]rubrique{
@@ -99,6 +99,15 @@ func presentationPage() presentation {
 					{Titre: "Deutérium à laisser", Cles: []string{"deut_a_laisser", "deut_lunes_seulement"}},
 					{Titre: "Parcours et exclusions", Cles: []string{"ordre_hasard", "exclure"}},
 					{Titre: "Rythme et emplacements", Cles: []string{"slots_libres", "intervalle_min", "intervalle_max"}},
+				},
+			},
+			"ferraillage": {
+				Consequences: "Définitif : un vaisseau ferraillé est perdu et ne rend qu'une partie de son coût. Rien n'est ferraillé tant qu'aucune planète n'est choisie. Une case vide = ce type n'est jamais touché ; 0 = tous sont ferraillés.",
+				Groupes: []groupe{
+					{Titre: "Planètes concernées", Cles: []string{"planetes"}},
+					{Titre: "Vaisseaux civils à garder", Cles: []string{"garder_202", "garder_203", "garder_208", "garder_209", "garder_210", "garder_212", "garder_217", "garder_219"}},
+					{Titre: "Vaisseaux de combat à garder", Cles: []string{"garder_204", "garder_205", "garder_206", "garder_207", "garder_211", "garder_213", "garder_214", "garder_215", "garder_218"}},
+					{Titre: rythme, Cles: []string{"intervalle_min", "intervalle_max"}},
 				},
 			},
 			"debris": {
