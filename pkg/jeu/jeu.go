@@ -171,14 +171,6 @@ func ajouterBouton(page []byte, actif bool) []byte {
 	return append(append(append([]byte{}, page[:i]...), []byte(script)...), page[i:]...)
 }
 
-func typeReponse(page []byte) string {
-	t := bytes.TrimSpace(page)
-	if len(t) > 0 && (t[0] == '{' || t[0] == '[') && json.Valid(t) {
-		return echo.MIMEApplicationJSONCharsetUTF8
-	}
-	return echo.MIMETextHTMLCharsetUTF8
-}
-
 // ErreurJeu est le texte renvoyé quand le jeu ne répond pas (sans détail technique).
 const erreurJeu = "Le jeu n'a pas répondu. Vérifiez que le robot est connecté (page Compte)."
 
@@ -209,7 +201,9 @@ func (m *Manager) relais(post bool) echo.HandlerFunc {
 		page = reecrire(page, b.ServerURL(), origine(c.Request()))
 		page = retirerBandeauCookies(page)
 		page = ajouterBouton(page, m.Actif())
-		return c.Blob(http.StatusOK, typeReponse(page), page)
+		// Toujours en « texte » : c'est ainsi que le serveur du jeu répond, et le jeu décode lui-même les données
+		// (déclarées en JSON, elles seraient déjà décodées et le jeu planterait, par exemple sur la Galaxie).
+		return c.Blob(http.StatusOK, echo.MIMETextHTMLCharsetUTF8, page)
 	}
 }
 

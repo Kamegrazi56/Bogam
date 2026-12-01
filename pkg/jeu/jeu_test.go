@@ -131,12 +131,13 @@ func TestRelaisSansParametresOuvreLaVueGenerale(t *testing.T) {
 	}
 }
 
-func TestRelaisReponseAjax(t *testing.T) {
+func TestRelaisReponseAjaxResteEnTexte(t *testing.T) {
 	b := &fauxBot{page: `{"a":1}`}
 	_, e := nouveau(b)
 	w := appel(e, "POST", "/game/index.php?page=ingame&component=chat&asJson=1", "a=1", map[string]string{"Content-Type": "application/x-www-form-urlencoded"})
-	if !strings.HasPrefix(w.Header().Get("Content-Type"), "application/json") || w.Body.String() != `{"a":1}` {
-		t.Fatalf("JSON altéré : %q %q", w.Header().Get("Content-Type"), w.Body.String())
+	// Le jeu décode lui-même ses données : elles doivent arriver en « texte », jamais déclarées en JSON.
+	if !strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") || w.Body.String() != `{"a":1}` {
+		t.Fatalf("réponse de données altérée : %q %q", w.Header().Get("Content-Type"), w.Body.String())
 	}
 	b.page = `<div>fragment ` + serveurTest + `</div>`
 	w = appel(e, "GET", "/game/index.php?page=ingame&component=eventlist&ajax=1", "", nil)
