@@ -1,0 +1,162 @@
+package reglage
+
+import (
+	"encoding/json"
+	"strings"
+)
+
+// Présentation de la page Réglage : familles de tâches, encart « à savoir avant activation » et
+// groupes de champs de chaque rubrique. C'est de l'affichage seulement : le catalogue (clés, types,
+// limites, valeurs par défaut) et la validation ne dépendent pas de ce fichier. Un champ qui ne
+// figure dans aucun groupe est affiché quand même, dans « Autres paramètres » : aucun réglage ne
+// peut disparaître de la page (un test vérifie que tous sont rangés).
+
+type famille struct {
+	Titre string   `json:"titre"`
+	Cles  []string `json:"cles"` // clés des sections, dans l'ordre d'affichage
+}
+
+type groupe struct {
+	Titre string   `json:"titre"`
+	Note  string   `json:"note,omitempty"`
+	Cles  []string `json:"cles"` // clés des champs
+}
+
+type rubrique struct {
+	Consequences string   `json:"consequences"`
+	Groupes      []groupe `json:"groupes"`
+}
+
+type presentation struct {
+	Familles  []famille           `json:"familles"`
+	Rubriques map[string]rubrique `json:"rubriques"`
+}
+
+const rythme = "Rythme"
+
+func presentationPage() presentation {
+	return presentation{
+		Familles: []famille{
+			{Titre: "Rythme", Cles: []string{"sommeil"}},
+			{Titre: "Développement", Cles: []string{"batiments", "recherches", "formes_de_vie"}},
+			{Titre: "Flotte et ressources", Cles: []string{"expeditions", "cargos", "debris", "farm"}},
+			{Titre: "Protection et exploration", Cles: []string{"defense", "colonisation", "decouverte"}},
+		},
+		Rubriques: map[string]rubrique{
+			"sommeil": {
+				Consequences: "Entre l'heure du coucher et celle du réveil, le robot ne fait rien. Les heures sont celles du serveur de jeu.",
+				Groupes: []groupe{
+					{Titre: "Heures de sommeil", Cles: []string{"coucher", "reveil"}},
+					{Titre: "Flottes en vol", Cles: []string{"pas_si_flottes"}},
+				},
+			},
+			"batiments": {
+				Consequences: "Dépense de vraies ressources. Un bâtiment réglé à 0 n'est pas construit.",
+				Groupes: []groupe{
+					{Titre: "Mines et énergie", Cles: []string{"mine_metal", "mine_cristal", "synthetiseur_deuterium", "centrale_solaire", "centrale_fusion"}},
+					{Titre: "Stockage", Cles: []string{"entrepot_metal", "entrepot_cristal", "reservoir_deuterium"}},
+					{Titre: "Production et infrastructure", Cles: []string{"usine_robots", "chantier_spatial", "laboratoire", "silo_missiles", "usine_nanites", "terraformeur", "dock_spatial"}},
+					{Titre: "Lunes", Cles: []string{"lune_base", "lune_usine_robots", "lune_porte_saut", "lune_phalange", "lune_chantier"}},
+					{Titre: "Rythme et exclusions", Cles: []string{"intervalle_min", "intervalle_max", "exclure"}},
+				},
+			},
+			"recherches": {
+				Consequences: "Dépense de vraies ressources. Une recherche réglée à 0 n'est pas lancée.",
+				Groupes: []groupe{
+					{Titre: "Planète de travail", Cles: []string{"planete"}},
+					{Titre: "Énergie et technologies avancées", Cles: []string{"energie", "laser", "ions", "hyperespace", "plasma"}},
+					{Titre: "Propulsion", Cles: []string{"combustion", "impulsion", "propulsion_hyperespace"}},
+					{Titre: "Informatique et exploration", Cles: []string{"espionnage", "ordinateur", "astrophysique", "reseau_recherche"}},
+					{Titre: "Combat", Cles: []string{"armes", "bouclier", "protection"}},
+					{Titre: rythme, Cles: []string{"intervalle_min", "intervalle_max"}},
+				},
+			},
+			"formes_de_vie": {
+				Consequences: "Dépense de vraies ressources. Un niveau réglé à 0 ne lance ni bâtiment ni recherche.",
+				Groupes: []groupe{
+					{Titre: "Bâtiments 1 à 5", Cles: []string{"base_population", "base_nourriture", "base_techno", "batiment_t2", "batiment_t3"}},
+					{Titre: "Bâtiments 6 à 12", Cles: []string{"batiment_6", "batiment_7", "batiment_8", "batiment_9", "batiment_10", "batiment_11", "batiment_12"}},
+					{Titre: "Recherches de palier 1", Cles: []string{"tech_11", "tech_12", "tech_13", "tech_14", "tech_15", "tech_16"}},
+					{Titre: "Recherches de palier 2", Cles: []string{"tech_21", "tech_22", "tech_23", "tech_24", "tech_25", "tech_26"}},
+					{Titre: "Recherches de palier 3", Cles: []string{"tech_31", "tech_32", "tech_33", "tech_34", "tech_35", "tech_36"}},
+					{Titre: "Rythme et exclusions", Cles: []string{"intervalle_min", "intervalle_max", "exclure"}},
+				},
+			},
+			"expeditions": {
+				Consequences: "Consomme du carburant. Des vaisseaux peuvent être perdus. Rien ne part tant qu'aucun départ n'est choisi, ni pendant le sommeil du robot.",
+				Groupes: []groupe{
+					{Titre: "Départs et destination", Note: "Destination : position 16 (espace lointain) du système de chaque départ choisi.", Cles: []string{"origines", "ordre_aleatoire"}},
+					{Titre: "Flotte et durée", Cles: []string{"vaisseau_principal", "principal_min", "duree", "carburant"}},
+					{Titre: "Réserves et vaisseaux secondaires", Cles: []string{"principal_garder", "slots_libres", "vaisseau_secondaire", "secondaire_min", "secondaire_ratio"}},
+					{Titre: "Rythme, retours et répartition", Cles: []string{"attente_flotte_min", "attente_flotte_max", "attendre_toutes", "attendre_majorite", "attente_tour_min", "attente_tour_max", "repartir", "repartir_portee"}},
+				},
+			},
+			"cargos": {
+				Consequences: "Dépense de vraies ressources et de vrais vaisseaux. Rien n'est construit tant que le nombre de cargos à avoir est 0, et rien ne part tant que la cible n'est pas choisie.",
+				Groupes: []groupe{
+					{Titre: "Construction des cargos", Cles: []string{"grands_cargos", "cargos_a_garder", "cargos_par_passage", "limiter_capacite", "sans_lunes_construction"}},
+					{Titre: "Cible du rapatriement", Cles: []string{"cible", "cible_lune", "ressources_min", "sauter_si_transport", "sans_lunes_rapatriement"}},
+					{Titre: "Deutérium à laisser", Cles: []string{"deut_a_laisser", "deut_lunes_seulement"}},
+					{Titre: "Parcours et exclusions", Cles: []string{"ordre_hasard", "exclure"}},
+					{Titre: "Rythme et emplacements", Cles: []string{"slots_libres", "intervalle_min", "intervalle_max"}},
+				},
+			},
+			"debris": {
+				Consequences: "Dépense le deutérium du vol. Utilise les vaisseaux déjà présents : le robot n'en construit pas. Les heures de sommeil sont respectées.",
+				Groupes: []groupe{
+					{Titre: "Champs à récolter", Cles: []string{"champs_propres", "espace_profond"}},
+					{Titre: "Seuils minimum", Cles: []string{"min_propres", "min_espace_profond"}},
+					{Titre: "Rythme et emplacements", Cles: []string{"slots_libres", "intervalle_min", "intervalle_max"}},
+				},
+			},
+			"farm": {
+				Consequences: "Dépense de vrais vaisseaux et du carburant. Rien ne part tant que la planète de départ et la portée ne sont pas choisies.",
+				Groupes: []groupe{
+					{Titre: "Départ et portée", Cles: []string{"origine", "portee", "exclure"}},
+					{Titre: "Espionnage", Cles: []string{"sondes", "cibles_par_passage", "garder_rapport"}},
+					{Titre: "Choix des cibles", Cles: []string{"ressources_min", "rang_max", "duree_vol_max"}},
+					{Titre: "Flotte d'attaque", Cles: []string{"vitesse", "grands_cargos", "cargos_garder", "cargos_min", "surplus"}},
+					{Titre: "Rythme et emplacements", Cles: []string{"max_slots", "slots_libres", "intervalle_min", "intervalle_max"}},
+				},
+			},
+			"defense": {
+				Consequences: "Surveille les attaques et écrit une alerte dans le journal. Si un repli est choisi, la flotte y part : dépense du carburant. Rien ne part tant que la destination de repli n'est pas choisie.",
+				Groupes: []groupe{
+					{Titre: "Surveillance et alerte", Cles: []string{"ignorer_sondes", "liste_blanche", "alarme"}},
+					{Titre: "Mise à l'abri de la flotte", Cles: []string{"destination", "ressources"}},
+					{Titre: rythme, Cles: []string{"surveiller_sommeil", "intervalle_min", "intervalle_max"}},
+				},
+			},
+			"colonisation": {
+				Consequences: "Dépense de vrais vaisseaux. Rien ne part tant que la planète de départ et les zones ne sont pas choisies.",
+				Groupes: []groupe{
+					{Titre: "Départ et zones", Cles: []string{"origine", "cibles", "position_aleatoire"}},
+					{Titre: "Critères de la planète", Cles: []string{"cases_min", "temp_min", "temp_max"}},
+					{Titre: "Réserves", Cles: []string{"planetes_libres", "slots_libres"}},
+					{Titre: rythme, Cles: []string{"intervalle_min", "intervalle_max"}},
+				},
+			},
+			"decouverte": {
+				Consequences: "Dépense de vraies ressources. Rien ne part tant que la planète de départ n'est pas choisie.",
+				Groupes: []groupe{
+					{Titre: "Départ", Cles: []string{"origine"}},
+					{Titre: "Limites", Cles: []string{"max_slots", "slots_libres", "max_echecs"}},
+					{Titre: rythme, Cles: []string{"intervalle_min", "intervalle_max"}},
+				},
+			},
+		},
+	}
+}
+
+// pageHTML est la page servie : le modèle HTML (page.go) avec la présentation insérée.
+var pageHTML = construirePage()
+
+const marquePresentation = "/*PRESENTATION*/null"
+
+func construirePage() []byte {
+	b, err := json.Marshal(presentationPage()) // les < > & sont échappés : sûr dans une balise script
+	if err != nil {
+		panic(err)
+	}
+	return []byte(strings.Replace(page, marquePresentation, string(b), 1))
+}

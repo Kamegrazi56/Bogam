@@ -312,7 +312,7 @@ type reponse struct {
 func (r *Reglages) Routes(e *echo.Echo) {
 	e.GET("/reglage", func(c echo.Context) error {
 		c.Response().Header().Set("Cache-Control", "no-store")
-		return c.HTMLBlob(http.StatusOK, []byte(page))
+		return c.HTMLBlob(http.StatusOK, pageHTML)
 	})
 	e.GET("/reglage/api", func(c echo.Context) error {
 		c.Response().Header().Set("Cache-Control", "no-store")

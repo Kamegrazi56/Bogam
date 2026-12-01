@@ -1,0 +1,93 @@
+package reglage
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+// Chaque réglage du catalogue doit être rangé dans un groupe, une seule fois, et chaque tâche dans
+// une famille : sinon un réglage pourrait disparaître de la page.
+func TestPresentationCouvreTout(t *testing.T) {
+	p := presentationPage()
+	famDe := map[string]int{}
+	for _, f := range p.Familles {
+		for _, k := range f.Cles {
+			famDe[k]++
+		}
+	}
+	for _, s := range Catalogue() {
+		if famDe[s.Cle] != 1 {
+			t.Errorf("tâche %q : dans %d familles (1 attendue)", s.Cle, famDe[s.Cle])
+		}
+		r, ok := p.Rubriques[s.Cle]
+		if !ok {
+			t.Errorf("tâche %q : présentation absente", s.Cle)
+			continue
+		}
+		if r.Consequences == "" {
+			t.Errorf("tâche %q : encart « à savoir » vide", s.Cle)
+		}
+		rangé := map[string]int{}
+		for _, g := range r.Groupes {
+			if g.Titre == "" || len(g.Cles) == 0 {
+				t.Errorf("tâche %q : groupe vide ou sans titre", s.Cle)
+			}
+			for _, k := range g.Cles {
+				rangé[k]++
+			}
+		}
+		for _, c := range s.Champs {
+			if rangé[c.Cle] != 1 {
+				t.Errorf("tâche %q, réglage %q : rangé %d fois (1 attendue)", s.Cle, c.Cle, rangé[c.Cle])
+			}
+			delete(rangé, c.Cle)
+		}
+		for k := range rangé {
+			t.Errorf("tâche %q : le groupe cite %q, absent du catalogue", s.Cle, k)
+		}
+	}
+	for k := range famDe {
+		trouvé := false
+		for _, s := range Catalogue() {
+			trouvé = trouvé || s.Cle == k
+		}
+		if !trouvé {
+			t.Errorf("la famille cite la tâche %q, absente du catalogue", k)
+		}
+	}
+	// Expéditions : les quatre groupes demandés, dans cet ordre.
+	want := []string{"Départs et destination", "Flotte et durée", "Réserves et vaisseaux secondaires", "Rythme, retours et répartition"}
+	got := p.Rubriques["expeditions"].Groupes
+	if len(got) != len(want) {
+		t.Fatalf("expéditions : %d groupes, %d attendus", len(got), len(want))
+	}
+	for i := range want {
+		if got[i].Titre != want[i] {
+			t.Errorf("expéditions, groupe %d : %q, %q attendu", i+1, got[i].Titre, want[i])
+		}
+	}
+}
+
+// La page servie contient la présentation (JSON valide) et plus le marqueur.
+func TestPageContientPresentation(t *testing.T) {
+	h := string(pageHTML)
+	if strings.Contains(h, marquePresentation) {
+		t.Fatal("la présentation n'a pas été insérée dans la page")
+	}
+	if strings.Count(page, marquePresentation) != 1 {
+		t.Fatal("le marqueur doit apparaître une seule fois dans le modèle")
+	}
+	i := strings.Index(h, "const PRES = ")
+	if i < 0 {
+		t.Fatal("PRES absent")
+	}
+	dec := json.NewDecoder(strings.NewReader(h[i+len("const PRES = "):]))
+	var p presentation
+	if err := dec.Decode(&p); err != nil {
+		t.Fatalf("présentation illisible dans la page : %v", err)
+	}
+	if len(p.Familles) != 4 || len(p.Rubriques) != 11 {
+		t.Fatalf("familles %d, rubriques %d", len(p.Familles), len(p.Rubriques))
+	}
+}
