@@ -34,7 +34,7 @@ func TestToutesLesTachesDuCatalogueSontDesactiveesParDefaut(t *testing.T) {
 		if r.Actif(s.Cle) {
 			t.Errorf("%s actif par défaut", s.Cle)
 		}
-		if s.Disponible && s.Cle != "sommeil" && s.Cle != "batiments" && s.Cle != "recherches" && s.Cle != "formes_de_vie" && s.Cle != "colonisation" && s.Cle != "decouverte" && s.Cle != "farm" && s.Cle != "debris" && s.Cle != "cargos" && s.Cle != "expeditions" && s.Cle != "defense" {
+		if s.Disponible && s.Cle != "sommeil" && s.Cle != "batiments" && s.Cle != "recherches" && s.Cle != "formes_de_vie" && s.Cle != "decouverte" && s.Cle != "colonisation" && s.Cle != "farm" && s.Cle != "debris" && s.Cle != "cargos" && s.Cle != "expeditions" && s.Cle != "defense" {
 			t.Errorf("%s annoncée disponible alors que rien n'est branché", s.Cle)
 		}
 	}
@@ -239,28 +239,6 @@ func TestFormesDeVieDuCatalogue(t *testing.T) {
 	}
 }
 
-func TestColonisationDuCatalogue(t *testing.T) {
-	r := New(t.TempDir())
-	if r.Actif("colonisation") || r.Texte("colonisation", "origine") != "" || r.Texte("colonisation", "cibles") != "" {
-		t.Fatalf("tout doit être éteint et sans planète ni zone par défaut : %+v", r.Valeurs()["colonisation"])
-	}
-	if !r.Booleen("colonisation", "position_aleatoire") || r.Entier("colonisation", "planetes_libres") != 0 || r.Entier("colonisation", "slots_libres") != 1 ||
-		r.Entier("colonisation", "temp_min") != -130 || r.Entier("colonisation", "temp_max") != 260 {
-		t.Fatalf("valeurs par défaut inattendues : %+v", r.Valeurs()["colonisation"])
-	}
-	if err := r.Enregistrer(Valeurs{"colonisation": {"actif": true, "origine": "2:179:3", "cibles": "3:150-350:15:2", "temp_min": float64(-250)}}); err != nil {
-		t.Fatal(err)
-	}
-	if !r.Actif("colonisation") || r.Texte("colonisation", "cibles") != "3:150-350:15:2" || r.Entier("colonisation", "temp_min") != -250 {
-		t.Fatalf("valeurs non conservées : %+v", r.Valeurs()["colonisation"])
-	}
-	for _, mauvais := range []map[string]any{{"planetes_libres": float64(-1)}, {"slots_libres": float64(21)}, {"temp_min": float64(-301)}, {"cases_min": float64(-1)}, {"intervalle_max": float64(0)}} {
-		if err := r.Enregistrer(Valeurs{"colonisation": mauvais}); err == nil {
-			t.Errorf("%v accepté", mauvais)
-		}
-	}
-}
-
 func TestDecouverteDuCatalogue(t *testing.T) {
 	r := New(t.TempDir())
 	if r.Actif("decouverte") || r.Texte("decouverte", "origine") != "" {
@@ -278,6 +256,28 @@ func TestDecouverteDuCatalogue(t *testing.T) {
 	}
 	for _, mauvais := range []map[string]any{{"max_slots": float64(0)}, {"max_slots": float64(21)}, {"slots_libres": float64(-1)}, {"max_echecs": float64(0)}, {"intervalle_max": float64(0)}} {
 		if err := r.Enregistrer(Valeurs{"decouverte": mauvais}); err == nil {
+			t.Errorf("%v accepté", mauvais)
+		}
+	}
+}
+
+func TestColonisationDuCatalogue(t *testing.T) {
+	r := New(t.TempDir())
+	if r.Actif("colonisation") || r.Texte("colonisation", "origine") != "" || r.Texte("colonisation", "cibles") != "" {
+		t.Fatalf("tout doit être éteint et sans planète ni zone par défaut : %+v", r.Valeurs()["colonisation"])
+	}
+	if !r.Booleen("colonisation", "position_aleatoire") || r.Entier("colonisation", "planetes_libres") != 0 || r.Entier("colonisation", "slots_libres") != 1 ||
+		r.Entier("colonisation", "temp_min") != -130 || r.Entier("colonisation", "temp_max") != 260 {
+		t.Fatalf("valeurs par défaut inattendues : %+v", r.Valeurs()["colonisation"])
+	}
+	if err := r.Enregistrer(Valeurs{"colonisation": {"actif": true, "origine": "2:179:3", "cibles": "3:150-350:15:2", "temp_min": float64(-250)}}); err != nil {
+		t.Fatal(err)
+	}
+	if !r.Actif("colonisation") || r.Texte("colonisation", "cibles") != "3:150-350:15:2" || r.Entier("colonisation", "temp_min") != -250 {
+		t.Fatalf("valeurs non conservées : %+v", r.Valeurs()["colonisation"])
+	}
+	for _, mauvais := range []map[string]any{{"planetes_libres": float64(-1)}, {"slots_libres": float64(21)}, {"temp_min": float64(-301)}, {"cases_min": float64(-1)}, {"intervalle_max": float64(0)}} {
+		if err := r.Enregistrer(Valeurs{"colonisation": mauvais}); err == nil {
 			t.Errorf("%v accepté", mauvais)
 		}
 	}
@@ -323,6 +323,62 @@ func TestRecherchesDuCatalogue(t *testing.T) {
 	for _, mauvais := range []map[string]any{{"plasma": float64(-1)}, {"plasma": float64(101)}, {"intervalle_min": float64(0)}} {
 		if err := r.Enregistrer(Valeurs{"recherches": mauvais}); err == nil {
 			t.Errorf("%v accepté", mauvais)
+		}
+	}
+}
+
+// Les champs « position de planète » proposent le résultat du scan : ils doivent être déclarés
+// dans le catalogue, être des textes, et la case « lune » citée doit exister dans la même section.
+func TestChampsPositionDuCatalogue(t *testing.T) {
+	attendus := map[string]string{
+		"decouverte/origine":    PosPlanete,
+		"farm/origine":          PosPlanete,
+		"farm/exclure":          PosListePlanetes,
+		"colonisation/origine":  PosPlanete,
+		"defense/destination":   PosCelesteSuffixe,
+		"batiments/exclure":     PosListePlanetes,
+		"formes_de_vie/exclure": PosListePlanetes,
+		"cargos/cible":          PosCelesteCase,
+		"cargos/exclure":        PosListePlanetes,
+		"expeditions/origines":  PosListeCelestes,
+		"recherches/planete":    PosPlanete,
+	}
+	vus := 0
+	for _, s := range Catalogue() {
+		for _, c := range s.Champs {
+			cle := s.Cle + "/" + c.Cle
+			if c.Position == "" {
+				if _, ok := attendus[cle]; ok {
+					t.Errorf("%s : position non déclarée", cle)
+				}
+				continue
+			}
+			vus++
+			if attendus[cle] != c.Position {
+				t.Errorf("%s : position %q inattendue", cle, c.Position)
+			}
+			if c.Type != Texte {
+				t.Errorf("%s : une position doit être un texte", cle)
+			}
+			if c.Position == PosCelesteCase {
+				cb := s.champ(c.CaseLune)
+				if cb == nil || cb.Type != Booleen {
+					t.Errorf("%s : case lune %q introuvable", cle, c.CaseLune)
+				}
+			} else if c.CaseLune != "" {
+				t.Errorf("%s : case lune inutile", cle)
+			}
+		}
+	}
+	if vus != len(attendus) {
+		t.Errorf("%d champs de position, %d attendus", vus, len(attendus))
+	}
+}
+
+func TestPageProposeLeScan(t *testing.T) {
+	for _, m := range []string{"/reglage/scan", "scan_go", "choixScan", "celeste_case", "liste_celestes"} {
+		if !strings.Contains(string(pageHTML), m) {
+			t.Errorf("page sans %q", m)
 		}
 	}
 }

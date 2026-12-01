@@ -47,7 +47,22 @@ type Champ struct {
 	Min     *int   `json:"min,omitempty"`     // entier : valeur minimale
 	Max     *int   `json:"max,omitempty"`     // entier : valeur maximale
 	LongMax int    `json:"longMax,omitempty"` // texte : longueur maximale (500 par défaut)
+	// Position : le champ texte attend une position de planète (ou de lune). La page propose alors
+	// de choisir dans le résultat du scan des planètes (voir pkg/scanplanetes) ; la saisie à la main
+	// reste possible. Vide = champ ordinaire.
+	Position string `json:"position,omitempty"`
+	// CaseLune : avec PosCelesteCase, clé du champ « oui/non » de la même section qui dit si la cible est une lune.
+	CaseLune string `json:"caseLune,omitempty"`
 }
+
+// Valeurs possibles de Champ.Position (le format du texte est celui lu par la tâche).
+const (
+	PosPlanete        = "planete"         // une planète : « 3:333:15 »
+	PosCelesteSuffixe = "celeste_suffixe" // une planète « 3:190:15 » ou une lune « 3:190:15 lune »
+	PosCelesteCase    = "celeste_case"    // « 3:190:15 » ; une lune coche en plus la case CaseLune
+	PosListePlanetes  = "liste_planetes"  // planètes séparées par des virgules : « 3:333:15, 2:100:4 »
+	PosListeCelestes  = "liste_celestes"  // planètes ou lunes séparées par « ; » : « 5:63:8 ; 5:64:8 lune »
+)
 
 // Section décrit une tâche du robot et ses réglages.
 type Section struct {

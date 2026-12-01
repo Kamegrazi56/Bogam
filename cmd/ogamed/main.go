@@ -21,6 +21,7 @@ import (
 	"github.com/alaingilbert/ogame/pkg/ogame"
 	"github.com/alaingilbert/ogame/pkg/recherches"
 	"github.com/alaingilbert/ogame/pkg/reglage"
+	"github.com/alaingilbert/ogame/pkg/scanplanetes"
 	"github.com/alaingilbert/ogame/pkg/sommeil"
 	"github.com/alaingilbert/ogame/pkg/wrapper"
 	"github.com/labstack/echo/v4"
@@ -317,6 +318,18 @@ func start(ctx context.Context, c *cli.Command) error {
 		log.Println("Réglages enregistrés illisibles, valeurs par défaut utilisées :", err)
 	}
 	reglages.Routes(e)
+	// Scan des planètes : lit la liste des planètes et lunes du joueur (lecture seule) pour la proposer
+	// dans les champs de position de l'onglet Réglage.
+	scanneur := scanplanetes.New(compte.DossierDonnees(), func() scanplanetes.Jeu {
+		if b := comptes.Bot(); b != nil {
+			return scanplanetes.JeuOgame{Bot: b}
+		}
+		return nil
+	})
+	if _, err := scanneur.Charger(); err != nil {
+		log.Println("Scan des planètes enregistré illisible, ignoré :", err)
+	}
+	scanneur.Routes(e)
 	// Tâche Sommeil : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas allumé.
 	// Elle ne fait que lire l'heure du serveur et la liste des flottes.
 	gardien := sommeil.New(reglages, func() sommeil.Jeu {
@@ -347,6 +360,26 @@ func start(ctx context.Context, c *cli.Command) error {
 	}, gardien.Dort)
 	formes.Routes(e)
 	go formes.Lancer(ctx.Done())
+	// Tâche Expéditions : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas allumé et
+	// qu'aucun départ n'est choisi ; n'envoie rien pendant le sommeil du robot.
+	expeds := expeditions.New(reglages, func() expeditions.Jeu {
+		if b := comptes.Bot(); b != nil {
+			return expeditions.JeuOgame{Bot: b}
+		}
+		return nil
+	}, gardien.Dort)
+	expeds.Routes(e)
+	go expeds.Lancer(ctx.Done())
+	// Tâche Découverte : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas allumé et
+	// qu'une planète de départ n'est pas choisie ; n'envoie rien pendant le sommeil du robot.
+	decouvertes := decouverte.New(reglages, func() decouverte.Jeu {
+		if b := comptes.Bot(); b != nil {
+			return decouverte.JeuOgame{Bot: b}
+		}
+		return nil
+	}, gardien.Dort)
+	decouvertes.Routes(e)
+	go decouvertes.Lancer(ctx.Done())
 	// Tâche Farm : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas allumé et que la
 	// planète de départ et la portée ne sont pas choisies ; n'envoie rien pendant le sommeil du robot.
 	farms := farm.New(reglages, func() farm.Jeu {
@@ -399,26 +432,6 @@ func start(ctx context.Context, c *cli.Command) error {
 	}, gardien.Dort)
 	defenseTache.Routes(e)
 	go defenseTache.Lancer(ctx.Done())
-	// Tâche Expéditions : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas allumé et
-	// qu'aucun départ n'est choisi ; n'envoie rien pendant le sommeil du robot.
-	expeds := expeditions.New(reglages, func() expeditions.Jeu {
-		if b := comptes.Bot(); b != nil {
-			return expeditions.JeuOgame{Bot: b}
-		}
-		return nil
-	}, gardien.Dort)
-	expeds.Routes(e)
-	go expeds.Lancer(ctx.Done())
-	// Tâche Découverte : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas allumé et
-	// qu'une planète de départ n'est pas choisie ; n'envoie rien pendant le sommeil du robot.
-	decouvertes := decouverte.New(reglages, func() decouverte.Jeu {
-		if b := comptes.Bot(); b != nil {
-			return decouverte.JeuOgame{Bot: b}
-		}
-		return nil
-	}, gardien.Dort)
-	decouvertes.Routes(e)
-	go decouvertes.Lancer(ctx.Done())
 	// Tâche Recherches : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas allumé et
 	// qu'aucun niveau maximum n'est choisi ; ne lance rien pendant le sommeil du robot.
 	chercheur := recherches.New(reglages, func() recherches.Jeu {

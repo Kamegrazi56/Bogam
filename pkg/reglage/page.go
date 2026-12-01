@@ -73,6 +73,10 @@ const page = `<!doctype html>
  .err{color:var(--rouge);font-size:.9rem;font-weight:700;margin-top:5px}
  .champ.invalide input{border-color:var(--rouge);border-width:2px}
  .champ.trouve label{background:#1f3556;border-radius:6px;padding:0 6px}
+ .choix-scan{margin-top:8px}
+ .choix-scan select:disabled{opacity:.7}
+ .scan-carte .sous{color:var(--doux);font-size:.9rem;display:block}
+ #scan_etat.ko{color:var(--rouge)}#scan_etat.ok{color:var(--vert)}
  .barre{position:fixed;left:0;right:0;bottom:0;z-index:10;background:#1d2b44;border-top:1px solid var(--bord)}
  .barre-in{max-width:1320px;margin:0 auto;padding:12px 24px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
  .barre b{display:block}
@@ -115,6 +119,10 @@ const page = `<!doctype html>
    <input id="qm" type="search" placeholder="Rechercher un réglage…" aria-label="Rechercher un réglage" autocomplete="off">
    <div id="bilanm" class="sous-barre" role="status" aria-live="polite"></div>
   </div>
+  <section class="carte activation scan-carte" aria-labelledby="scan_t">
+   <div><b id="scan_t">Scan de mes planètes</b><span class="sous">Lit la liste de vos planètes et lunes dans le jeu (lecture seule : rien n'est envoyé ni construit). Les champs de position proposent ensuite ce résultat.</span><span id="scan_etat" class="sous" role="status" aria-live="polite"></span></div>
+   <button id="scan_go" type="button" class="go">Scanner mes planètes</button>
+  </section>
   <div id="contenu"></div>
  </main>
 </div>
@@ -128,6 +136,7 @@ const page = `<!doctype html>
 const $ = id => document.getElementById(id);
 const PRES = /*PRESENTATION*/null;
 let sections = [], base = {}, courante = '', requete = '', envoi = false;
+let scan = {fait: false, date: '', celestes: []};
 const ouverts = {}, groupeDe = {};
 function el(t, c, txt){ const e = document.createElement(t); if (c) e.className = c; if (txt !== undefined) e.textContent = txt; return e; }
 function norm(s){ return String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
@@ -149,10 +158,84 @@ function champ(s, c, v){
     else { i.type = 'text'; i.maxLength = c.longMax || 500; }
     i.value = v; w.append(lab, i);
   }
+  if (c.position && c.type === 'texte') w.append(choixScan(s, c, i));
   if (aide) w.append(aide);
   w.append(err);
   return w;
 }
+
+// ---------- choix dans le scan des planètes ----------
+function sansLune(c){ return c.position === 'planete' || c.position === 'liste_planetes'; }
+function estListe(c){ return c.position === 'liste_planetes' || c.position === 'liste_celestes'; }
+function etiquette(x){ return (x.lune ? x.nom + ' (lune)' : x.nom) + ' — ' + x.coord; }
+function texteChoix(c, x){ return c.position === 'celeste_suffixe' || c.position === 'liste_celestes' ? x.coord + (x.lune ? ' lune' : '') : x.coord; }
+function choixScan(s, c, champ){
+  const z = el('div', 'choix-scan'), sel = el('select', 'scan-choix');
+  sel.id = idc(s, c) + '_scan'; sel.dataset.sec = s.cle; sel.dataset.champ = c.cle;
+  sel.setAttribute('aria-label', 'Choisir dans le scan des planètes : ' + c.libelle);
+  sel.addEventListener('change', () => {
+    const x = sel.options[sel.selectedIndex] && sel.options[sel.selectedIndex].x;
+    sel.selectedIndex = 0;
+    if (x) appliquerChoix(s, c, champ, x);
+  });
+  z.append(sel); remplirChoix(sel, c);
+  return z;
+}
+function remplirChoix(sel, c){
+  const l = scan.celestes.filter(x => !(sansLune(c) && x.lune));
+  sel.textContent = '';
+  const o0 = el('option', '', !scan.fait ? 'Aucun scan : cliquez sur « Scanner mes planètes »' : l.length ? (estListe(c) ? 'Ajouter depuis le scan…' : 'Choisir dans le scan…') : 'Aucun résultat dans le scan');
+  o0.value = ''; sel.append(o0);
+  l.forEach(x => { const o = el('option', '', etiquette(x)); o.value = texteChoix(c, x); o.x = x; sel.append(o); });
+  sel.disabled = !l.length;
+}
+function appliquerChoix(s, c, champ, x){
+  const t = texteChoix(c, x);
+  if (estListe(c)) {
+    const sep = c.position === 'liste_celestes' ? ' ; ' : ', ';
+    const cle = v => v.toLowerCase().replace(/[\[\]]/g, '').replace(/\s+/g, ' ').trim();
+    const dejà = champ.value.split(/[,;\n]/).map(v => v.trim()).filter(Boolean);
+    if (!dejà.some(v => cle(v) === cle(t))) { dejà.push(t); champ.value = dejà.join(sep); }
+  } else champ.value = t;
+  champ.dispatchEvent(new Event('input', {bubbles: true}));
+  if (c.position === 'celeste_case' && c.caseLune) {
+    const cb = $(idc(s, {cle: c.caseLune}));
+    if (cb) { cb.checked = !!x.lune; cb.dispatchEvent(new Event('change', {bubbles: true})); }
+  }
+  champ.focus({preventScroll: true});
+}
+function majChoix(){
+  document.querySelectorAll('select.scan-choix').forEach(sel => {
+    const s = sections.find(v => v.cle === sel.dataset.sec), c = s && s.champs.find(v => v.cle === sel.dataset.champ);
+    if (c) remplirChoix(sel, c);
+  });
+}
+function dateScan(iso){
+  const d = new Date(iso); if (isNaN(d)) return '';
+  return d.toLocaleDateString('fr-FR') + ' à ' + d.toLocaleTimeString('fr-FR', {hour: '2-digit', minute: '2-digit'});
+}
+function etatScan(t, txt){ const e = $('scan_etat'); e.className = 'sous' + (t ? ' ' + t : ''); e.textContent = txt; }
+function bilanScan(){
+  if (!scan.fait) { etatScan('', 'Aucun scan pour le moment.'); return; }
+  const p = scan.celestes.filter(x => !x.lune).length, l = scan.celestes.length - p;
+  etatScan('ok', 'Dernier scan : ' + dateScan(scan.date) + ' — ' + p + (p > 1 ? ' planètes' : ' planète') + ', ' + l + (l > 1 ? ' lunes.' : ' lune.'));
+}
+async function lancerScan(){
+  const b = $('scan_go'); b.disabled = true; etatScan('', 'Scan en cours…');
+  try {
+    const rep = await fetch('/reglage/scan', {method: 'POST', headers: {'X-Bogam': '1'}});
+    const j = await rep.json();
+    if (!rep.ok) { const m = j.error || 'Erreur.'; etatScan('ko', '✕ ' + m.charAt(0).toUpperCase() + m.slice(1)); }
+    else { scan = j; majChoix(); bilanScan(); }
+  } catch (_) { etatScan('ko', '✕ Le service ne répond pas.'); }
+  b.disabled = false;
+}
+async function chargerScan(){
+  try { const r = await fetch('/reglage/scan'); if (r.ok) scan = await r.json(); } catch (_) {}
+  if (!Array.isArray(scan.celestes)) scan.celestes = [];
+  majChoix(); bilanScan();
+}
+$('scan_go').addEventListener('click', lancerScan);
 function lire(){
   const v = {};
   sections.forEach(s => { v[s.cle] = {}; s.champs.forEach(c => {
@@ -370,6 +453,7 @@ async function enregistrer(){
   $('go').disabled = false;
 }
 async function charger(){
+  await chargerScan();
   try { dessiner(await (await fetch('/reglage/api')).json()); }
   catch (_) { message('ko', '✕ Erreur', ' : le service ne répond pas.'); }
 }

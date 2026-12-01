@@ -26,6 +26,20 @@ func Catalogue() []Section {
 	}
 }
 
+// decouverte : réglages de la tâche « Découverte ». Les clés doivent rester les mêmes que celles
+// de pkg/decouverte (un test le vérifie).
+func decouverte() []Champ {
+	un, jour, vingt, cent := 1, 1440, 20, 100
+	return []Champ{
+		{Cle: "origine", Libelle: "Planète de départ", Aide: "Coordonnées G:S:P de la planète d'où partent les vaisseaux, par exemple 3:333:15. La galaxie parcourue est celle de cette planète. Vide = rien n'est envoyé.", Type: Texte, Defaut: "", LongMax: 20, Position: PosPlanete},
+		{Cle: "max_slots", Libelle: "Découvertes en vol au maximum", Aide: "Nombre de découvertes (donc d'emplacements de flotte) utilisées en même temps.", Type: Entier, Defaut: 3, Min: &un, Max: &vingt},
+		{Cle: "slots_libres", Libelle: "Emplacements de flotte à laisser libres", Aide: "Le robot ne prend jamais ces emplacements, pour garder de la place aux autres flottes.", Type: Entier, Defaut: 1, Min: &zero, Max: &vingt},
+		{Cle: "max_echecs", Libelle: "Refus du jeu avant d'arrêter le passage", Aide: "Après ce nombre d'envois refusés par le jeu, le robot s'arrête jusqu'au prochain contrôle.", Type: Entier, Defaut: 5, Min: &un, Max: &cent},
+		{Cle: "intervalle_min", Libelle: "Contrôle au plus tôt (minutes)", Aide: "Délai minimum entre deux passages quand il n'y a rien à envoyer.", Type: Entier, Defaut: 30, Min: &un, Max: &jour},
+		{Cle: "intervalle_max", Libelle: "Contrôle au plus tard (minutes)", Aide: "Délai maximum entre deux passages : le délai exact est tiré au hasard entre les deux.", Type: Entier, Defaut: 60, Min: &un, Max: &jour},
+	}
+}
+
 // farm : réglages de la tâche « Farm (attaques de ressources) ». Les clés doivent rester les mêmes
 // que celles de pkg/farm (un test le vérifie).
 func farm() []Champ {
@@ -33,9 +47,9 @@ func farm() []Champ {
 	dix, cent := 10, 100
 	semaine := 7 * 1440
 	return []Champ{
-		{Cle: "origine", Libelle: "Planète de départ", Aide: "Coordonnées G:S:P de la planète d'où partent les sondes et les cargos, par exemple 3:333:15. Vide = rien n'est envoyé.", Type: Texte, Defaut: "", LongMax: 20},
+		{Cle: "origine", Libelle: "Planète de départ", Aide: "Coordonnées G:S:P de la planète d'où partent les sondes et les cargos, par exemple 3:333:15. Vide = rien n'est envoyé.", Type: Texte, Defaut: "", LongMax: 20, Position: PosPlanete},
 		{Cle: "portee", Libelle: "Portée du scan", Aide: "Une ou plusieurs plages de systèmes séparées par « ; », au format galaxie:début-fin, par exemple 2:360-420 ; 3:100-120. Un seul système : 2:360. Vide = rien n'est envoyé.", Type: Texte, Defaut: "", LongMax: 500},
-		{Cle: "exclure", Libelle: "À ne pas toucher", Aide: "Systèmes (G:S) ou planètes (G:S:P) à ne jamais viser, séparés par des virgules, par exemple 3:3 , 3:3:3.", Type: Texte, Defaut: "", LongMax: 500},
+		{Cle: "exclure", Libelle: "À ne pas toucher", Aide: "Systèmes (G:S) ou planètes (G:S:P) à ne jamais viser, séparés par des virgules, par exemple 3:3 , 3:3:3.", Type: Texte, Defaut: "", LongMax: 500, Position: PosListePlanetes},
 		{Cle: "sondes", Libelle: "Sondes par espionnage", Aide: "Nombre de sondes envoyées sur chaque cible. Si le rapport est incomplet, le robot recommence avec 3 fois puis 9 fois plus de sondes.", Type: Entier, Defaut: 10, Min: &un, Max: &mille},
 		{Cle: "cibles_par_passage", Libelle: "Cibles espionnées par passage", Aide: "Nombre maximum de cibles espionnées à chaque passage, avant de passer aux attaques.", Type: Entier, Defaut: 30, Min: &un, Max: &cinqcents},
 		{Cle: "garder_rapport", Libelle: "Validité d'un rapport (minutes)", Aide: "Un rapport plus vieux n'est plus utilisé : la cible est espionnée de nouveau.", Type: Entier, Defaut: 180, Min: &un, Max: &semaine},
@@ -74,7 +88,7 @@ func debris() []Champ {
 func colonisation() []Champ {
 	un, jour, vingt, quinze, cases, tmin, tmax := 1, 1440, 20, 15, 5000, -300, 300
 	return []Champ{
-		{Cle: "origine", Libelle: "Planète de départ", Aide: "Coordonnées G:S:P de la planète d'où part le vaisseau de colonisation, par exemple 3:333:15. Vide = rien n'est envoyé.", Type: Texte, Defaut: "", LongMax: 20},
+		{Cle: "origine", Libelle: "Planète de départ", Aide: "Coordonnées G:S:P de la planète d'où part le vaisseau de colonisation, par exemple 3:333:15. Vide = rien n'est envoyé.", Type: Texte, Defaut: "", LongMax: 20, Position: PosPlanete},
 		{Cle: "cibles", Libelle: "Zones à coloniser", Aide: "Une ou plusieurs zones séparées par « ; », au format galaxie:systèmes:positions:nombre de planètes voulues dans la zone, par exemple 3:150-350:15:2 ; 1:123:7-9:1. Systèmes et positions : un nombre ou une plage. Vide = rien n'est envoyé.", Type: Texte, Defaut: "", LongMax: 500},
 		{Cle: "planetes_libres", Libelle: "Planètes à laisser libres", Aide: "Nombre d'emplacements de planète que le robot ne prend jamais.", Type: Entier, Defaut: 0, Min: &zero, Max: &quinze},
 		{Cle: "slots_libres", Libelle: "Emplacements de flotte à laisser libres", Aide: "Le robot ne prend jamais ces emplacements, pour garder de la place aux autres flottes.", Type: Entier, Defaut: 1, Min: &zero, Max: &vingt},
@@ -82,20 +96,6 @@ func colonisation() []Champ {
 		{Cle: "cases_min", Libelle: "Cases minimum d'une planète qui compte", Aide: "Seules les planètes ayant au moins ce nombre de cases comptent dans le nombre voulu d'une zone. Rien n'est abandonné.", Type: Entier, Defaut: 0, Min: &zero, Max: &cases},
 		{Cle: "temp_min", Libelle: "Température maximale minimum (°C)", Aide: "Seules les planètes dont la température maximale est au moins celle-ci comptent dans une zone.", Type: Entier, Defaut: -130, Min: &tmin, Max: &tmax},
 		{Cle: "temp_max", Libelle: "Température maximale maximum (°C)", Aide: "Seules les planètes dont la température maximale est au plus celle-ci comptent dans une zone.", Type: Entier, Defaut: 260, Min: &tmin, Max: &tmax},
-		{Cle: "intervalle_min", Libelle: "Contrôle au plus tôt (minutes)", Aide: "Délai minimum entre deux passages quand il n'y a rien à envoyer.", Type: Entier, Defaut: 30, Min: &un, Max: &jour},
-		{Cle: "intervalle_max", Libelle: "Contrôle au plus tard (minutes)", Aide: "Délai maximum entre deux passages : le délai exact est tiré au hasard entre les deux.", Type: Entier, Defaut: 60, Min: &un, Max: &jour},
-	}
-}
-
-// decouverte : réglages de la tâche « Découverte ». Les clés doivent rester les mêmes que celles
-// de pkg/decouverte (un test le vérifie).
-func decouverte() []Champ {
-	un, jour, vingt, cent := 1, 1440, 20, 100
-	return []Champ{
-		{Cle: "origine", Libelle: "Planète de départ", Aide: "Coordonnées G:S:P de la planète d'où partent les vaisseaux, par exemple 3:333:15. La galaxie parcourue est celle de cette planète. Vide = rien n'est envoyé.", Type: Texte, Defaut: "", LongMax: 20},
-		{Cle: "max_slots", Libelle: "Découvertes en vol au maximum", Aide: "Nombre de découvertes (donc d'emplacements de flotte) utilisées en même temps.", Type: Entier, Defaut: 3, Min: &un, Max: &vingt},
-		{Cle: "slots_libres", Libelle: "Emplacements de flotte à laisser libres", Aide: "Le robot ne prend jamais ces emplacements, pour garder de la place aux autres flottes.", Type: Entier, Defaut: 1, Min: &zero, Max: &vingt},
-		{Cle: "max_echecs", Libelle: "Refus du jeu avant d'arrêter le passage", Aide: "Après ce nombre d'envois refusés par le jeu, le robot s'arrête jusqu'au prochain contrôle.", Type: Entier, Defaut: 5, Min: &un, Max: &cent},
 		{Cle: "intervalle_min", Libelle: "Contrôle au plus tôt (minutes)", Aide: "Délai minimum entre deux passages quand il n'y a rien à envoyer.", Type: Entier, Defaut: 30, Min: &un, Max: &jour},
 		{Cle: "intervalle_max", Libelle: "Contrôle au plus tard (minutes)", Aide: "Délai maximum entre deux passages : le délai exact est tiré au hasard entre les deux.", Type: Entier, Defaut: 60, Min: &un, Max: &jour},
 	}
@@ -112,7 +112,7 @@ func defense() []Champ {
 		{Cle: "ignorer_sondes", Libelle: "Ignorer les sondes d'espionnage", Aide: "Oui : un espionnage ou une attaque faite seulement de sondes ne déclenche ni alerte ni repli.", Type: Booleen, Defaut: true},
 		{Cle: "liste_blanche", Libelle: "Liste blanche (numéros de joueur)", Aide: "Numéros de joueur à ne jamais considérer comme attaquants (amis, alliés), séparés par des virgules. Le numéro s'affiche dans l'alerte du journal. Vide = personne.", Type: Texte, Defaut: "", LongMax: 500},
 		{Cle: "alarme", Libelle: "Alarme dans le journal", Aide: "Oui : une attaque écrit une ligne « ALERTE !!! » dans le journal et s'affiche dans l'état de la tâche. Il n'y a pas de son.", Type: Booleen, Defaut: true},
-		{Cle: "destination", Libelle: "Planète ou lune de repli", Aide: "Où envoyer la flotte attaquée (mission Stationner) : une de vos planètes ou lunes, par exemple 3:190:15 pour une planète, 3:190:15 lune pour une lune. Vide = aucune flotte n'est envoyée (alerte seulement). Choisir un endroit qui n'est pas attaqué.", Type: Texte, Defaut: "", LongMax: 20},
+		{Cle: "destination", Libelle: "Planète ou lune de repli", Aide: "Où envoyer la flotte attaquée (mission Stationner) : une de vos planètes ou lunes, par exemple 3:190:15 pour une planète, 3:190:15 lune pour une lune. Vide = aucune flotte n'est envoyée (alerte seulement). Choisir un endroit qui n'est pas attaqué.", Type: Texte, Defaut: "", LongMax: 20, Position: PosCelesteSuffixe},
 		{Cle: "ressources", Libelle: "Emporter aussi les ressources", Aide: "Oui : la flotte emporte les ressources de la planète ou lune (deutérium, cristal, métal) dans la limite de sa capacité.", Type: Booleen, Defaut: true},
 	}
 }
@@ -152,7 +152,7 @@ func batiments() []Champ {
 		niveauMax("lune_chantier", "Lune : chantier spatial"),
 		{Cle: "intervalle_min", Libelle: "Contrôle au plus tôt (minutes)", Aide: "Délai minimum entre deux contrôles d'une planète quand il n'y a rien à lancer.", Type: Entier, Defaut: 10, Min: &un, Max: &jour},
 		{Cle: "intervalle_max", Libelle: "Contrôle au plus tard (minutes)", Aide: "Délai maximum entre deux contrôles : le délai exact est tiré au hasard entre les deux.", Type: Entier, Defaut: 20, Min: &un, Max: &jour},
-		{Cle: "exclure", Libelle: "Planètes à ne pas toucher", Aide: "Coordonnées G:S:P séparées par des virgules, par exemple 3:333:15. S'applique aussi à la lune de cette planète.", Type: Texte, Defaut: "", LongMax: 300},
+		{Cle: "exclure", Libelle: "Planètes à ne pas toucher", Aide: "Coordonnées G:S:P séparées par des virgules, par exemple 3:333:15. S'applique aussi à la lune de cette planète.", Type: Texte, Defaut: "", LongMax: 300, Position: PosListePlanetes},
 	}
 }
 
@@ -197,7 +197,7 @@ func formesDeVie() []Champ {
 		niv("tech_36", "Recherche 18 (palier 3)", rech),
 		{Cle: "intervalle_min", Libelle: "Contrôle au plus tôt (minutes)", Aide: "Délai minimum entre deux contrôles d'une planète quand il n'y a rien à lancer.", Type: Entier, Defaut: 30, Min: &un, Max: &jour},
 		{Cle: "intervalle_max", Libelle: "Contrôle au plus tard (minutes)", Aide: "Délai maximum entre deux contrôles : le délai exact est tiré au hasard entre les deux.", Type: Entier, Defaut: 60, Min: &un, Max: &jour},
-		{Cle: "exclure", Libelle: "Planètes à ne pas toucher", Aide: "Coordonnées G:S:P séparées par des virgules, par exemple 3:333:15.", Type: Texte, Defaut: "", LongMax: 300},
+		{Cle: "exclure", Libelle: "Planètes à ne pas toucher", Aide: "Coordonnées G:S:P séparées par des virgules, par exemple 3:333:15.", Type: Texte, Defaut: "", LongMax: 300, Position: PosListePlanetes},
 	}
 }
 
@@ -213,7 +213,7 @@ func cargos() []Champ {
 		{Cle: "cargos_par_passage", Libelle: "Cargos construits au plus par passage", Aide: "Nombre maximum de cargos mis en production sur une planète à chaque passage.", Type: Entier, Defaut: 50, Min: &un, Max: &nb},
 		{Cle: "limiter_capacite", Libelle: "Construire seulement si la capacité manque", Aide: "Oui : des cargos ne sont construits que si la soute de la flotte de la planète est plus petite que ses ressources. Non : le robot remplit jusqu'au nombre à avoir.", Type: Booleen, Defaut: true},
 		{Cle: "sans_lunes_construction", Libelle: "Ne pas construire de cargos sur les lunes", Aide: "Oui : seules les planètes reçoivent des cargos.", Type: Booleen, Defaut: true},
-		{Cle: "cible", Libelle: "Cible du rapatriement", Aide: "Coordonnées G:S:P de la planète ou lune vers où partent les ressources, par exemple 3:190:15. Vide = rien n'est envoyé.", Type: Texte, Defaut: "", LongMax: 20},
+		{Cle: "cible", Libelle: "Cible du rapatriement", Aide: "Coordonnées G:S:P de la planète ou lune vers où partent les ressources, par exemple 3:190:15. Vide = rien n'est envoyé.", Type: Texte, Defaut: "", LongMax: 20, Position: PosCelesteCase, CaseLune: "cible_lune"},
 		{Cle: "cible_lune", Libelle: "La cible est une lune", Aide: "Oui : la cible est la lune de ces coordonnées. Non : la planète.", Type: Booleen, Defaut: false},
 		{Cle: "ressources_min", Libelle: "Ressources minimum à rapatrier", Aide: "Une planète n'envoie que si son total (métal + cristal + deutérium, hors deutérium à laisser) atteint ce nombre.", Type: Entier, Defaut: 1000000, Min: &zero, Max: &enorme},
 		{Cle: "deut_a_laisser", Libelle: "Deutérium à laisser sur place", Aide: "Quantité de deutérium qui reste sur la planète ou lune après l'envoi.", Type: Entier, Defaut: 1000000, Min: &zero, Max: &enorme},
@@ -221,7 +221,7 @@ func cargos() []Champ {
 		{Cle: "sans_lunes_rapatriement", Libelle: "Ne pas rapatrier depuis les lunes", Aide: "Oui : seules les planètes envoient leurs ressources.", Type: Booleen, Defaut: false},
 		{Cle: "ordre_hasard", Libelle: "Parcourir les planètes dans un ordre aléatoire", Aide: "Non : de la plus proche à la plus lointaine de la cible.", Type: Booleen, Defaut: true},
 		{Cle: "sauter_si_transport", Libelle: "Ignorer une planète qui reçoit déjà un transport", Aide: "Oui : si un transport chargé est en route vers la planète, elle est laissée de côté ce passage.", Type: Booleen, Defaut: true},
-		{Cle: "exclure", Libelle: "Planètes à ne pas toucher", Aide: "Coordonnées G:S:P séparées par des virgules, par exemple 3:333:15. S'applique aussi à la lune de cette planète.", Type: Texte, Defaut: "", LongMax: 300},
+		{Cle: "exclure", Libelle: "Planètes à ne pas toucher", Aide: "Coordonnées G:S:P séparées par des virgules, par exemple 3:333:15. S'applique aussi à la lune de cette planète.", Type: Texte, Defaut: "", LongMax: 300, Position: PosListePlanetes},
 		{Cle: "slots_libres", Libelle: "Emplacements de flotte à laisser libres", Aide: "Le robot ne prend jamais ces emplacements, pour garder de la place aux autres flottes.", Type: Entier, Defaut: 1, Min: &zero, Max: &vingt},
 		{Cle: "intervalle_min", Libelle: "Contrôle au plus tôt (minutes)", Aide: "Délai minimum entre deux passages.", Type: Entier, Defaut: 30, Min: &un, Max: &jour},
 		{Cle: "intervalle_max", Libelle: "Contrôle au plus tard (minutes)", Aide: "Délai maximum entre deux passages : le délai exact est tiré au hasard entre les deux.", Type: Entier, Defaut: 60, Min: &un, Max: &jour},
@@ -233,7 +233,7 @@ func cargos() []Champ {
 func expeditions() []Champ {
 	un, dixhuit, vingt, cinquante, gros, enorme, ratio, attente, tour := 1, 18, 20, 50, 100000000, 2000000000, 100, 3600, 86400
 	return []Champ{
-		{Cle: "origines", Libelle: "Planètes ou lunes de départ", Aide: "Coordonnées G:S:P pour une planète, G:S:P lune pour une lune, séparées par « ; », par exemple 5:63:8 lune ; 5:64:8 lune. Les expéditions sont réparties entre les départs. Vide = rien n'est envoyé.", Type: Texte, Defaut: "", LongMax: 500},
+		{Cle: "origines", Libelle: "Planètes ou lunes de départ", Aide: "Coordonnées G:S:P pour une planète, G:S:P lune pour une lune, séparées par « ; », par exemple 5:63:8 lune ; 5:64:8 lune. Les expéditions sont réparties entre les départs. Vide = rien n'est envoyé.", Type: Texte, Defaut: "", LongMax: 500, Position: PosListeCelestes},
 		{Cle: "duree", Libelle: "Durée d'exploration (heures)", Aide: "Temps que la flotte reste sur place (1 à 18).", Type: Entier, Defaut: 1, Min: &un, Max: &dixhuit},
 		{Cle: "vaisseau_principal", Libelle: "Vaisseau principal", Aide: "Nom du vaisseau, comme dans le jeu (par exemple Grand transporteur). Il porte le butin : le robot en envoie assez pour le plus gros butin possible, selon les points du meilleur joueur.", Type: Texte, Defaut: "Grand transporteur", LongMax: 60},
 		{Cle: "principal_min", Libelle: "Vaisseaux principaux au moins par expédition", Aide: "Si le départ en a moins que ce nombre par expédition, rien ne part de ce départ.", Type: Entier, Defaut: 1, Min: &un, Max: &enorme},
@@ -263,7 +263,7 @@ func recherches() []Champ {
 		return Champ{Cle: cle, Libelle: libelle, Aide: "Niveau maximum voulu (0 = ne pas rechercher).", Type: Entier, Defaut: 0, Min: &zero, Max: &niv}
 	}
 	return []Champ{
-		{Cle: "planete", Libelle: "Planète qui lance les recherches", Aide: "Coordonnées G:S:P, par exemple 3:333:15. Vide = la planète qui a le plus gros laboratoire.", Type: Texte, Defaut: "", LongMax: 20},
+		{Cle: "planete", Libelle: "Planète qui lance les recherches", Aide: "Coordonnées G:S:P, par exemple 3:333:15. Vide = la planète qui a le plus gros laboratoire.", Type: Texte, Defaut: "", LongMax: 20, Position: PosPlanete},
 		niveau("energie", "Technologie énergie"),
 		niveau("laser", "Technologie laser"),
 		niveau("ions", "Technologie ions"),
