@@ -91,6 +91,12 @@ const page = `<!doctype html>
  .grille-vide{color:var(--doux);padding:6px 0}
  .grille-etat{color:var(--ambre);font-size:.9rem;margin-top:6px}
  .grille.inactive .grille-corps{opacity:.55}
+ .departs-liste{display:grid;gap:8px;margin:0 0 10px}
+ .departs-ligne{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;background:var(--fond);border:1px solid var(--bord);border-radius:10px;padding:8px 14px}
+ .departs-ligne b{flex:1 1 220px;font-weight:600}
+ .departs-ligne label{display:inline-flex;gap:6px;align-items:center;font-size:.95rem}
+ .departs-ligne label.absente{color:var(--doux)}
+ .departs-vide{color:var(--doux);padding:6px 0}
  .champ.semaine{grid-column:1/-1}
  .sem-grille{display:grid;gap:4px;margin:6px 0 10px;user-select:none;-webkit-user-select:none;touch-action:pan-y}
  .sem-ligne{display:grid;grid-template-columns:40px minmax(0,1fr) 230px;gap:10px;align-items:center}
@@ -179,6 +185,7 @@ function idc(s, c){ return 'c_' + s.cle + '_' + c.cle; }
 function champ(s, c, v){
   if (c.position === 'grille_vaisseaux' && c.type === 'texte') return grille(s, c, v);
   if (c.position === 'grille_semaine' && c.type === 'texte') return semaine(s, c, v);
+  if (c.position === 'cases_departs' && c.type === 'texte') return departs(s, c, v);
   const id = idc(s, c), w = el('div', 'champ' + (c.type === 'booleen' ? ' bool' : ''));
   w.id = 'w_' + id;
   const i = el('input'); i.id = id;
@@ -277,6 +284,72 @@ function grille(s, c, v){
   if (c.aide) { const a = el('div', 'aide', c.aide); a.id = id + '_aide'; corps.append(a); }
   const err = el('div', 'err'); err.id = id + '_err'; err.hidden = true;
   rendu(); w.append(h, lab, corps, err);
+  return w;
+}
+// ---------- départs à cocher : une ligne par planète du scan, cases « Planète » et « Lune » (expéditions) ----------
+// Le texte enregistré reste « 5:63:8 lune ; 5:64:8 » (planète sans suffixe, lune avec « lune »).
+function departs(s, c, v){
+  const id = idc(s, c), w = el('div', 'champ departs'); w.id = 'w_' + id;
+  const h = el('input'); h.type = 'hidden'; h.id = id; h.value = v;
+  const lab = el('div', '', c.libelle); lab.style.fontWeight = '700'; lab.style.marginBottom = '6px';
+  const choisis = {}; // « G:S:P » -> {p: planète cochée, l: lune cochée}
+  const normal = t => t.split(':').map(n => String(Number(n))).join(':');
+  String(v || '').split(/[;\n]/).forEach(part => {
+    const m = /^\s*\[?(\d+):(\d+):(\d+)\]?\s*(lune|l|planete|planète|p)?\s*$/i.exec(part);
+    if (!m) return;
+    const k = normal(m[1] + ':' + m[2] + ':' + m[3]), lune = /^l/i.test(m[4] || '');
+    if (!choisis[k]) choisis[k] = {p: false, l: false};
+    if (lune) choisis[k].l = true; else choisis[k].p = true;
+  });
+  const liste = el('div', 'departs-liste'), etatTxt = el('div', 'grille-etat'); etatTxt.setAttribute('role', 'status');
+  function ordre(a, b){ const x = a.split(':').map(Number), y = b.split(':').map(Number); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] - y[i]; return 0; }
+  function ecrire(){
+    const out = [];
+    Object.keys(choisis).sort(ordre).forEach(k => { if (choisis[k].p) out.push(k); if (choisis[k].l) out.push(k + ' lune'); });
+    h.value = out.join(' ; ');
+    h.dispatchEvent(new Event('input', {bubbles: true}));
+  }
+  function rendu(){
+    liste.textContent = '';
+    const lignes = {};
+    scan.celestes.forEach(x => { const l = lignes[x.coord] || (lignes[x.coord] = {nom: '', lune: false}); if (x.lune) l.lune = true; else l.nom = x.nom; });
+    Object.keys(choisis).forEach(k => { if (!lignes[k]) lignes[k] = {nom: '', lune: false}; });
+    const ks = Object.keys(lignes).sort(ordre);
+    if (!ks.length) { liste.append(el('div', 'departs-vide', "Aucune planète : cliquez sur « Scanner mes planètes » en haut de la page, ou écrivez des coordonnées G:S:P ci-dessous.")); return; }
+    ks.forEach(k => {
+      const l = lignes[k], ligne = el('div', 'departs-ligne');
+      ligne.append(el('b', '', (l.nom || 'Planète') + ' — ' + k));
+      [['p', 'Planète'], ['l', 'Lune']].forEach(([cle, nom]) => {
+        const absente = cle === 'l' && scan.fait && !l.lune && !(choisis[k] && choisis[k].l);
+        const lb = el('label', absente ? 'absente' : ''), i = el('input');
+        i.type = 'checkbox'; i.id = id + '_' + k.replace(/:/g, '_') + '_' + cle; i.checked = !!(choisis[k] && choisis[k][cle]); i.disabled = absente;
+        i.setAttribute('aria-label', 'Départ depuis la ' + nom.toLowerCase() + ' ' + k + (l.nom ? ' (' + l.nom + ')' : ''));
+        i.addEventListener('change', () => {
+          if (!choisis[k]) choisis[k] = {p: false, l: false};
+          choisis[k][cle] = i.checked;
+          if (!choisis[k].p && !choisis[k].l) delete choisis[k];
+          ecrire();
+        });
+        lb.append(i, document.createTextNode(absente ? nom + ' (aucune)' : nom)); ligne.append(lb);
+      });
+      liste.append(ligne);
+    });
+  }
+  const barre = el('div', 'grille-barre');
+  const saisie = el('input'); saisie.type = 'text'; saisie.placeholder = 'ou G:S:P à la main'; saisie.maxLength = 12; saisie.setAttribute('aria-label', 'Ajouter un départ à la main (G:S:P)');
+  const ok = el('button', 'sec', 'Ajouter'); ok.type = 'button';
+  ok.addEventListener('click', () => {
+    const m = /^\s*\[?(\d+):(\d+):(\d+)\]?\s*$/.exec(saisie.value);
+    if (!m || Number(m[1]) < 1 || Number(m[2]) < 1 || Number(m[3]) < 1 || Number(m[3]) > 16) { etatTxt.textContent = 'Coordonnées invalides : attendu G:S:P, par exemple 5:63:8.'; return; }
+    etatTxt.textContent = ''; const k = normal(m[1] + ':' + m[2] + ':' + m[3]);
+    if (!choisis[k]) choisis[k] = {p: true, l: false};
+    saisie.value = ''; rendu(); ecrire();
+  });
+  barre.append(saisie, ok);
+  const corps = el('div', 'departs-corps'); corps.append(liste, barre, etatTxt);
+  if (c.aide) { const a = el('div', 'aide', c.aide); a.id = id + '_aide'; corps.append(a); }
+  const err = el('div', 'err'); err.id = id + '_err'; err.hidden = true;
+  w.rendre = rendu; rendu(); w.append(h, lab, corps, err);
   return w;
 }
 // ---------- grille de la semaine à « peindre » (sommeil) : 7 jours x 96 quarts d'heure ----------
@@ -472,6 +545,7 @@ function majChoix(){
     const s = sections.find(v => v.cle === sel.dataset.sec), c = s && s.champs.find(v => v.cle === sel.dataset.champ);
     if (c) remplirChoix(sel, c);
   });
+  document.querySelectorAll('.departs').forEach(d => d.rendre());
   majGrilles();
 }
 function dateScan(iso){

@@ -26,6 +26,14 @@ func TestParserOrigines(t *testing.T) {
 	}
 }
 
+// Le texte écrit par les cases à cocher de la page (planète et lune d'un même endroit, puis une autre planète).
+func TestParserOriginesDesCases(t *testing.T) {
+	o, err := ParserOrigines("5:63:8 ; 5:63:8 lune ; 5:64:8")
+	if err != nil || len(o) != 3 || o[0].Type != ogame.PlanetType || o[1].Type != ogame.MoonType || o[0].System != 63 || o[1].System != 63 || o[2].System != 64 {
+		t.Fatalf("%v %v", o, err)
+	}
+}
+
 func TestParserFlotte(t *testing.T) {
 	cases := map[string]string{
 		CleVaisseau(ogame.LargeCargoID):     " 1 200 ",

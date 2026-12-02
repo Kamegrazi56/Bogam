@@ -254,7 +254,7 @@ func cargos() []Champ {
 func expeditions() []Champ {
 	un, dixhuit, vingt, cinquante, gros, attente, tour := 1, 18, 20, 50, 100000000, 3600, 86400
 	champs := []Champ{
-		{Cle: "origines", Libelle: "Planètes ou lunes de départ", Aide: "Coordonnées G:S:P pour une planète, G:S:P lune pour une lune, séparées par « ; », par exemple 5:63:8 lune ; 5:64:8 lune. Les expéditions sont réparties entre les départs. Vide = rien n'est envoyé.", Type: Texte, Defaut: "", LongMax: 500, Position: PosListeCelestes},
+		{Cle: "origines", Libelle: "Planètes ou lunes de départ", Aide: "Cochez les planètes d'où partent les expéditions, et pour chacune « Planète » et/ou « Lune » (la liste vient du scan de vos planètes ; sans scan, écrivez G:S:P à la main). Les expéditions sont réparties entre les départs cochés. Rien de coché = rien n'est envoyé.", Type: Texte, Defaut: "", LongMax: 500, Position: PosCasesDeparts},
 		{Cle: "duree", Libelle: "Durée d'exploration (heures)", Aide: "Temps que la flotte reste sur place (1 à 18).", Type: Entier, Defaut: 1, Min: &un, Max: &dixhuit},
 	}
 	champs = append(champs, naviresExpeditions()...)

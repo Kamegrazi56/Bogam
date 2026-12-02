@@ -70,6 +70,9 @@ const (
 	// PosSemaine : planning d'une semaine (plages d'heures de chaque jour). Le texte est du JSON
 	// (voir pkg/semaine) ; la page l'affiche comme une grille à « peindre ».
 	PosSemaine = "grille_semaine"
+	// PosCasesDeparts : départs à cocher. La page affiche une ligne par planète du scan, avec les cases
+	// « Planète » et « Lune » ; le texte enregistré est celui de PosListeCelestes (« 5:63:8 ; 5:64:8 lune »).
+	PosCasesDeparts = "cases_departs"
 )
 
 // Section décrit une tâche du robot et ses réglages.

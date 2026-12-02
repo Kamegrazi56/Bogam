@@ -376,7 +376,7 @@ func TestChampsPositionDuCatalogue(t *testing.T) {
 		"cargos/cible":            PosCelesteCase,
 		"cargos/exclure":          PosListePlanetes,
 		"ferraillage/par_planete": PosGrilleVaisseaux,
-		"expeditions/origines":    PosListeCelestes,
+		"expeditions/origines":    PosCasesDeparts,
 		"recherches/planete":      PosPlanete,
 		"sommeil/semaine":         PosSemaine,
 	}
