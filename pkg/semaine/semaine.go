@@ -1,0 +1,97 @@
+// Package semaine : le planning d'une semaine, sous la forme réglée dans la grille de l'onglet Réglage
+// (comme le Planning de BoLeryos) : pour chaque jour, des plages d'heures « début -> fin ».
+//
+// Format enregistré (texte JSON) :
+//
+//	{"lun":[{"start":"07:05","end":"23:15"}],"mar":[],...,"dim":[{"start":"22:00","end":"02:00"}]}
+//
+// Une plage peut passer minuit (fin avant début). Un jour sans plage reste vide.
+package semaine
+
+import (
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"strings"
+)
+
+// Jours : clés JSON et noms des jours, de lundi (0) à dimanche (6).
+var Jours = [7][2]string{
+	{"lun", "lundi"}, {"mar", "mardi"}, {"mer", "mercredi"}, {"jeu", "jeudi"},
+	{"ven", "vendredi"}, {"sam", "samedi"}, {"dim", "dimanche"},
+}
+
+// MaxParJour : nombre maximum de plages par jour.
+const MaxParJour = 10
+
+// Tranche est une plage d'heures, en minutes depuis minuit. Fin <= Debut : la plage passe minuit.
+type Tranche struct{ Debut, Fin int }
+
+// Semaine : les plages de chaque jour (0 = lundi … 6 = dimanche).
+type Semaine [7][]Tranche
+
+var reHeure = regexp.MustCompile(`^([01][0-9]|2[0-3]):([0-5][0-9])$`)
+
+func minutes(s string) (int, bool) {
+	m := reHeure.FindStringSubmatch(s)
+	if m == nil {
+		return 0, false
+	}
+	var h, mn int
+	fmt.Sscanf(m[1]+" "+m[2], "%d %d", &h, &mn)
+	return h*60 + mn, true
+}
+
+type plageJSON struct {
+	Start string `json:"start"`
+	End   string `json:"end"`
+}
+
+// Lire lit le texte JSON de la grille. Un texte vide est une semaine sans aucune plage.
+func Lire(texte string) (Semaine, error) {
+	var s Semaine
+	if strings.TrimSpace(texte) == "" {
+		return s, nil
+	}
+	var brut map[string][]plageJSON
+	if err := json.Unmarshal([]byte(texte), &brut); err != nil {
+		return s, fmt.Errorf("planning de la semaine illisible")
+	}
+	for k := range brut {
+		trouve := false
+		for _, j := range Jours {
+			trouve = trouve || j[0] == k
+		}
+		if !trouve {
+			return Semaine{}, fmt.Errorf("jour inconnu : %q", k)
+		}
+	}
+	for n, j := range Jours {
+		plages := brut[j[0]]
+		if len(plages) > MaxParJour {
+			return Semaine{}, fmt.Errorf("%s : %d plages au plus", j[1], MaxParJour)
+		}
+		for _, p := range plages {
+			d, ok1 := minutes(p.Start)
+			f, ok2 := minutes(p.End)
+			if !ok1 || !ok2 {
+				return Semaine{}, fmt.Errorf("%s : heures au format HH:MM", j[1])
+			}
+			if d == f {
+				return Semaine{}, fmt.Errorf("%s : une plage doit avoir un début et une fin différents (%s)", j[1], p.Start)
+			}
+			s[n] = append(s[n], Tranche{d, f})
+		}
+	}
+	return s, nil
+}
+
+// Vide dit si aucun jour n'a de plage.
+func (s Semaine) Vide() bool {
+	for _, j := range s {
+		if len(j) > 0 {
+			return false
+		}
+	}
+	return true
+}

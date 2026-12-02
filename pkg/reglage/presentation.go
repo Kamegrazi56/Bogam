@@ -47,8 +47,8 @@ func presentationPage() presentation {
 				Consequences: "Entre l'heure du coucher et celle du réveil, le robot ne fait rien. Les heures sont celles du serveur de jeu. Les heures peuvent être réglées pour chaque jour de la semaine, avec une petite variation au hasard.",
 				Groupes: []groupe{
 					{Titre: "Heures de sommeil (tous les jours)", Cles: []string{"coucher", "reveil"}},
-					{Titre: "Chaque jour de la semaine", Note: "Allumez l'interrupteur pour utiliser ces heures à la place des deux heures « tous les jours ». Le robot est éveillé du réveil au coucher de chaque jour ; un coucher après minuit (par exemple 01:00) prolonge la journée.", Cles: []string{"par_jour", "reveil_lun", "coucher_lun", "reveil_mar", "coucher_mar", "reveil_mer", "coucher_mer", "reveil_jeu", "coucher_jeu", "reveil_ven", "coucher_ven", "reveil_sam", "coucher_sam", "reveil_dim", "coucher_dim"}},
-					{Titre: "Variation au hasard", Note: "Décale chaque réveil et chaque coucher, avant ou après, d'un nombre de minutes tiré entre les deux valeurs. 0 et 0 : aucune variation.", Cles: []string{"variation_min", "variation_max"}},
+					{Titre: "Chaque jour de la semaine", Note: "Allumez l'interrupteur pour suivre la grille à la place des deux heures « tous les jours ». Les cases allumées sont les heures d'éveil (heure du serveur de jeu) ; le robot dort le reste du temps.", Cles: []string{"par_jour", "semaine"}},
+					{Titre: "Variation au hasard", Note: "Décale le début et la fin de chaque plage d'éveil (chaque réveil et chaque coucher), avant ou après, d'un nombre de minutes tiré entre les deux valeurs. 0 et 0 : aucune variation.", Cles: []string{"variation_min", "variation_max"}},
 					{Titre: "Flottes en vol", Cles: []string{"pas_si_flottes"}},
 				},
 			},

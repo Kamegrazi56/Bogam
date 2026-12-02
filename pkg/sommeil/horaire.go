@@ -5,59 +5,48 @@ import (
 	"hash/fnv"
 	"math/rand"
 	"time"
+
+	"github.com/alaingilbert/ogame/pkg/semaine"
 )
 
 // Réglages de l'horaire (section « sommeil » de l'onglet Réglage).
 const (
-	CleParJour    = "par_jour"      // oui : une heure de réveil et de coucher pour chaque jour
-	CleVariaMin   = "variation_min" // variation au hasard, minimum (minutes)
-	CleVariaMax   = "variation_max" // variation au hasard, maximum (minutes)
-	MaxVariation  = 120             // minutes
-	prefixeCouche = "coucher_"      // coucher_lun … coucher_dim
-	prefixeReveil = "reveil_"       // reveil_lun … reveil_dim
+	CleParJour   = "par_jour"      // oui : le planning de la semaine remplace les deux heures « tous les jours »
+	CleSemaine   = "semaine"       // planning de la semaine : plages d'éveil de chaque jour (voir pkg/semaine)
+	CleVariaMin  = "variation_min" // variation au hasard, minimum (minutes)
+	CleVariaMax  = "variation_max" // variation au hasard, maximum (minutes)
+	MaxVariation = 120             // minutes
 )
 
-// Jours de la semaine, dans l'ordre d'affichage (lundi d'abord). Le premier mot est le suffixe
-// des clés de réglage, le second le nom du jour.
-var Jours = [7][2]string{
-	{"lun", "lundi"}, {"mar", "mardi"}, {"mer", "mercredi"}, {"jeu", "jeudi"},
-	{"ven", "vendredi"}, {"sam", "samedi"}, {"dim", "dimanche"},
+// Horaire est le rythme de la semaine : pour chaque jour, des plages où le robot est éveillé
+// (une plage peut passer minuit) ; le reste du temps, il dort. Le début et la fin de chaque plage
+// sont décalés au hasard, avant ou après, de VarMin à VarMax minutes ; le décalage est fixe pour
+// une plage et un jour donnés.
+type Horaire struct {
+	Jours          semaine.Semaine // plages d'éveil, 0 = lundi … 6 = dimanche
+	VarMin, VarMax int             // minutes
 }
-
-// CleCoucherJour et CleReveilJour : clés de réglage du jour n (0 = lundi … 6 = dimanche).
-func CleCoucherJour(n int) string { return prefixeCouche + Jours[n][0] }
-func CleReveilJour(n int) string  { return prefixeReveil + Jours[n][0] }
 
 // jourIndex : numéro du jour (0 = lundi … 6 = dimanche) d'un time.Weekday.
 func jourIndex(w time.Weekday) int { return (int(w) + 6) % 7 }
 
-// Horaire est le rythme de la semaine : pour chaque jour, le robot est éveillé de son réveil
-// jusqu'à son coucher (qui peut tomber après minuit), et il dort le reste du temps. Chaque
-// réveil et chaque coucher est décalé au hasard, avant ou après, de VarMin à VarMax minutes ;
-// le décalage est fixe pour un jour donné.
-type Horaire struct {
-	Jours          [7]Plage // 0 = lundi … 6 = dimanche
-	VarMin, VarMax int      // minutes
-}
-
-// LireHoraire lit l'horaire dans les réglages. Sans « par_jour », les mêmes heures valent pour tous les jours.
+// LireHoraire lit l'horaire dans les réglages. Sans « par_jour », les deux heures « tous les jours »
+// (réveil -> coucher) valent pour toute la semaine.
 func LireHoraire(p Parametres) (Horaire, error) {
 	var h Horaire
 	if p.Booleen(Section, CleParJour) {
-		for n := range Jours {
-			pl, err := LirePlage(p.Texte(Section, CleCoucherJour(n)), p.Texte(Section, CleReveilJour(n)))
-			if err != nil {
-				return Horaire{}, fmt.Errorf("%s : %w", Jours[n][1], err)
-			}
-			h.Jours[n] = pl
+		sem, err := semaine.Lire(p.Texte(Section, CleSemaine))
+		if err != nil {
+			return Horaire{}, err
 		}
+		h.Jours = sem
 	} else {
 		pl, err := LirePlage(p.Texte(Section, CleCoucher), p.Texte(Section, CleReveil))
 		if err != nil {
 			return Horaire{}, err
 		}
 		for n := range h.Jours {
-			h.Jours[n] = pl
+			h.Jours[n] = []semaine.Tranche{{Debut: pl.Reveil, Fin: pl.Coucher}}
 		}
 	}
 	h.VarMin, h.VarMax = p.Entier(Section, CleVariaMin), p.Entier(Section, CleVariaMax)
@@ -66,6 +55,9 @@ func LireHoraire(p Parametres) (Horaire, error) {
 	}
 	return h, nil
 }
+
+// Vide dit si le robot n'a aucune plage d'éveil dans la semaine (il dort alors tout le temps).
+func (h Horaire) Vide() bool { return h.Jours.Vide() }
 
 // decalage : variation tirée au hasard entre VarMin et VarMax minutes, avant ou après.
 // Toujours la même pour un même jour et un même moment (« reveil » ou « coucher »).
@@ -83,33 +75,34 @@ func (h Horaire) decalage(jour time.Time, quoi string) time.Duration {
 	return time.Duration(m * float64(time.Minute))
 }
 
-// fenetre : période d'éveil commencée le jour donné.
+// fenetre : période d'éveil.
 type fenetre struct{ debut, fin time.Time }
 
-// fenetreDu donne la période d'éveil du jour (jour = minuit de ce jour, dans le fuseau du serveur).
-// Vide (ok faux) si les variations rendent la période nulle.
-func (h Horaire) fenetreDu(jour time.Time) (fenetre, bool) {
-	p := h.Jours[jourIndex(jour.Weekday())]
+// fenetresDuJour donne les périodes d'éveil commencées ce jour-là (jour = minuit de ce jour, dans
+// le fuseau du serveur). Une période rendue vide par les variations est ignorée.
+func (h Horaire) fenetresDuJour(jour time.Time) []fenetre {
+	var out []fenetre
 	y, m, d := jour.Date()
-	debut := time.Date(y, m, d, 0, p.Reveil, 0, 0, jour.Location())
-	jourFin := d
-	if p.Coucher <= p.Reveil { // le coucher tombe après minuit
-		jourFin++
+	for i, tr := range h.Jours[jourIndex(jour.Weekday())] {
+		jourFin := d
+		if tr.Fin <= tr.Debut { // la plage passe minuit
+			jourFin++
+		}
+		debut := time.Date(y, m, d, 0, tr.Debut, 0, 0, jour.Location()).Add(h.decalage(jour, fmt.Sprintf("%d|debut", i)))
+		fin := time.Date(y, m, jourFin, 0, tr.Fin, 0, 0, jour.Location()).Add(h.decalage(jour, fmt.Sprintf("%d|fin", i)))
+		if fin.After(debut) {
+			out = append(out, fenetre{debut, fin})
+		}
 	}
-	fin := time.Date(y, m, jourFin, 0, p.Coucher, 0, 0, jour.Location())
-	debut = debut.Add(h.decalage(jour, "reveil"))
-	fin = fin.Add(h.decalage(jour, "coucher"))
-	return fenetre{debut, fin}, fin.After(debut)
+	return out
 }
 
-// fenetres : périodes d'éveil des jours de t - 1 à t + jours.
+// fenetres : périodes d'éveil commencées de la veille de t jusqu'à t + jours.
 func (h Horaire) fenetres(t time.Time, jours int) []fenetre {
 	y, m, d := t.Date()
 	var out []fenetre
 	for n := -1; n <= jours; n++ {
-		if f, ok := h.fenetreDu(time.Date(y, m, d+n, 0, 0, 0, 0, t.Location())); ok {
-			out = append(out, f)
-		}
+		out = append(out, h.fenetresDuJour(time.Date(y, m, d+n, 0, 0, 0, 0, t.Location()))...)
 	}
 	return out
 }

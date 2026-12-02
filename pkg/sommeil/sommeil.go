@@ -175,8 +175,12 @@ func (g *Gardien) Controler() {
 		return
 	}
 	reveil := horaire.ProchainReveil(now)
+	texte := "Endormi jusqu'à " + reveil.Format("15:04") + "."
+	if horaire.Vide() {
+		texte = "Endormi : aucune plage d'éveil n'est réglée dans la semaine."
+	}
 	if g.endormi.Load() {
-		g.message = "Endormi jusqu'à " + reveil.Format("15:04") + "."
+		g.message = texte
 		return
 	}
 	// Dans la plage, pas encore endormi : on peut devoir attendre les flottes.
@@ -210,8 +214,12 @@ func (g *Gardien) Controler() {
 	}
 	g.retarde = false
 	g.endormi.Store(true)
-	g.message = "Endormi jusqu'à " + reveil.Format("15:04") + "."
-	log.Printf("Sommeil : le robot s'endort (%s, heure du serveur), réveil à %s.", now.Format("15:04"), reveil.Format("15:04"))
+	g.message = texte
+	if horaire.Vide() {
+		log.Printf("Sommeil : le robot s'endort (%s, heure du serveur) : aucune plage d'éveil n'est réglée.", now.Format("15:04"))
+	} else {
+		log.Printf("Sommeil : le robot s'endort (%s, heure du serveur), réveil à %s.", now.Format("15:04"), reveil.Format("15:04"))
+	}
 }
 
 // reveiller remet le robot éveillé et journalise le changement.

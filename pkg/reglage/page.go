@@ -91,6 +91,27 @@ const page = `<!doctype html>
  .grille-vide{color:var(--doux);padding:6px 0}
  .grille-etat{color:var(--ambre);font-size:.9rem;margin-top:6px}
  .grille.inactive .grille-corps{opacity:.55}
+ .champ.semaine{grid-column:1/-1}
+ .semaine.inactive .semaine-corps{opacity:.55}
+ .sem-grille{display:grid;gap:4px;margin:6px 0 10px;user-select:none;-webkit-user-select:none;touch-action:pan-y}
+ .sem-ligne{display:grid;grid-template-columns:40px minmax(0,1fr) 230px;gap:10px;align-items:center}
+ .sem-jour{font-size:.8rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--clair)}
+ .sem-echelle{display:grid;grid-template-columns:repeat(12,1fr);font-size:.72rem;color:var(--doux)}
+ .sem-cases{display:grid;grid-template-columns:repeat(96,1fr);height:30px;border:1px solid var(--bord);border-radius:6px;overflow:hidden;background:var(--fond);cursor:crosshair}
+ .semaine.inactive .sem-cases{cursor:not-allowed}
+ .sem-case{border-left:1px solid rgba(255,255,255,.04)}
+ .sem-case.sem-heure{border-left-color:rgba(255,255,255,.16)}
+ .sem-case.on{background:var(--bleu)}
+ .sem-case.apercu.on{background:#7fb2f5}
+ .sem-case.apercu:not(.on){background:rgba(255,138,138,.35)}
+ .sem-cote{display:flex;flex-direction:column;gap:2px}
+ .sem-texte{min-height:36px;padding:5px 10px;font-family:ui-monospace,monospace;font-size:.85rem}
+ .sem-texte.invalide{border-color:var(--rouge);border-width:2px}
+ .sem-note{color:var(--rouge);font-size:.8rem}
+ .sem-note:empty{display:none}
+ .sem-cle{display:inline-block;width:16px;height:10px;border-radius:2px;border:1px solid var(--bord);vertical-align:middle}
+ .sem-cle.on{background:var(--bleu)}
+ @media(max-width:900px){.sem-ligne{grid-template-columns:36px minmax(0,1fr)}.sem-cote{grid-column:1/-1}.sem-heures>span:last-child{display:none}}
  .barre{position:fixed;left:0;right:0;bottom:0;z-index:10;background:#1d2b44;border-top:1px solid var(--bord)}
  .barre-in{max-width:1320px;margin:0 auto;padding:12px 24px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
  .barre b{display:block}
@@ -159,6 +180,7 @@ function idc(s, c){ return 'c_' + s.cle + '_' + c.cle; }
 // ---------- champs ----------
 function champ(s, c, v){
   if (c.position === 'grille_vaisseaux' && c.type === 'texte') return grille(s, c, v);
+  if (c.position === 'grille_semaine' && c.type === 'texte') return semaine(s, c, v);
   const id = idc(s, c), w = el('div', 'champ' + (c.type === 'booleen' ? ' bool' : ''));
   w.id = 'w_' + id;
   const i = el('input'); i.id = id;
@@ -259,6 +281,143 @@ function grille(s, c, v){
   rendu(); w.append(h, lab, corps, err);
   return w;
 }
+// ---------- grille de la semaine à « peindre » (sommeil) : 7 jours x 96 quarts d'heure ----------
+// Format enregistré : {"lun":[{"start":"07:05","end":"23:15"}],...} (une plage peut passer minuit).
+const SEM_JOURS = [['lun', 'Lun', 'lundi'], ['mar', 'Mar', 'mardi'], ['mer', 'Mer', 'mercredi'], ['jeu', 'Jeu', 'jeudi'], ['ven', 'Ven', 'vendredi'], ['sam', 'Sam', 'samedi'], ['dim', 'Dim', 'dimanche']];
+const SEM_PAS = 15, SEM_PAR_JOUR = 1440 / SEM_PAS, SEM_TOTAL = SEM_PAR_JOUR * 7, SEM_MAX = 10;
+const SEM_MOT = /(\d{1,2})(?:[:h](\d{2})?)?\s*(?:-|–|à|→|>)\s*(\d{1,2})(?:[:h](\d{2})?)?/g;
+function semPad(n){ return String(n).padStart(2, '0'); }
+function semFmt(m){ return semPad(Math.floor((m % 1440) / 60)) + ':' + semPad(m % 60); }
+function semMin(t){ const p = t.split(':').map(Number); return p[0] * 60 + p[1]; }
+function semVide(){ const j = {}; SEM_JOURS.forEach(d => j[d[0]] = []); return j; }
+function semCases(jours){
+  const cases = new Uint8Array(SEM_TOTAL);
+  SEM_JOURS.forEach((d, n) => (jours[d[0]] || []).forEach(p => {
+    const a = semMin(p.start); let b = semMin(p.end); if (b <= a) b += 1440;
+    for (let i = Math.round(a / SEM_PAS); i < Math.round(b / SEM_PAS); i++) cases[(n * SEM_PAR_JOUR + i) % SEM_TOTAL] = 1;
+  }));
+  return cases;
+}
+function semPlages(cases){
+  const jours = semVide();
+  const pousser = (n, de, a) => jours[SEM_JOURS[n % 7][0]].push({start: semFmt(de * SEM_PAS), end: semFmt(a * SEM_PAS)});
+  function couper(d, f){
+    while (d < f) {
+      const n = Math.floor(d / SEM_PAR_JOUR), m = d % SEM_PAR_JOUR, minuit = (n + 1) * SEM_PAR_JOUR;
+      if (m === 0 && f - d >= SEM_PAR_JOUR) { pousser(n, 0, SEM_PAR_JOUR / 2); pousser(n, SEM_PAR_JOUR / 2, SEM_PAR_JOUR); }
+      else if (f <= minuit || f - d < SEM_PAR_JOUR) { pousser(n, m, f - n * SEM_PAR_JOUR); return; }
+      else pousser(n, m, SEM_PAR_JOUR);
+      d = minuit;
+    }
+  }
+  if (cases.every(Boolean)) { SEM_JOURS.forEach((_, n) => { pousser(n, 0, SEM_PAR_JOUR / 2); pousser(n, SEM_PAR_JOUR / 2, SEM_PAR_JOUR); }); return jours; }
+  const z = cases.indexOf(0); let debut = null;
+  for (let p = z + 1; p <= z + SEM_TOTAL; p++) {
+    const on = cases[p % SEM_TOTAL] === 1;
+    if (on && debut === null) debut = p;
+    if (on && cases[(p + 1) % SEM_TOTAL] !== 1) { couper(debut, p + 1); debut = null; }
+  }
+  SEM_JOURS.forEach(d => jours[d[0]].sort((x, y) => x.start.localeCompare(y.start)));
+  return jours;
+}
+function semLire(texte){
+  const plages = [];
+  const reste = texte.replace(SEM_MOT, (_, h1, m1, h2, m2) => {
+    const v = [[h1, m1], [h2, m2]].map(x => {
+      const hh = Number(x[0]), mm = Number(x[1] || 0);
+      if (hh > 24 || mm > 59 || (hh === 24 && mm > 0)) throw new Error('heure impossible (' + x[0] + (x[1] ? ':' + x[1] : '') + ')');
+      return (hh * 60 + mm) % 1440;
+    });
+    if (v[0] === v[1]) throw new Error('début et fin identiques (' + semFmt(v[0]) + ')');
+    plages.push({start: semFmt(v[0]), end: semFmt(v[1])});
+    return '';
+  });
+  if (reste.replace(/[\s,;]+/g, '')) throw new Error('« ' + reste.trim() + ' » non compris (exemple : 8-10, 16h30-20)');
+  return plages.sort((x, y) => x.start.localeCompare(y.start));
+}
+function semAffiche(plages){ return plages.map(p => p.start + '-' + p.end).join(', '); }
+function semaine(s, c, v){
+  const id = idc(s, c), w = el('div', 'champ semaine'); w.id = 'w_' + id;
+  const h = el('input'); h.type = 'hidden'; h.id = id; h.value = v;
+  const lab = el('div', '', c.libelle); lab.style.fontWeight = '700'; lab.style.marginBottom = '6px';
+  let jours = semVide();
+  try {
+    const j = JSON.parse(v || '{}');
+    SEM_JOURS.forEach(d => { if (Array.isArray(j[d[0]])) jours[d[0]] = j[d[0]].filter(p => p && /^\d\d:\d\d$/.test(p.start) && /^\d\d:\d\d$/.test(p.end)).map(p => ({start: p.start, end: p.end})); });
+  } catch (_) {}
+  const corps = el('div', 'semaine-corps'), grille = el('div', 'sem-grille'), cellules = [], champs = {}, notes = {};
+  let glisse = null;
+  const echelle = el('div', 'sem-ligne sem-heures'); echelle.setAttribute('aria-hidden', 'true');
+  const gradu = el('div', 'sem-echelle'); for (let i = 0; i < 12; i++) gradu.append(el('span', '', (i * 2) + 'h'));
+  echelle.append(el('span'), gradu, el('span')); grille.append(echelle);
+  SEM_JOURS.forEach((d, n) => {
+    const bande = el('div', 'sem-cases'); bande.setAttribute('aria-hidden', 'true');
+    for (let i = 0; i < SEM_PAR_JOUR; i++) {
+      const k = el('div', 'sem-case' + (i % 4 === 0 ? ' sem-heure' : '')); k.dataset.d = n; k.dataset.i = i; bande.append(k); cellules[n * SEM_PAR_JOUR + i] = k;
+    }
+    const saisie = el('input'); saisie.type = 'text'; saisie.className = 'sem-texte'; saisie.placeholder = 'dort toute la journée'; saisie.setAttribute('aria-label', c.libelle + ', ' + d[2]); saisie.spellcheck = false;
+    saisie.addEventListener('change', () => {
+      try { jours[d[0]] = semLire(saisie.value); note(d[0], ''); rafraichir(); ecrire(); } catch (e) { note(d[0], e.message); }
+    });
+    champs[d[0]] = saisie; notes[d[0]] = el('span', 'sem-note'); notes[d[0]].setAttribute('role', 'status');
+    const cote = el('div', 'sem-cote'); cote.append(saisie, notes[d[0]]);
+    const ligne = el('div', 'sem-ligne'); ligne.append(el('span', 'sem-jour', d[1]), bande, cote); grille.append(ligne);
+  });
+  function note(j, txt){ notes[j].textContent = txt; champs[j].classList.toggle('invalide', !!txt); }
+  function erreurs(){
+    return SEM_JOURS.map(d => notes[d[0]].textContent ? SEM_JOURS.find(x => x[0] === d[0])[2] + ' : ' + notes[d[0]].textContent : (jours[d[0]].length > SEM_MAX ? d[2] + ' : ' + SEM_MAX + ' plages au plus' : '')).filter(Boolean);
+  }
+  h.erreurs = erreurs;
+  function peindre(apercu){
+    const on = semCases(jours);
+    for (let k = 0; k < SEM_TOTAL; k++) {
+      const dans = !!(apercu && apercu.cases.has(k));
+      cellules[k].classList.toggle('on', dans ? apercu.mode : on[k] === 1);
+      cellules[k].classList.toggle('apercu', dans);
+    }
+  }
+  function rafraichir(){
+    peindre(null);
+    SEM_JOURS.forEach(d => { if (document.activeElement !== champs[d[0]]) champs[d[0]].value = semAffiche(jours[d[0]]); });
+  }
+  function ecrire(){ h.value = JSON.stringify(jours); h.dispatchEvent(new Event('input', {bubbles: true})); }
+  const pos = k => ({d: Number(k.dataset.d), i: Number(k.dataset.i)});
+  function rect(a, b){
+    const r = new Set();
+    for (let d = Math.min(a.d, b.d); d <= Math.max(a.d, b.d); d++) for (let i = Math.min(a.i, b.i); i <= Math.max(a.i, b.i); i++) r.add(d * SEM_PAR_JOUR + i);
+    return r;
+  }
+  const apercu = () => peindre({cases: rect(glisse.debut, glisse.fin), mode: glisse.mode});
+  grille.addEventListener('pointerdown', ev => {
+    const k = ev.target.closest('.sem-case'); if (!k || ev.button !== 0 || w.classList.contains('inactive')) return;
+    ev.preventDefault(); glisse = {debut: pos(k), fin: pos(k), mode: !k.classList.contains('on')};
+    grille.setPointerCapture(ev.pointerId); apercu();
+  });
+  grille.addEventListener('pointermove', ev => {
+    if (!glisse) return;
+    const k = document.elementFromPoint(ev.clientX, ev.clientY);
+    if (!k || !k.classList.contains('sem-case') || !grille.contains(k)) return;
+    glisse.fin = pos(k); apercu();
+  });
+  function finir(valider){
+    if (!glisse) return;
+    if (valider) {
+      const cases = semCases(jours);
+      rect(glisse.debut, glisse.fin).forEach(k => { cases[k] = glisse.mode ? 1 : 0; });
+      jours = semPlages(cases); SEM_JOURS.forEach(d => note(d[0], ''));
+    }
+    glisse = null; rafraichir(); if (valider) ecrire();
+  }
+  grille.addEventListener('pointerup', () => finir(true));
+  grille.addEventListener('pointercancel', () => finir(false));
+  const legende = el('div', 'aide'); legende.append(el('span', 'sem-cle on'), document.createTextNode(' éveillé  '), el('span', 'sem-cle'), document.createTextNode(' endormi — heure du serveur de jeu'));
+  const etatTxt = el('div', 'grille-etat'); etatTxt.setAttribute('role', 'status');
+  corps.append(grille, legende);
+  if (c.aide) { const a = el('div', 'aide', c.aide); a.id = id + '_aide'; corps.append(a); }
+  const err = el('div', 'err'); err.id = id + '_err'; err.hidden = true;
+  rafraichir(); w.append(h, lab, corps, etatTxt, err);
+  return w;
+}
 function majGrilles(){
   sections.forEach(s => {
     const sw = $(idc(s, {cle: 'toutes_planetes'}));
@@ -267,6 +426,13 @@ function majGrilles(){
       g.classList.toggle('inactive', off);
       g.querySelectorAll('.grille-corps input, .grille-corps select, .grille-corps button').forEach(e => { e.disabled = off || (e.classList.contains('scan-choix') && e.options.length < 2); });
       g.querySelector('.grille-etat').textContent = off ? "Interrupteur « Toutes les planètes » allumé : cette grille n'est pas utilisée." : '';
+    });
+    const pj = $(idc(s, {cle: 'par_jour'}));
+    document.querySelectorAll('#rub_' + s.cle + ' .semaine').forEach(g => {
+      const off = !(pj && pj.checked);
+      g.classList.toggle('inactive', off);
+      g.querySelectorAll('.semaine-corps input').forEach(e => { e.disabled = off; });
+      g.querySelector('.grille-etat').textContent = off ? "Interrupteur « Régler chaque jour de la semaine » éteint : cette grille n'est pas utilisée." : '';
     });
   });
 }
@@ -524,6 +690,8 @@ function valider(v){
       if (!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(x)) m = 'heure attendue au format HH:MM (par exemple 23:15)';
     } else if (c.type === 'texte') {
       const max = c.longMax || 500; if ([...x].length > max) m = max + ' caractères au plus';
+      const hi = c.position === 'grille_semaine' ? $(idc(s, c)) : null;
+      if (!m && hi && hi.erreurs && hi.erreurs().length) m = hi.erreurs()[0];
     }
     if (m) return {s: s, c: c, msg: s.titre + ' : « ' + c.libelle + ' » : ' + m, court: m};
   }

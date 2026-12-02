@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alaingilbert/ogame/pkg/semaine"
 	"github.com/labstack/echo/v4"
 )
 
@@ -344,6 +345,7 @@ func TestChampsPositionDuCatalogue(t *testing.T) {
 		"ferraillage/par_planete": PosGrilleVaisseaux,
 		"expeditions/origines":    PosListeCelestes,
 		"recherches/planete":      PosPlanete,
+		"sommeil/semaine":         PosSemaine,
 	}
 	vus := 0
 	for _, s := range Catalogue() {
@@ -378,9 +380,38 @@ func TestChampsPositionDuCatalogue(t *testing.T) {
 }
 
 func TestPageProposeLeScan(t *testing.T) {
-	for _, m := range []string{"/reglage/scan", "scan_go", "choixScan", "celeste_case", "liste_celestes", "grille_vaisseaux", "majGrilles"} {
+	for _, m := range []string{"/reglage/scan", "scan_go", "choixScan", "celeste_case", "liste_celestes", "grille_vaisseaux", "majGrilles", "grille_semaine"} {
 		if !strings.Contains(string(pageHTML), m) {
 			t.Errorf("page sans %q", m)
 		}
+	}
+}
+
+// La grille de la semaine : le défaut est lisible, et un texte mal formé est refusé à l'enregistrement.
+func TestSommeilSemaine(t *testing.T) {
+	r := New(t.TempDir())
+	if _, err := semaine.Lire(r.Texte("sommeil", "semaine")); err != nil {
+		t.Fatalf("semaine par défaut illisible : %v", err)
+	}
+	if r.Booleen("sommeil", "par_jour") || r.Entier("sommeil", "variation_max") != 0 {
+		t.Error("par défaut : pas de réglage par jour ni de variation")
+	}
+	bon := `{"lun":[{"start":"08:00","end":"12:00"}],"mar":[],"mer":[],"jeu":[],"ven":[],"sam":[],"dim":[]}`
+	if err := r.Enregistrer(Valeurs{"sommeil": {"semaine": bon, "par_jour": true, "variation_min": float64(5), "variation_max": float64(20)}}); err != nil {
+		t.Fatal(err)
+	}
+	if r.Texte("sommeil", "semaine") != bon || !r.Booleen("sommeil", "par_jour") {
+		t.Error("planning non conservé")
+	}
+	for _, mauvais := range []string{`n'importe quoi`, `{"lun":[{"start":"25:00","end":"07:00"}]}`, `{"xx":[]}`} {
+		if err := r.Enregistrer(Valeurs{"sommeil": {"semaine": mauvais}}); err == nil {
+			t.Errorf("%q accepté", mauvais)
+		}
+	}
+	if r.Texte("sommeil", "semaine") != bon {
+		t.Error("un refus ne doit rien changer")
+	}
+	if err := r.Enregistrer(Valeurs{"sommeil": {"variation_max": float64(121)}}); err == nil {
+		t.Error("variation de plus de 120 minutes acceptée")
 	}
 }

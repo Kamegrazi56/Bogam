@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/alaingilbert/ogame/pkg/semaine"
 	"github.com/labstack/echo/v4"
 )
 
@@ -66,6 +67,9 @@ const (
 	// Le texte est du JSON {"2:98:15": {"203": "1000"}} ; la page l'affiche comme une grille (les
 	// types de vaisseaux sont ceux des champs « garder_<id> » de la même section).
 	PosGrilleVaisseaux = "grille_vaisseaux"
+	// PosSemaine : planning d'une semaine (plages d'heures de chaque jour). Le texte est du JSON
+	// (voir pkg/semaine) ; la page l'affiche comme une grille à « peindre ».
+	PosSemaine = "grille_semaine"
 )
 
 // Section décrit une tâche du robot et ses réglages.
@@ -177,6 +181,11 @@ func (c *Champ) convertir(v any) (any, error) {
 		}
 		if len([]rune(s)) > max {
 			return nil, fmt.Errorf("« %s » : %d caractères au plus", c.Libelle, max)
+		}
+		if c.Position == PosSemaine {
+			if _, err := semaine.Lire(s); err != nil {
+				return nil, fmt.Errorf("« %s » : %w", c.Libelle, err)
+			}
 		}
 		return s, nil
 	case Heure:
