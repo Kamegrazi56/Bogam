@@ -1,10 +1,14 @@
-// Package ferraillage : tâche « Ferraillage automatique » de Bogam. Le joueur choisit des planètes
-// et, pour chaque type de vaisseau, le nombre à GARDER sur chaque planète ; à chaque passage le
-// robot ferraille ce qui dépasse, chez le Ferrailleur des Marchands.
+// Package ferraillage : tâche « Ferraillage automatique » de Bogam. Pour chaque type de vaisseau, le
+// joueur écrit le nombre à GARDER sur une planète ; à chaque passage le robot ferraille ce qui
+// dépasse, chez le Ferrailleur des Marchands. Deux manières de régler :
+//   - « toutes les planètes » : l'interrupteur est allumé et les mêmes cases (les cases communes)
+//     s'appliquent à toutes les planètes du compte ;
+//   - « planète par planète » : l'interrupteur est éteint ; le joueur choisit ses planètes et remplit
+//     les cases de chacune (réglage « par_planete », voir ParserParPlanete).
 //
 // Règles :
 //   - la tâche est éteinte tant que l'interrupteur « Actif » n'est pas allumé ;
-//   - rien n'est ferraillé tant qu'aucune planète n'est choisie ;
+//   - rien n'est ferraillé tant qu'aucune planète n'est concernée ;
 //   - un type de vaisseau dont la case « à garder » est VIDE n'est jamais touché (0 = tout ferrailler) ;
 //   - seules les planètes choisies sont visitées (jamais leurs lunes) ; jamais de défenses ;
 //   - le robot ne fait rien pendant son sommeil ;
@@ -13,6 +17,8 @@
 package ferraillage
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -23,7 +29,8 @@ import (
 // Section et clés des réglages (voir pkg/reglage/catalogue.go : un test vérifie qu'elles concordent).
 const (
 	Section          = "ferraillage"
-	ClePlanetes      = "planetes"
+	CleToutes        = "toutes_planetes" // oui : les cases communes valent pour toutes les planètes
+	CleParPlanete    = "par_planete"     // non : cases de chaque planète choisie (texte JSON)
 	CleIntervalleMin = "intervalle_min"
 	CleIntervalleMax = "intervalle_max"
 	// Chaque type de vaisseau a une clé « garder_<identifiant> ».
@@ -51,7 +58,7 @@ func CleGarder(id ogame.ID) string { return prefixeGarder + strconv.FormatInt(in
 
 // Cles liste toutes les clés de la section (hors « actif »).
 func Cles() []string {
-	out := []string{ClePlanetes}
+	out := []string{CleToutes, CleParPlanete}
 	for _, v := range Vaisseaux {
 		out = append(out, CleGarder(v.ID))
 	}
@@ -85,27 +92,85 @@ func ParserGarder(texte func(cle string) string) (map[ogame.ID]int64, error) {
 	return out, nil
 }
 
-// ParserPlanetes lit « 3:333:15, 2:100:4 » : coordonnées des planètes choisies. Texte vide = aucune.
-func ParserPlanetes(s string) (map[[3]int64]bool, error) {
-	out := map[[3]int64]bool{}
-	for _, part := range strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ';' || r == ' ' || r == '\n' }) {
-		mauvais := fmt.Errorf("coordonnées de planète invalides : %q (attendu G:S:P, par exemple 3:333:15)", part)
-		p := strings.Split(strings.Trim(part, "[]"), ":")
-		if len(p) != 3 {
-			return nil, mauvais
+// coordonnees lit « 3:333:15 » (ou « [3:333:15] ») : galaxie, système, position d'une planète.
+func coordonnees(s string) ([3]int64, bool) {
+	var c [3]int64
+	p := strings.Split(strings.Trim(strings.TrimSpace(s), "[]"), ":")
+	if len(p) != 3 {
+		return c, false
+	}
+	for i := range p {
+		n, err := strconv.ParseInt(strings.TrimSpace(p[i]), 10, 64)
+		if err != nil || n < 1 {
+			return c, false
 		}
-		var c [3]int64
-		for i := range p {
-			n, err := strconv.ParseInt(strings.TrimSpace(p[i]), 10, 64)
-			if err != nil || n < 1 {
-				return nil, mauvais
+		c[i] = n
+	}
+	return c, c[2] <= 16
+}
+
+func nombreAGarder(nom string, v any) (n int64, vide bool, err error) {
+	mauvais := fmt.Errorf("%s : nombre à garder invalide (%v), un nombre entier de 0 à %d ou la case vide", nom, v, QuantiteMax)
+	switch x := v.(type) {
+	case nil:
+		return 0, true, nil
+	case float64:
+		if x != float64(int64(x)) || x < 0 || x > QuantiteMax {
+			return 0, false, mauvais
+		}
+		return int64(x), false, nil
+	case string:
+		s := strings.NewReplacer(" ", "", ".", "", "\u00a0", "").Replace(x)
+		if s == "" {
+			return 0, true, nil
+		}
+		n, e := strconv.ParseInt(s, 10, 64)
+		if e != nil || n < 0 || n > QuantiteMax || strings.HasPrefix(s, "+") {
+			return 0, false, mauvais
+		}
+		return n, false, nil
+	}
+	return 0, false, mauvais
+}
+
+// ParserParPlanete lit le réglage « planète par planète » : un texte JSON
+// {"2:98:15": {"203": "1000", "210": 0}, "3:399:15": {}} qui donne, pour chaque planète choisie, le
+// nombre à garder de chaque type de vaisseau (identifiant en clé). Une case vide (ou absente) n'est
+// pas dans le résultat : ce type n'est jamais touché. Une planète sans aucune case est choisie mais
+// ne donne rien à ferrailler. Un texte vide ne choisit aucune planète.
+func ParserParPlanete(texte string) (map[[3]int64]map[ogame.ID]int64, error) {
+	out := map[[3]int64]map[ogame.ID]int64{}
+	if strings.TrimSpace(texte) == "" {
+		return out, nil
+	}
+	var brut map[string]map[string]any
+	if err := json.Unmarshal([]byte(texte), &brut); err != nil {
+		return nil, errors.New("réglage « planète par planète » illisible")
+	}
+	noms := map[string]Vaisseau{}
+	for _, v := range Vaisseaux {
+		noms[strconv.FormatInt(int64(v.ID), 10)] = v
+	}
+	for coord, cases := range brut {
+		c, ok := coordonnees(coord)
+		if !ok {
+			return nil, fmt.Errorf("coordonnées de planète invalides : %q (attendu G:S:P, par exemple 3:333:15)", coord)
+		}
+		regles := map[ogame.ID]int64{}
+		for id, val := range cases {
+			v, ok := noms[id]
+			if !ok {
+				return nil, fmt.Errorf("planète %s : type de vaisseau inconnu (%q)", coord, id)
 			}
-			c[i] = n
+			n, vide, err := nombreAGarder(fmt.Sprintf("planète %s, %s", coord, v.Nom), val)
+			if err != nil {
+				return nil, err
+			}
+			if !vide {
+				regles[v.ID] = n
+			}
 		}
-		if c[2] > 16 {
-			return nil, mauvais
-		}
-		out[c] = true
+		out[c] = regles
 	}
 	return out, nil
 }

@@ -20,6 +20,7 @@ type Parametres interface {
 	Actif(section string) bool
 	Entier(section, cle string) int
 	Texte(section, cle string) string
+	Booleen(section, cle string) bool
 }
 
 // Planete est une planète du joueur.
@@ -100,7 +101,7 @@ func (t *Tache) Lancer(done <-chan struct{}) {
 // signatureReglages résume les réglages qui décident de ce qui est ferraillé.
 func (t *Tache) signatureReglages() string {
 	var b strings.Builder
-	b.WriteString(t.param.Texte(Section, ClePlanetes))
+	fmt.Fprintf(&b, "%v|%s", t.param.Booleen(Section, CleToutes), t.param.Texte(Section, CleParPlanete))
 	for _, v := range Vaisseaux {
 		b.WriteString("|" + t.param.Texte(Section, CleGarder(v.ID)))
 	}
@@ -132,20 +133,18 @@ func (t *Tache) Controler() {
 		t.dire("Le robot dort : rien n'est ferraillé pendant le sommeil.")
 		return
 	}
-	choisies, err := ParserPlanetes(t.param.Texte(Section, ClePlanetes))
+	regles, err := t.regles()
 	if err != nil {
-		t.erreur("planetes", "Ferraillage : "+err.Error()+". La tâche ne fait rien.")
+		t.erreur("reglages", "Ferraillage : "+err.Error()+". La tâche ne fait rien.")
 		t.dire("Réglage invalide : " + err.Error())
 		return
 	}
-	garder, err := ParserGarder(func(cle string) string { return t.param.Texte(Section, cle) })
-	if err != nil {
-		t.erreur("garder", "Ferraillage : "+err.Error()+". La tâche ne fait rien.")
-		t.dire("Réglage invalide : " + err.Error())
-		return
-	}
-	if len(choisies) == 0 || len(garder) == 0 {
-		t.dire("Rien à faire : choisir au moins une planète et un nombre de vaisseaux à garder dans les réglages.")
+	if !regles.aQuelqueChose() {
+		if regles.Toutes {
+			t.dire("Rien à faire : mode « toutes les planètes » sans aucun nombre à garder dans les cases communes.")
+		} else {
+			t.dire("Rien à faire : choisir au moins une planète et un nombre de vaisseaux à garder dans les réglages.")
+		}
 		return
 	}
 	jeu := t.jeu()
@@ -156,9 +155,48 @@ func (t *Tache) Controler() {
 	if t.local().Before(t.prochaine) {
 		return
 	}
-	attente, msg := t.passe(jeu, choisies, garder)
+	attente, msg := t.passe(jeu, regles)
 	t.dire(msg)
 	t.prochaine = t.local().Add(attente)
+}
+
+// Regles dit ce qui doit rester sur chaque planète.
+type Regles struct {
+	Toutes     bool                            // oui : Commun vaut pour toutes les planètes du compte
+	Commun     map[ogame.ID]int64              // cases communes (mode « toutes les planètes »)
+	ParPlanete map[[3]int64]map[ogame.ID]int64 // cases de chaque planète choisie (mode « planète par planète »)
+}
+
+// pour donne les nombres à garder sur une planète ; ok=false si la planète n'est pas concernée.
+func (r Regles) pour(p Planete) (map[ogame.ID]int64, bool) {
+	if r.Toutes {
+		return r.Commun, true
+	}
+	g, ok := r.ParPlanete[p.cle()]
+	return g, ok
+}
+
+func (r Regles) aQuelqueChose() bool {
+	if r.Toutes {
+		return len(r.Commun) > 0
+	}
+	for _, g := range r.ParPlanete {
+		if len(g) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func (t *Tache) regles() (Regles, error) {
+	r := Regles{Toutes: t.param.Booleen(Section, CleToutes)}
+	var err error
+	if r.Toutes {
+		r.Commun, err = ParserGarder(func(cle string) string { return t.param.Texte(Section, cle) })
+	} else {
+		r.ParPlanete, err = ParserParPlanete(t.param.Texte(Section, CleParPlanete))
+	}
+	return r, err
 }
 
 // intervalleAlea tire un délai entre les deux bornes réglées (en minutes).
@@ -204,7 +242,7 @@ func detail(plan map[ogame.ID]int64) string {
 }
 
 // passe fait un passage. Elle renvoie le délai avant le prochain et un message.
-func (t *Tache) passe(jeu Jeu, choisies map[[3]int64]bool, garder map[ogame.ID]int64) (time.Duration, string) {
+func (t *Tache) passe(jeu Jeu, regles Regles) (time.Duration, string) {
 	planetes, err := jeu.Planetes()
 	if err != nil {
 		t.erreur("planetes-jeu", "Ferraillage : liste des planètes illisible ("+err.Error()+").")
@@ -214,7 +252,7 @@ func (t *Tache) passe(jeu Jeu, choisies map[[3]int64]bool, garder map[ogame.ID]i
 	for _, p := range planetes {
 		connues[p.cle()] = true
 	}
-	for c := range choisies {
+	for c := range regles.ParPlanete {
 		if !connues[c] {
 			t.erreur(fmt.Sprintf("inconnue%v", c), fmt.Sprintf("Ferraillage : [%d:%d:%d] n'est pas une planète du compte : ignorée.", c[0], c[1], c[2]))
 		}
@@ -225,7 +263,8 @@ func (t *Tache) passe(jeu Jeu, choisies map[[3]int64]bool, garder map[ogame.ID]i
 		lignes       []string
 	)
 	for _, p := range planetes {
-		if !choisies[p.cle()] {
+		garder, concernee := regles.pour(p)
+		if !concernee || len(garder) == 0 {
 			continue
 		}
 		if t.arret() {

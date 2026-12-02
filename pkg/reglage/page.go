@@ -77,6 +77,20 @@ const page = `<!doctype html>
  .choix-scan select:disabled{opacity:.7}
  .scan-carte .sous{color:var(--doux);font-size:.9rem;display:block}
  #scan_etat.ko{color:var(--rouge)}#scan_etat.ok{color:var(--vert)}
+ .grille-barre{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 12px}
+ .grille-barre select{flex:1 1 260px;width:auto}
+ .grille-barre input[type=text]{flex:0 1 190px;width:auto}
+ button.sec{min-height:44px;padding:9px 16px;border:1px solid var(--bord);border-radius:8px;background:var(--fond);color:var(--texte);font-size:.95rem;cursor:pointer}
+ button.sec:hover:not(:disabled){background:#1f2c42}
+ button.sec:disabled{opacity:.5;cursor:not-allowed}
+ .grille-planete{background:var(--fond);border:1px solid var(--bord);border-radius:10px;padding:12px 14px;margin-bottom:12px}
+ .grille-entete{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;margin-bottom:10px}
+ .grille-entete b{font-size:1rem}
+ .grille-cases{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px 14px}
+ .grille-cases label{display:block;font-size:.85rem;color:var(--doux);margin-bottom:3px}
+ .grille-vide{color:var(--doux);padding:6px 0}
+ .grille-etat{color:var(--ambre);font-size:.9rem;margin-top:6px}
+ .grille.inactive .grille-corps{opacity:.55}
  .barre{position:fixed;left:0;right:0;bottom:0;z-index:10;background:#1d2b44;border-top:1px solid var(--bord)}
  .barre-in{max-width:1320px;margin:0 auto;padding:12px 24px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
  .barre b{display:block}
@@ -144,6 +158,7 @@ function idc(s, c){ return 'c_' + s.cle + '_' + c.cle; }
 
 // ---------- champs ----------
 function champ(s, c, v){
+  if (c.position === 'grille_vaisseaux' && c.type === 'texte') return grille(s, c, v);
   const id = idc(s, c), w = el('div', 'champ' + (c.type === 'booleen' ? ' bool' : ''));
   w.id = 'w_' + id;
   const i = el('input'); i.id = id;
@@ -164,9 +179,101 @@ function champ(s, c, v){
   return w;
 }
 
+
+// ---------- grille « planètes choisies et cases à garder » (ferraillage) ----------
+function grille(s, c, v){
+  const id = idc(s, c), w = el('div', 'champ grille'); w.id = 'w_' + id;
+  const h = el('input'); h.type = 'hidden'; h.id = id; h.value = v;
+  const lab = el('div', '', c.libelle); lab.style.fontWeight = '700'; lab.style.marginBottom = '6px';
+  const types = s.champs.filter(x => x.cle.indexOf('garder_') === 0).map(x => ({id: x.cle.slice(7), nom: x.libelle.replace(/ à garder$/, '')}));
+  let etat = {};
+  try {
+    const j = JSON.parse(v || '{}');
+    if (j && typeof j === 'object' && !Array.isArray(j)) Object.keys(j).forEach(k => {
+      etat[k] = {};
+      const m = j[k] && typeof j[k] === 'object' ? j[k] : {};
+      Object.keys(m).forEach(t => { if (m[t] !== null && m[t] !== undefined) etat[k][t] = String(m[t]); });
+    });
+  } catch (_) {}
+  const corps = el('div', 'grille-corps'), liste = el('div'), etatTxt = el('div', 'grille-etat'); etatTxt.setAttribute('role', 'status');
+  function nomDe(coord){ const x = scan.celestes.find(y => !y.lune && y.coord === coord); return x ? x.nom : 'Planète'; }
+  function ecrire(){
+    const out = {};
+    Object.keys(etat).forEach(k => { out[k] = {}; Object.keys(etat[k]).forEach(t => { if (String(etat[k][t]).trim() !== '') out[k][t] = String(etat[k][t]).trim(); }); });
+    h.value = Object.keys(out).length ? JSON.stringify(out) : '';
+    h.dispatchEvent(new Event('input', {bubbles: true}));
+  }
+  function ordre(a, b){ const x = a.split(':').map(Number), y = b.split(':').map(Number); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] - y[i]; return 0; }
+  function ajouter(coord){ if (!etat[coord]) { etat[coord] = {}; return true; } return false; }
+  function rendu(){
+    liste.textContent = '';
+    const ks = Object.keys(etat).sort(ordre);
+    if (!ks.length) liste.append(el('div', 'grille-vide', 'Aucune planète choisie : rien ne sera ferraillé.'));
+    ks.forEach(coord => {
+      const carte = el('div', 'grille-planete'), tete = el('div', 'grille-entete');
+      tete.append(el('b', '', nomDe(coord) + ' — ' + coord));
+      const act = el('div'); act.style.display = 'flex'; act.style.gap = '8px'; act.style.flexWrap = 'wrap';
+      const cp = el('button', 'sec', 'Copier ces cases sur toutes les planètes choisies'); cp.type = 'button';
+      cp.addEventListener('click', () => { Object.keys(etat).forEach(k => { if (k !== coord) etat[k] = Object.assign({}, etat[coord]); }); rendu(); ecrire(); });
+      const rt = el('button', 'sec', 'Retirer'); rt.type = 'button'; rt.setAttribute('aria-label', 'Retirer la planète ' + coord);
+      rt.addEventListener('click', () => { delete etat[coord]; rendu(); ecrire(); });
+      act.append(cp, rt); tete.append(act); carte.append(tete);
+      const cases = el('div', 'grille-cases');
+      types.forEach(t => {
+        const d = el('div'), l = el('label', '', t.nom + ' à garder'), i = el('input');
+        const iid = id + '_' + coord.replace(/:/g, '_') + '_' + t.id; i.id = iid; l.htmlFor = iid;
+        i.type = 'text'; i.inputMode = 'numeric'; i.maxLength = 12; i.placeholder = 'vide = jamais touché';
+        i.value = etat[coord][t.id] || '';
+        i.addEventListener('input', () => { etat[coord][t.id] = i.value; ecrire(); });
+        d.append(l, i); cases.append(d);
+      });
+      carte.append(cases); liste.append(carte);
+    });
+  }
+  const barre = el('div', 'grille-barre');
+  const sel = el('select', 'scan-choix'); sel.id = id + '_scan'; sel.dataset.sec = s.cle; sel.dataset.champ = c.cle;
+  sel.setAttribute('aria-label', 'Ajouter une planète depuis le scan');
+  sel.addEventListener('change', () => {
+    const x = sel.options[sel.selectedIndex] && sel.options[sel.selectedIndex].x; sel.selectedIndex = 0;
+    if (x && ajouter(x.coord)) { rendu(); ecrire(); }
+  });
+  remplirChoix(sel, c);
+  const tous = el('button', 'sec', 'Ajouter toutes mes planètes'); tous.type = 'button'; tous.id = id + '_tous';
+  tous.addEventListener('click', () => {
+    const l = scan.celestes.filter(x => !x.lune);
+    if (!l.length) { etatTxt.textContent = 'Aucun scan : cliquez d\'abord sur « Scanner mes planètes ».'; return; }
+    etatTxt.textContent = ''; let n = 0; l.forEach(x => { if (ajouter(x.coord)) n++; });
+    if (n) { rendu(); ecrire(); }
+  });
+  const saisie = el('input'); saisie.type = 'text'; saisie.placeholder = 'ou G:S:P à la main'; saisie.maxLength = 12; saisie.setAttribute('aria-label', 'Ajouter une planète à la main (G:S:P)');
+  const ok = el('button', 'sec', 'Ajouter'); ok.type = 'button';
+  ok.addEventListener('click', () => {
+    const m = /^\s*\[?(\d+):(\d+):(\d+)\]?\s*$/.exec(saisie.value);
+    if (!m || Number(m[1]) < 1 || Number(m[2]) < 1 || Number(m[3]) < 1 || Number(m[3]) > 16) { etatTxt.textContent = 'Coordonnées invalides : attendu G:S:P, par exemple 3:333:15.'; return; }
+    etatTxt.textContent = ''; if (ajouter(Number(m[1]) + ':' + Number(m[2]) + ':' + Number(m[3]))) { rendu(); ecrire(); } saisie.value = '';
+  });
+  barre.append(sel, tous, saisie, ok);
+  corps.append(barre, liste, etatTxt);
+  if (c.aide) { const a = el('div', 'aide', c.aide); a.id = id + '_aide'; corps.append(a); }
+  const err = el('div', 'err'); err.id = id + '_err'; err.hidden = true;
+  rendu(); w.append(h, lab, corps, err);
+  return w;
+}
+function majGrilles(){
+  sections.forEach(s => {
+    const sw = $(idc(s, {cle: 'toutes_planetes'}));
+    document.querySelectorAll('#rub_' + s.cle + ' .grille').forEach(g => {
+      const off = !!(sw && sw.checked);
+      g.classList.toggle('inactive', off);
+      g.querySelectorAll('.grille-corps input, .grille-corps select, .grille-corps button').forEach(e => { e.disabled = off || (e.classList.contains('scan-choix') && e.options.length < 2); });
+      g.querySelector('.grille-etat').textContent = off ? "Interrupteur « Toutes les planètes » allumé : cette grille n'est pas utilisée." : '';
+    });
+  });
+}
+
 // ---------- choix dans le scan des planètes ----------
-function sansLune(c){ return c.position === 'planete' || c.position === 'liste_planetes'; }
-function estListe(c){ return c.position === 'liste_planetes' || c.position === 'liste_celestes'; }
+function sansLune(c){ return c.position === 'planete' || c.position === 'liste_planetes' || c.position === 'grille_vaisseaux'; }
+function estListe(c){ return c.position === 'liste_planetes' || c.position === 'liste_celestes' || c.position === 'grille_vaisseaux'; }
 function etiquette(x){ return (x.lune ? x.nom + ' (lune)' : x.nom) + ' — ' + x.coord; }
 function texteChoix(c, x){ return c.position === 'celeste_suffixe' || c.position === 'liste_celestes' ? x.coord + (x.lune ? ' lune' : '') : x.coord; }
 function choixScan(s, c, champ){
@@ -209,6 +316,7 @@ function majChoix(){
     const s = sections.find(v => v.cle === sel.dataset.sec), c = s && s.champs.find(v => v.cle === sel.dataset.champ);
     if (c) remplirChoix(sel, c);
   });
+  majGrilles();
 }
 function dateScan(iso){
   const d = new Date(iso); if (isNaN(d)) return '';
@@ -336,6 +444,7 @@ function modifs(){
   return res;
 }
 function majEtats(){
+  majGrilles();
   const m = modifs();
   sections.forEach(s => {
     const on = $(idc(s, {cle: 'actif'})).checked, e = $('etat_' + s.cle), n = m.parRub[s.cle] || 0;

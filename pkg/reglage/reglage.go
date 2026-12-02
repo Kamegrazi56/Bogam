@@ -62,6 +62,10 @@ const (
 	PosCelesteCase    = "celeste_case"    // « 3:190:15 » ; une lune coche en plus la case CaseLune
 	PosListePlanetes  = "liste_planetes"  // planètes séparées par des virgules : « 3:333:15, 2:100:4 »
 	PosListeCelestes  = "liste_celestes"  // planètes ou lunes séparées par « ; » : « 5:63:8 ; 5:64:8 lune »
+	// PosGrilleVaisseaux : planètes choisies et, pour chacune, le nombre de vaisseaux à garder par type.
+	// Le texte est du JSON {"2:98:15": {"203": "1000"}} ; la page l'affiche comme une grille (les
+	// types de vaisseaux sont ceux des champs « garder_<id> » de la même section).
+	PosGrilleVaisseaux = "grille_vaisseaux"
 )
 
 // Section décrit une tâche du robot et ses réglages.

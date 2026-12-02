@@ -2,6 +2,7 @@ package ferraillage
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/alaingilbert/ogame/pkg/ogame"
@@ -29,16 +30,33 @@ func TestParserGarderRefuseLesMauvaisesValeurs(t *testing.T) {
 	}
 }
 
-func TestParserPlanetes(t *testing.T) {
-	p, err := ParserPlanetes("3:333:15, [2:100:4]; 1:1:1")
-	if err != nil || len(p) != 3 || !p[[3]int64{3, 333, 15}] || !p[[3]int64{2, 100, 4}] {
+func TestParserParPlanete(t *testing.T) {
+	p, err := ParserParPlanete(`{"3:333:15":{"203":"1 000","210":0,"219":""},"2:100:4":{}, "[1:1:1]":{"204":12}}`)
+	if err != nil || len(p) != 3 {
 		t.Fatalf("%v %v", p, err)
 	}
-	if p, err := ParserPlanetes("  "); err != nil || len(p) != 0 {
+	a := p[[3]int64{3, 333, 15}]
+	if len(a) != 2 || a[203] != 1000 || a[210] != 0 {
+		t.Errorf("%v", a)
+	}
+	if v, ok := p[[3]int64{2, 100, 4}]; !ok || len(v) != 0 {
+		t.Errorf("planète sans case : %v %v", v, ok)
+	}
+	if p[[3]int64{1, 1, 1}][204] != 12 {
+		t.Error("nombre non lu")
+	}
+	if p, err := ParserParPlanete("  "); err != nil || len(p) != 0 {
 		t.Errorf("texte vide : %v %v", p, err)
 	}
-	for _, mauvais := range []string{"3:333", "3:333:17", "a:b:c", "0:1:1"} {
-		if _, err := ParserPlanetes(mauvais); err == nil {
+}
+
+func TestParserParPlaneteRefuseLesMauvaisesValeurs(t *testing.T) {
+	for _, mauvais := range []string{
+		`pas du json`, `[]`, `{"3:333":{}}`, `{"3:333:17":{}}`, `{"a:b:c":{}}`, `{"0:1:1":{}}`,
+		`{"1:1:1":{"999":"1"}}`, `{"1:1:1":{"203":"abc"}}`, `{"1:1:1":{"203":"-1"}}`, `{"1:1:1":{"203":1.5}}`,
+		`{"1:1:1":{"203":1000000000}}`, `{"1:1:1":{"203":true}}`, `{"1:1:1":"x"}`,
+	} {
+		if _, err := ParserParPlanete(mauvais); err == nil {
 			t.Errorf("%q accepté", mauvais)
 		}
 	}
@@ -100,6 +118,9 @@ func TestClesConcordentAvecLeCatalogue(t *testing.T) {
 	}
 	for _, v := range Vaisseaux {
 		c := dansCatalogue[CleGarder(v.ID)]
+		if !strings.HasPrefix(c.Libelle, v.Nom+" à garder") {
+			t.Errorf("%s : libellé %q inattendu (la page en tire le nom du vaisseau)", v.Nom, c.Libelle)
+		}
 		if c.Type != reglage.Texte || c.Defaut != "" {
 			t.Errorf("%s : doit être un texte vide par défaut (case vide = jamais touché)", v.Nom)
 		}
@@ -119,7 +140,10 @@ func TestReglagesParDefautNeFerraillentRien(t *testing.T) {
 	if err != nil || len(g) != 0 {
 		t.Errorf("%v %v", g, err)
 	}
-	if p, err := ParserPlanetes(r.Texte(Section, ClePlanetes)); err != nil || len(p) != 0 {
+	if r.Booleen(Section, CleToutes) {
+		t.Error("mode « toutes les planètes » allumé par défaut")
+	}
+	if p, err := ParserParPlanete(r.Texte(Section, CleParPlanete)); err != nil || len(p) != 0 {
 		t.Errorf("%v %v", p, err)
 	}
 }

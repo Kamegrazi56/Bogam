@@ -331,18 +331,18 @@ func TestRecherchesDuCatalogue(t *testing.T) {
 // dans le catalogue, être des textes, et la case « lune » citée doit exister dans la même section.
 func TestChampsPositionDuCatalogue(t *testing.T) {
 	attendus := map[string]string{
-		"decouverte/origine":    PosPlanete,
-		"farm/origine":          PosPlanete,
-		"farm/exclure":          PosListePlanetes,
-		"colonisation/origine":  PosPlanete,
-		"defense/destination":   PosCelesteSuffixe,
-		"batiments/exclure":     PosListePlanetes,
-		"formes_de_vie/exclure": PosListePlanetes,
-		"cargos/cible":          PosCelesteCase,
-		"cargos/exclure":        PosListePlanetes,
-		"ferraillage/planetes":  PosListePlanetes,
-		"expeditions/origines":  PosListeCelestes,
-		"recherches/planete":    PosPlanete,
+		"decouverte/origine":      PosPlanete,
+		"farm/origine":            PosPlanete,
+		"farm/exclure":            PosListePlanetes,
+		"colonisation/origine":    PosPlanete,
+		"defense/destination":     PosCelesteSuffixe,
+		"batiments/exclure":       PosListePlanetes,
+		"formes_de_vie/exclure":   PosListePlanetes,
+		"cargos/cible":            PosCelesteCase,
+		"cargos/exclure":          PosListePlanetes,
+		"ferraillage/par_planete": PosGrilleVaisseaux,
+		"expeditions/origines":    PosListeCelestes,
+		"recherches/planete":      PosPlanete,
 	}
 	vus := 0
 	for _, s := range Catalogue() {
@@ -377,7 +377,7 @@ func TestChampsPositionDuCatalogue(t *testing.T) {
 }
 
 func TestPageProposeLeScan(t *testing.T) {
-	for _, m := range []string{"/reglage/scan", "scan_go", "choixScan", "celeste_case", "liste_celestes"} {
+	for _, m := range []string{"/reglage/scan", "scan_go", "choixScan", "celeste_case", "liste_celestes", "grille_vaisseaux", "majGrilles"} {
 		if !strings.Contains(string(pageHTML), m) {
 			t.Errorf("page sans %q", m)
 		}

@@ -102,11 +102,10 @@ func presentationPage() presentation {
 				},
 			},
 			"ferraillage": {
-				Consequences: "Définitif : un vaisseau ferraillé est perdu et ne rend qu'une partie de son coût. Rien n'est ferraillé tant qu'aucune planète n'est choisie. Une case vide = ce type n'est jamais touché ; 0 = tous sont ferraillés.",
+				Consequences: "Définitif : un vaisseau ferraillé est perdu et ne rend qu'une partie de son coût. Rien n'est ferraillé tant qu'aucune planète n'est concernée. Une case vide = ce type n'est jamais touché ; 0 = tous sont ferraillés.",
 				Groupes: []groupe{
-					{Titre: "Planètes concernées", Cles: []string{"planetes"}},
-					{Titre: "Vaisseaux civils à garder", Cles: []string{"garder_202", "garder_203", "garder_208", "garder_209", "garder_210", "garder_212", "garder_217", "garder_219"}},
-					{Titre: "Vaisseaux de combat à garder", Cles: []string{"garder_204", "garder_205", "garder_206", "garder_207", "garder_211", "garder_213", "garder_214", "garder_215", "garder_218"}},
+					{Titre: "Mode « toutes les planètes » : mêmes cases partout", Note: "Allumez l'interrupteur pour que toutes vos planètes (jamais les lunes) aient les mêmes cases. Les cases ci-dessous ne servent que dans ce mode.", Cles: []string{"toutes_planetes", "garder_202", "garder_203", "garder_208", "garder_209", "garder_210", "garder_212", "garder_217", "garder_219", "garder_204", "garder_205", "garder_206", "garder_207", "garder_211", "garder_213", "garder_214", "garder_215", "garder_218"}},
+					{Titre: "Mode « planète par planète »", Note: "Interrupteur « Toutes les planètes » éteint : choisissez vos planètes et remplissez les cases de chacune.", Cles: []string{"par_planete"}},
 					{Titre: rythme, Cles: []string{"intervalle_min", "intervalle_max"}},
 				},
 			},

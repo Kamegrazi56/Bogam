@@ -10,14 +10,16 @@ import (
 )
 
 type param struct {
-	actif   bool
-	entiers map[string]int
-	textes  map[string]string
+	actif    bool
+	entiers  map[string]int
+	textes   map[string]string
+	booleens map[string]bool
 }
 
 func (p *param) Actif(string) bool          { return p.actif }
 func (p *param) Entier(_, cle string) int   { return p.entiers[cle] }
 func (p *param) Texte(_, cle string) string { return p.textes[cle] }
+func (p *param) Booleen(_, cle string) bool { return p.booleens[cle] }
 
 type ferraillage struct {
 	sur  Planete
@@ -79,8 +81,8 @@ func nouvelle(p *param, jeu *jeuFaux, dort func() bool) (*Tache, *time.Time) {
 }
 
 func reglages() *param {
-	return &param{actif: true, entiers: map[string]int{CleIntervalleMin: 30, CleIntervalleMax: 30},
-		textes: map[string]string{ClePlanetes: "1:1:1", "garder_203": "100", "garder_210": "0"}}
+	return &param{actif: true, entiers: map[string]int{CleIntervalleMin: 30, CleIntervalleMax: 30}, booleens: map[string]bool{},
+		textes: map[string]string{CleParPlanete: `{"1:1:1":{"203":"100","210":"0"}}`}}
 }
 
 func nouveauJeu() *jeuFaux {
@@ -140,14 +142,17 @@ func TestAttendLIntervalleEntreDeuxPassages(t *testing.T) {
 func TestRienSiEteinteSansPlaneteSansNombreOuEnSommeil(t *testing.T) {
 	cas := map[string]func(*param) (func() bool, *param){
 		"éteinte":      func(p *param) (func() bool, *param) { p.actif = false; return nil, p },
-		"sans planète": func(p *param) (func() bool, *param) { p.textes[ClePlanetes] = ""; return nil, p },
+		"sans planète": func(p *param) (func() bool, *param) { p.textes[CleParPlanete] = ""; return nil, p },
 		"sans nombre": func(p *param) (func() bool, *param) {
-			p.textes["garder_203"], p.textes["garder_210"] = "", ""
+			p.textes[CleParPlanete] = `{"1:1:1":{"203":"","210":""}}`
 			return nil, p
 		},
-		"sommeil":          func(p *param) (func() bool, *param) { return func() bool { return true }, p },
-		"nombre invalide":  func(p *param) (func() bool, *param) { p.textes["garder_203"] = "beaucoup"; return nil, p },
-		"planète invalide": func(p *param) (func() bool, *param) { p.textes[ClePlanetes] = "1:1"; return nil, p },
+		"sommeil": func(p *param) (func() bool, *param) { return func() bool { return true }, p },
+		"nombre invalide": func(p *param) (func() bool, *param) {
+			p.textes[CleParPlanete] = `{"1:1:1":{"203":"beaucoup"}}`
+			return nil, p
+		},
+		"planète invalide": func(p *param) (func() bool, *param) { p.textes[CleParPlanete] = `{"1:1":{"203":"1"}}`; return nil, p },
 	}
 	for nom, f := range cas {
 		jeu := nouveauJeu()
@@ -186,7 +191,7 @@ func TestRefusDuJeuStoppeApresTroisEchecs(t *testing.T) {
 	}
 	jeu.refuser = true
 	p := reglages()
-	p.textes[ClePlanetes] = "1:1:1, 1:2:2, 1:3:3, 1:4:4, 1:5:5"
+	p.textes[CleParPlanete] = `{"1:1:1":{"203":"100"},"1:2:2":{"203":"100"},"1:3:3":{"203":"100"},"1:4:4":{"203":"100"},"1:5:5":{"203":"100"}}`
 	tache, _ := nouvelle(p, jeu, nil)
 	tache.Controler()
 	if jeu.lectures != 3 {
@@ -201,7 +206,7 @@ func TestSuspensionSiLeJeuPrendTropPuisReprise(t *testing.T) {
 	jeu := nouveauJeu()
 	jeu.prendreTrop = true
 	p := reglages()
-	p.textes[ClePlanetes] = "1:1:1, 1:2:2"
+	p.textes[CleParPlanete] = `{"1:1:1":{"203":"100","210":"0"},"1:2:2":{"203":"100","210":"0"}}`
 	tache, now := nouvelle(p, jeu, nil)
 	tache.Controler()
 	if tache.suspendu == "" {
@@ -218,17 +223,75 @@ func TestSuspensionSiLeJeuPrendTropPuisReprise(t *testing.T) {
 		t.Errorf("%d ferraillages, %q", len(jeu.faits), tache.message)
 	}
 	// Réglages changés : la tâche reprend.
-	p.textes["garder_203"] = "50"
+	p.textes[CleParPlanete] = `{"1:1:1":{"203":"50","210":"0"},"1:2:2":{"203":"100","210":"0"}}`
 	tache.Controler()
 	if tache.suspendu != "" || len(jeu.faits) < 2 {
 		t.Errorf("pas de reprise : %q, %d ferraillages", tache.suspendu, len(jeu.faits))
 	}
 }
 
+func TestChaquePlaneteAvecSesPropresCases(t *testing.T) {
+	jeu := nouveauJeu()
+	p := reglages()
+	p.textes[CleParPlanete] = `{"1:1:1":{"203":"100"},"1:2:2":{"203":"800","210":"10"}}`
+	tache, _ := nouvelle(p, jeu, nil)
+	tache.Controler()
+	if len(jeu.faits) != 2 {
+		t.Fatalf("%d ferraillages", len(jeu.faits))
+	}
+	for _, f := range jeu.faits {
+		switch f.sur.ID {
+		case 1:
+			if f.plan[203] != 400 || len(f.plan) != 1 {
+				t.Errorf("planète 1 : %v", f.plan)
+			}
+		case 2:
+			if f.plan[203] != 100 || f.plan[210] != 60 || len(f.plan) != 2 {
+				t.Errorf("planète 2 : %v", f.plan)
+			}
+		}
+	}
+}
+
+func TestModeToutesLesPlanetesMemesCasesPartout(t *testing.T) {
+	jeu := nouveauJeu()
+	p := reglages()
+	p.booleens[CleToutes] = true
+	p.textes[CleParPlanete] = `{"1:1:1":{"203":"0"}}` // ignoré dans ce mode
+	p.textes["garder_203"] = "200"
+	tache, _ := nouvelle(p, jeu, nil)
+	tache.Controler()
+	if len(jeu.faits) != 2 {
+		t.Fatalf("%d ferraillages", len(jeu.faits))
+	}
+	for _, f := range jeu.faits {
+		if len(f.plan) != 1 {
+			t.Errorf("%v", f.plan)
+		}
+		if f.sur.ID == 1 && f.plan[203] != 300 || f.sur.ID == 2 && f.plan[203] != 700 {
+			t.Errorf("planète %d : %v", f.sur.ID, f.plan)
+		}
+	}
+	if jeu.vaisseaux[1][218] != 2 || jeu.vaisseaux[1][210] != 40 {
+		t.Error("un type sans nombre à garder a été touché")
+	}
+}
+
+func TestModeToutesLesPlanetesSansCasesNeFaitRien(t *testing.T) {
+	jeu := nouveauJeu()
+	p := reglages()
+	p.booleens[CleToutes] = true // cases communes toutes vides ; le réglage par planète ne compte pas
+	tache, _ := nouvelle(p, jeu, nil)
+	tache.Controler()
+	if len(jeu.faits) != 0 || jeu.lectures != 0 {
+		t.Error("le jeu a été touché")
+	}
+}
+
 func TestPlaneteInconnueIgnoree(t *testing.T) {
 	jeu := nouveauJeu()
 	p := reglages()
-	p.textes[ClePlanetes] = "9:9:9"
+	p.textes[CleParPlanete] = `{"9:9:9":{"203":"1"}}`
 	tache, _ := nouvelle(p, jeu, nil)
 	tache.Controler()
 	if len(jeu.faits) != 0 || jeu.lectures != 0 {
