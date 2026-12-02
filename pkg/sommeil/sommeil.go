@@ -1,7 +1,8 @@
 // Package sommeil : tâche « Sommeil » de Bogam, sur le modèle de la section SleepMode de TBot.
-// Entre l'heure du coucher et l'heure du réveil (heure du serveur de jeu), le robot est
-// « endormi » (mêmes heures tous les jours, ou des heures propres à chaque jour de la semaine,
-// avec une variation au hasard de quelques minutes : voir horaire.go) : les autres tâches doivent lui demander Dort() et ne rien faire s'il dort.
+// Le robot est éveillé pendant les plages d'heures réglées pour chaque jour de la semaine
+// (heure du serveur de jeu, avec une variation au hasard de quelques minutes : voir horaire.go)
+// et « endormi » le reste du temps : les autres tâches doivent lui demander Dort() et ne rien
+// faire s'il dort.
 // Si l'option « ne pas dormir si des flottes sont en vol » est allumée, le robot attend
 // le retour des flottes qui rentreraient pendant le sommeil avant de s'endormir.
 //
@@ -25,8 +26,6 @@ import (
 // Clés de la section dans l'onglet Réglage (voir pkg/reglage/catalogue.go).
 const (
 	Section      = "sommeil"
-	CleCoucher   = "coucher"
-	CleReveil    = "reveil"
 	ClePasSiVols = "pas_si_flottes"
 )
 
@@ -42,34 +41,6 @@ type Parametres interface {
 type Jeu interface {
 	HeureServeur() (time.Time, error)
 	Flottes() ([]ogame.Fleet, error)
-}
-
-// Plage est le rythme d'une journée, en minutes depuis minuit : éveillé du réveil au coucher
-// (le coucher peut tomber après minuit), endormi le reste du temps.
-type Plage struct{ Coucher, Reveil int }
-
-// LirePlage transforme deux heures « HH:MM » en plage. Les deux heures doivent être différentes.
-func LirePlage(coucher, reveil string) (Plage, error) {
-	c, err := minutes(coucher)
-	if err != nil {
-		return Plage{}, fmt.Errorf("heure du coucher invalide : %q", coucher)
-	}
-	r, err := minutes(reveil)
-	if err != nil {
-		return Plage{}, fmt.Errorf("heure du réveil invalide : %q", reveil)
-	}
-	if c == r {
-		return Plage{}, fmt.Errorf("le coucher et le réveil doivent être à des heures différentes (%s)", coucher)
-	}
-	return Plage{c, r}, nil
-}
-
-func minutes(hhmm string) (int, error) {
-	t, err := time.Parse("15:04", hhmm)
-	if err != nil {
-		return 0, err
-	}
-	return t.Hour()*60 + t.Minute(), nil
 }
 
 // FlottesBloquantes compte les flottes qui seraient de retour (ou arrivées, pour Stationner)

@@ -11,7 +11,6 @@ import (
 
 // Réglages de l'horaire (section « sommeil » de l'onglet Réglage).
 const (
-	CleParJour   = "par_jour"      // oui : le planning de la semaine remplace les deux heures « tous les jours »
 	CleSemaine   = "semaine"       // planning de la semaine : plages d'éveil de chaque jour (voir pkg/semaine)
 	CleVariaMin  = "variation_min" // variation au hasard, minimum (minutes)
 	CleVariaMax  = "variation_max" // variation au hasard, maximum (minutes)
@@ -30,25 +29,14 @@ type Horaire struct {
 // jourIndex : numéro du jour (0 = lundi … 6 = dimanche) d'un time.Weekday.
 func jourIndex(w time.Weekday) int { return (int(w) + 6) % 7 }
 
-// LireHoraire lit l'horaire dans les réglages. Sans « par_jour », les deux heures « tous les jours »
-// (réveil -> coucher) valent pour toute la semaine.
+// LireHoraire lit l'horaire dans les réglages : la grille de la semaine et la variation au hasard.
 func LireHoraire(p Parametres) (Horaire, error) {
 	var h Horaire
-	if p.Booleen(Section, CleParJour) {
-		sem, err := semaine.Lire(p.Texte(Section, CleSemaine))
-		if err != nil {
-			return Horaire{}, err
-		}
-		h.Jours = sem
-	} else {
-		pl, err := LirePlage(p.Texte(Section, CleCoucher), p.Texte(Section, CleReveil))
-		if err != nil {
-			return Horaire{}, err
-		}
-		for n := range h.Jours {
-			h.Jours[n] = []semaine.Tranche{{Debut: pl.Reveil, Fin: pl.Coucher}}
-		}
+	sem, err := semaine.Lire(p.Texte(Section, CleSemaine))
+	if err != nil {
+		return Horaire{}, err
 	}
+	h.Jours = sem
 	h.VarMin, h.VarMax = p.Entier(Section, CleVariaMin), p.Entier(Section, CleVariaMax)
 	if h.VarMin < 0 || h.VarMax > MaxVariation || h.VarMin > h.VarMax {
 		return Horaire{}, fmt.Errorf("variation invalide : de %d à %d minutes (de 0 à %d, le minimum ne dépasse pas le maximum)", h.VarMin, h.VarMax, MaxVariation)

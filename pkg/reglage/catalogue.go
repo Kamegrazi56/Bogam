@@ -8,7 +8,7 @@ package reglage
 // s'enregistre mais le robot ne fait rien : la page le dit clairement.
 func Catalogue() []Section {
 	return []Section{
-		{Cle: "sommeil", Titre: "Sommeil", Description: "Heures où le robot ne fait rien. Les heures sont celles du serveur de jeu.", Disponible: true, Champs: sommeil()},
+		{Cle: "sommeil", Titre: "Sommeil", Description: "Heures où le robot est éveillé, jour par jour, sur une grille de la semaine ; le reste du temps il ne fait rien. Les heures sont celles du serveur de jeu.", Disponible: true, Champs: sommeil()},
 		{Cle: "batiments", Titre: "Construction des bâtiments", Description: "Mines et bâtiments, montés un par un jusqu'aux niveaux maximum choisis. Dépense de vraies ressources. Mettre 0 pour ne pas construire un bâtiment.", Disponible: true, Champs: batiments()},
 		{Cle: "centre_controle", Titre: "Centre de contrôle (Scanner d'IA)", Description: "Les 7 bâtiments de l'onglet « Centre de contrôle » de la page Scanner d'IA, développés planète par planète jusqu'aux niveaux maximum choisis (le moins cher d'abord, un seul lancement à la fois par planète). Dépense de vraies ressources. Mettre 0 pour ne pas développer un bâtiment.", Disponible: true, Champs: centreControle()},
 		{Cle: "recherches", Titre: "Recherches", Description: "Recherches lancées une par une jusqu'aux niveaux maximum choisis, sur la planète choisie (sinon celle au plus gros laboratoire). Dépense de vraies ressources. Mettre 0 pour ne pas lancer une recherche.", Disponible: true, Champs: recherches()},
@@ -326,19 +326,16 @@ func ferraillage() []Champ {
 	)
 }
 
-// semaineParDefaut : tous les jours éveillé de 07:05 à 23:15 (écrit comme la grille de la page l'enregistre).
+// semaineParDefaut : tous les jours éveillé de 07:05 à 23:15, comme le réglage d'origine du Sommeil (écrit comme la grille de la page l'enregistre).
 const semaineParDefaut = `{"lun":[{"start":"07:05","end":"23:15"}],"mar":[{"start":"07:05","end":"23:15"}],"mer":[{"start":"07:05","end":"23:15"}],"jeu":[{"start":"07:05","end":"23:15"}],"ven":[{"start":"07:05","end":"23:15"}],"sam":[{"start":"07:05","end":"23:15"}],"dim":[{"start":"07:05","end":"23:15"}]}`
 
 // sommeil : réglages de la tâche « Sommeil ». Les clés doivent rester les mêmes que celles de
-// pkg/sommeil (un test le vérifie). La grille de la semaine ne sert que si « par_jour » est allumé.
+// pkg/sommeil (un test le vérifie).
 func sommeil() []Champ {
 	zeroMin, deuxHeures := 0, 120
 	return []Champ{
-		{Cle: "coucher", Libelle: "Heure du coucher", Aide: "Le robot s'arrête à cette heure (HH:MM).", Type: Heure, Defaut: "23:15"},
-		{Cle: "reveil", Libelle: "Heure du réveil", Aide: "Le robot reprend à cette heure (HH:MM). Doit être différente du coucher.", Type: Heure, Defaut: "07:05"},
 		{Cle: "pas_si_flottes", Libelle: "Ne pas dormir si des flottes sont en vol", Aide: "Si une flotte doit rentrer pendant le sommeil, le robot attend son retour avant de s'endormir.", Type: Booleen, Defaut: true},
-		{Cle: "par_jour", Libelle: "Régler chaque jour de la semaine", Aide: "Allumé : le robot suit la grille de la semaine (les deux heures « tous les jours » ne servent plus). Éteint : mêmes heures tous les jours.", Type: Booleen, Defaut: false},
-		{Cle: "semaine", Libelle: "Heures d'éveil de la semaine", Aide: "Cliquez-glissez pour allumer ou éteindre des heures (au quart d'heure), ou tapez les plages à droite de chaque jour. Les cases allumées sont les heures où le robot est éveillé ; le reste du temps il dort. Un jour sans plage : le robot dort toute la journée.", Type: Texte, Defaut: semaineParDefaut, LongMax: 4000, Position: PosSemaine},
+		{Cle: "semaine", Libelle: "Heures d'éveil de la semaine", Aide: "Cliquez-glissez pour allumer ou éteindre des heures (au quart d'heure), ou tapez les plages à droite de chaque jour. Les cases allumées sont les heures où le robot est éveillé ; le reste du temps il dort. Un jour sans plage : le robot dort toute la journée. Heure du serveur de jeu.", Type: Texte, Defaut: semaineParDefaut, LongMax: 4000, Position: PosSemaine},
 		{Cle: "variation_min", Libelle: "Variation au plus tôt (minutes)", Aide: "Le début et la fin de chaque plage sont décalés au hasard, avant ou après, d'au moins ce nombre de minutes. 0 et 0 = pas de variation.", Type: Entier, Defaut: 0, Min: &zeroMin, Max: &deuxHeures},
 		{Cle: "variation_max", Libelle: "Variation au plus tard (minutes)", Aide: "Décalage maximum, en minutes, avant ou après l'heure réglée. Le décalage est fixe pour un jour donné et change d'un jour à l'autre.", Type: Entier, Defaut: 0, Min: &zeroMin, Max: &deuxHeures},
 	}

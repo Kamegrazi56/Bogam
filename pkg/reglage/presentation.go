@@ -44,10 +44,9 @@ func presentationPage() presentation {
 		},
 		Rubriques: map[string]rubrique{
 			"sommeil": {
-				Consequences: "Entre l'heure du coucher et celle du réveil, le robot ne fait rien. Les heures sont celles du serveur de jeu. Les heures peuvent être réglées pour chaque jour de la semaine, avec une petite variation au hasard.",
+				Consequences: "Le robot n'agit que pendant les heures d'éveil de la grille de la semaine (heure du serveur de jeu) ; le reste du temps, il ne fait rien. Un jour sans plage : il dort toute la journée.",
 				Groupes: []groupe{
-					{Titre: "Heures de sommeil (tous les jours)", Cles: []string{"coucher", "reveil"}},
-					{Titre: "Chaque jour de la semaine", Note: "Allumez l'interrupteur pour suivre la grille à la place des deux heures « tous les jours ». Les cases allumées sont les heures d'éveil (heure du serveur de jeu) ; le robot dort le reste du temps.", Cles: []string{"par_jour", "semaine"}},
+					{Titre: "Heures d'éveil de la semaine", Note: "Les cases allumées sont les heures d'éveil ; le robot dort le reste du temps.", Cles: []string{"semaine"}},
 					{Titre: "Variation au hasard", Note: "Décale le début et la fin de chaque plage d'éveil (chaque réveil et chaque coucher), avant ou après, d'un nombre de minutes tiré entre les deux valeurs. 0 et 0 : aucune variation.", Cles: []string{"variation_min", "variation_max"}},
 					{Titre: "Flottes en vol", Cles: []string{"pas_si_flottes"}},
 				},

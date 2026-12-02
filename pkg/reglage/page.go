@@ -92,13 +92,11 @@ const page = `<!doctype html>
  .grille-etat{color:var(--ambre);font-size:.9rem;margin-top:6px}
  .grille.inactive .grille-corps{opacity:.55}
  .champ.semaine{grid-column:1/-1}
- .semaine.inactive .semaine-corps{opacity:.55}
  .sem-grille{display:grid;gap:4px;margin:6px 0 10px;user-select:none;-webkit-user-select:none;touch-action:pan-y}
  .sem-ligne{display:grid;grid-template-columns:40px minmax(0,1fr) 230px;gap:10px;align-items:center}
  .sem-jour{font-size:.8rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--clair)}
  .sem-echelle{display:grid;grid-template-columns:repeat(12,1fr);font-size:.72rem;color:var(--doux)}
  .sem-cases{display:grid;grid-template-columns:repeat(96,1fr);height:30px;border:1px solid var(--bord);border-radius:6px;overflow:hidden;background:var(--fond);cursor:crosshair}
- .semaine.inactive .sem-cases{cursor:not-allowed}
  .sem-case{border-left:1px solid rgba(255,255,255,.04)}
  .sem-case.sem-heure{border-left-color:rgba(255,255,255,.16)}
  .sem-case.on{background:var(--bleu)}
@@ -389,7 +387,7 @@ function semaine(s, c, v){
   }
   const apercu = () => peindre({cases: rect(glisse.debut, glisse.fin), mode: glisse.mode});
   grille.addEventListener('pointerdown', ev => {
-    const k = ev.target.closest('.sem-case'); if (!k || ev.button !== 0 || w.classList.contains('inactive')) return;
+    const k = ev.target.closest('.sem-case'); if (!k || ev.button !== 0) return;
     ev.preventDefault(); glisse = {debut: pos(k), fin: pos(k), mode: !k.classList.contains('on')};
     grille.setPointerCapture(ev.pointerId); apercu();
   });
@@ -411,11 +409,10 @@ function semaine(s, c, v){
   grille.addEventListener('pointerup', () => finir(true));
   grille.addEventListener('pointercancel', () => finir(false));
   const legende = el('div', 'aide'); legende.append(el('span', 'sem-cle on'), document.createTextNode(' éveillé  '), el('span', 'sem-cle'), document.createTextNode(' endormi — heure du serveur de jeu'));
-  const etatTxt = el('div', 'grille-etat'); etatTxt.setAttribute('role', 'status');
   corps.append(grille, legende);
   if (c.aide) { const a = el('div', 'aide', c.aide); a.id = id + '_aide'; corps.append(a); }
   const err = el('div', 'err'); err.id = id + '_err'; err.hidden = true;
-  rafraichir(); w.append(h, lab, corps, etatTxt, err);
+  rafraichir(); w.append(h, lab, corps, err);
   return w;
 }
 function majGrilles(){
@@ -426,13 +423,6 @@ function majGrilles(){
       g.classList.toggle('inactive', off);
       g.querySelectorAll('.grille-corps input, .grille-corps select, .grille-corps button').forEach(e => { e.disabled = off || (e.classList.contains('scan-choix') && e.options.length < 2); });
       g.querySelector('.grille-etat').textContent = off ? "Interrupteur « Toutes les planètes » allumé : cette grille n'est pas utilisée." : '';
-    });
-    const pj = $(idc(s, {cle: 'par_jour'}));
-    document.querySelectorAll('#rub_' + s.cle + ' .semaine').forEach(g => {
-      const off = !(pj && pj.checked);
-      g.classList.toggle('inactive', off);
-      g.querySelectorAll('.semaine-corps input').forEach(e => { e.disabled = off; });
-      g.querySelector('.grille-etat').textContent = off ? "Interrupteur « Régler chaque jour de la semaine » éteint : cette grille n'est pas utilisée." : '';
     });
   });
 }

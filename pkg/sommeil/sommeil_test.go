@@ -12,18 +12,23 @@ import (
 
 func h(hh, mm int) time.Time { return time.Date(2026, 12, 1, hh, mm, 0, 0, time.UTC) }
 
-// uniforme : le même rythme tous les jours, sans variation.
+// semaineJSON : planning de la semaine éveillé de debut à fin, tous les jours.
+func semaineJSON(debut, fin string) string {
+	j := `{"start":"` + debut + `","end":"` + fin + `"}`
+	return `{"lun":[` + j + `],"mar":[` + j + `],"mer":[` + j + `],"jeu":[` + j + `],"ven":[` + j + `],"sam":[` + j + `],"dim":[` + j + `]}`
+}
+
+// semDefaut : éveillé de 07:05 (réveil) à 23:15 (coucher), tous les jours.
+var semDefaut = semaineJSON("07:05", "23:15")
+
+// uniforme : le même rythme tous les jours, sans variation (coucher puis réveil).
 func uniforme(t *testing.T, coucher, reveil string) Horaire {
 	t.Helper()
-	p, err := LirePlage(coucher, reveil)
+	sem, err := semaine.Lire(semaineJSON(reveil, coucher))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var hr Horaire
-	for n := range hr.Jours {
-		hr.Jours[n] = []semaine.Tranche{{Debut: p.Reveil, Fin: p.Coucher}}
-	}
-	return hr
+	return Horaire{Jours: sem}
 }
 
 func TestHoraireNuit(t *testing.T) {
@@ -42,14 +47,6 @@ func TestHoraireJournee(t *testing.T) {
 	hr := uniforme(t, "13:00", "15:30") // éveillé de 15:30 à 13:00 le lendemain
 	if hr.Dort(h(14, 0)) != true || hr.Dort(h(12, 59)) || !hr.Dort(h(13, 0)) || hr.Dort(h(15, 30)) || hr.Dort(h(23, 0)) {
 		t.Error("rythme dans la même journée mal calculé")
-	}
-}
-
-func TestPlageInvalide(t *testing.T) {
-	for _, c := range [][2]string{{"23:15", "23:15"}, {"25:00", "07:00"}, {"23:15", ""}, {"abc", "07:00"}} {
-		if _, err := LirePlage(c[0], c[1]); err == nil {
-			t.Errorf("%v devrait être refusé", c)
-		}
 	}
 }
 
@@ -170,10 +167,10 @@ func TestFlottesBloquantes(t *testing.T) {
 }
 
 type param struct {
-	actif           bool
-	coucher, reveil string
-	pasSiVols       bool
-	valeurs         map[string]any // autres réglages (par_jour, reveil_lun, variation_min…)
+	actif     bool
+	semaine   string
+	pasSiVols bool
+	valeurs   map[string]any // autres réglages (variation_min…)
 }
 
 func (p *param) Actif(string) bool { return p.actif }
@@ -181,11 +178,8 @@ func (p *param) Texte(_, cle string) string {
 	if v, ok := p.valeurs[cle].(string); ok {
 		return v
 	}
-	if cle == CleCoucher {
-		return p.coucher
-	}
-	if cle == CleReveil {
-		return p.reveil
+	if cle == CleSemaine {
+		return p.semaine
 	}
 	return ""
 }
@@ -225,7 +219,7 @@ func nouveau(p *param, j *jeuFaux, local *time.Time) *Gardien {
 func TestGardienEteintNeDortPas(t *testing.T) {
 	loc := time.Date(2026, 12, 1, 2, 0, 0, 0, time.UTC)
 	j := &jeuFaux{heure: h(2, 0)}
-	g := nouveau(&param{actif: false, coucher: "23:15", reveil: "07:05"}, j, &loc)
+	g := nouveau(&param{actif: false, semaine: semDefaut}, j, &loc)
 	g.Controler()
 	if g.Dort() || j.appelsHeure != 0 || j.appelsFlotte != 0 {
 		t.Errorf("tâche éteinte : dort=%v, appels jeu=%d/%d", g.Dort(), j.appelsHeure, j.appelsFlotte)
@@ -235,7 +229,7 @@ func TestGardienEteintNeDortPas(t *testing.T) {
 func TestGardienDortPuisSeReveille(t *testing.T) {
 	loc := time.Date(2026, 12, 1, 23, 20, 0, 0, time.UTC)
 	j := &jeuFaux{heure: h(23, 20)}
-	g := nouveau(&param{actif: true, coucher: "23:15", reveil: "07:05"}, j, &loc)
+	g := nouveau(&param{actif: true, semaine: semDefaut}, j, &loc)
 	g.Controler()
 	if !g.Dort() {
 		t.Fatal("à 23:20 le robot devrait dormir")
@@ -258,7 +252,7 @@ func TestGardienUtiliseLeDecalageDuServeur(t *testing.T) {
 	// L'horloge locale dit 22:00 mais le serveur dit 23:30 : le robot dort.
 	loc := time.Date(2026, 12, 1, 22, 0, 0, 0, time.UTC)
 	j := &jeuFaux{heure: h(23, 30)}
-	g := nouveau(&param{actif: true, coucher: "23:15", reveil: "07:05"}, j, &loc)
+	g := nouveau(&param{actif: true, semaine: semDefaut}, j, &loc)
 	g.Controler()
 	if !g.Dort() {
 		t.Error("l'heure du serveur doit primer sur l'heure locale")
@@ -268,7 +262,7 @@ func TestGardienUtiliseLeDecalageDuServeur(t *testing.T) {
 func TestGardienRetardeSiFlottes(t *testing.T) {
 	loc := time.Date(2026, 12, 1, 23, 20, 0, 0, time.UTC)
 	j := &jeuFaux{heure: h(23, 20), flottes: []ogame.Fleet{{Mission: ogame.Expedition, BackIn: 1800}}}
-	g := nouveau(&param{actif: true, coucher: "23:15", reveil: "07:05", pasSiVols: true}, j, &loc)
+	g := nouveau(&param{actif: true, semaine: semDefaut, pasSiVols: true}, j, &loc)
 	g.Controler()
 	if g.Dort() {
 		t.Fatal("une flotte rentre pendant la nuit : pas de sommeil")
@@ -288,7 +282,7 @@ func TestGardienRetardeSiFlottes(t *testing.T) {
 func TestGardienOptionFlottesEteinte(t *testing.T) {
 	loc := time.Date(2026, 12, 1, 23, 20, 0, 0, time.UTC)
 	j := &jeuFaux{heure: h(23, 20), flottes: []ogame.Fleet{{Mission: ogame.Expedition, BackIn: 1800}}}
-	g := nouveau(&param{actif: true, coucher: "23:15", reveil: "07:05", pasSiVols: false}, j, &loc)
+	g := nouveau(&param{actif: true, semaine: semDefaut, pasSiVols: false}, j, &loc)
 	g.Controler()
 	if !g.Dort() || j.appelsFlotte != 0 {
 		t.Errorf("option éteinte : dort=%v, lectures flottes=%d", g.Dort(), j.appelsFlotte)
@@ -298,7 +292,7 @@ func TestGardienOptionFlottesEteinte(t *testing.T) {
 func TestGardienFlottesIllisibles(t *testing.T) {
 	loc := time.Date(2026, 12, 1, 23, 20, 0, 0, time.UTC)
 	j := &jeuFaux{heure: h(23, 20), errFlottes: errors.New("panne")}
-	g := nouveau(&param{actif: true, coucher: "23:15", reveil: "07:05", pasSiVols: true}, j, &loc)
+	g := nouveau(&param{actif: true, semaine: semDefaut, pasSiVols: true}, j, &loc)
 	g.Controler()
 	if g.Dort() {
 		t.Error("flottes illisibles : le robot reste éveillé par prudence")
@@ -308,12 +302,12 @@ func TestGardienFlottesIllisibles(t *testing.T) {
 func TestGardienReglageInvalideOuJeuAbsent(t *testing.T) {
 	loc := time.Date(2026, 12, 1, 23, 20, 0, 0, time.UTC)
 	j := &jeuFaux{heure: h(23, 20)}
-	g := nouveau(&param{actif: true, coucher: "07:00", reveil: "07:00"}, j, &loc)
+	g := nouveau(&param{actif: true, semaine: semaineJSON("07:00", "07:00")}, j, &loc)
 	g.Controler()
 	if g.Dort() || j.appelsHeure != 0 {
 		t.Error("heures identiques : sommeil désactivé")
 	}
-	g2 := nouveau(&param{actif: true, coucher: "23:15", reveil: "07:05"}, nil, &loc)
+	g2 := nouveau(&param{actif: true, semaine: semDefaut}, nil, &loc)
 	g2.Controler()
 	if g2.Dort() {
 		t.Error("jeu non connecté : pas de sommeil")
@@ -323,10 +317,9 @@ func TestGardienReglageInvalideOuJeuAbsent(t *testing.T) {
 func TestGardienHorairePourChaqueJour(t *testing.T) {
 	// Mardi 1er décembre 2026, 07:30 : éveillé seulement de 09:00 à 23:00 ce jour-là.
 	sem := `{"lun":[{"start":"07:00","end":"23:00"}],"mar":[{"start":"09:00","end":"23:00"}]}`
-	vals := map[string]any{CleParJour: true, CleSemaine: sem}
 	loc := time.Date(2026, 12, 1, 7, 30, 0, 0, time.UTC)
 	j := &jeuFaux{heure: h(7, 30)}
-	g := nouveau(&param{actif: true, coucher: "23:15", reveil: "07:05", valeurs: vals}, j, &loc)
+	g := nouveau(&param{actif: true, semaine: sem}, j, &loc)
 	g.Controler()
 	if !g.Dort() {
 		t.Fatal("mardi 07:30 : le réveil du mardi est à 09:00, le robot doit dormir")
@@ -348,8 +341,7 @@ func TestGardienHorairePourChaqueJour(t *testing.T) {
 func TestGardienSemaineInvalide(t *testing.T) {
 	loc := time.Date(2026, 12, 1, 23, 20, 0, 0, time.UTC)
 	j := &jeuFaux{heure: h(23, 20)}
-	vals := map[string]any{CleParJour: true, CleSemaine: `{"lun":[{"start":"25:00","end":"07:00"}]}`}
-	g := nouveau(&param{actif: true, valeurs: vals}, j, &loc)
+	g := nouveau(&param{actif: true, semaine: `{"lun":[{"start":"25:00","end":"07:00"}]}`}, j, &loc)
 	g.Controler()
 	if g.Dort() || j.appelsHeure != 0 {
 		t.Error("planning de la semaine invalide : sommeil désactivé")
@@ -359,7 +351,7 @@ func TestGardienSemaineInvalide(t *testing.T) {
 func TestGardienSemaineVideDortToujours(t *testing.T) {
 	loc := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	j := &jeuFaux{heure: h(12, 0)}
-	g := nouveau(&param{actif: true, valeurs: map[string]any{CleParJour: true, CleSemaine: ""}}, j, &loc)
+	g := nouveau(&param{actif: true, semaine: ""}, j, &loc)
 	g.Controler()
 	if !g.Dort() || g.message == "" {
 		t.Errorf("aucune plage d'éveil : le robot dort (dort=%v, %q)", g.Dort(), g.message)
@@ -369,7 +361,7 @@ func TestGardienSemaineVideDortToujours(t *testing.T) {
 func TestGardienVariationInvalide(t *testing.T) {
 	loc := time.Date(2026, 12, 1, 23, 20, 0, 0, time.UTC)
 	j := &jeuFaux{heure: h(23, 20)}
-	g := nouveau(&param{actif: true, coucher: "23:15", reveil: "07:05", valeurs: map[string]any{CleVariaMin: 30, CleVariaMax: 10}}, j, &loc)
+	g := nouveau(&param{actif: true, semaine: semDefaut, valeurs: map[string]any{CleVariaMin: 30, CleVariaMax: 10}}, j, &loc)
 	g.Controler()
 	if g.Dort() || j.appelsHeure != 0 {
 		t.Error("variation minimale > maximale : sommeil désactivé")
@@ -387,7 +379,7 @@ func TestClesDuCatalogue(t *testing.T) {
 			}
 		}
 	}
-	cles := []string{CleCoucher, CleReveil, ClePasSiVols, CleParJour, CleSemaine, CleVariaMin, CleVariaMax}
+	cles := []string{ClePasSiVols, CleSemaine, CleVariaMin, CleVariaMax}
 	for _, k := range cles {
 		if !champs[k] {
 			t.Errorf("clé %q absente du catalogue", k)

@@ -180,21 +180,54 @@ func TestSommeilDuCatalogue(t *testing.T) {
 	if r.Actif("sommeil") {
 		t.Fatal("sommeil actif par défaut")
 	}
-	if r.Texte("sommeil", "coucher") != "23:15" || r.Texte("sommeil", "reveil") != "07:05" || !r.Booleen("sommeil", "pas_si_flottes") {
+	if !r.Booleen("sommeil", "pas_si_flottes") || r.Entier("sommeil", "variation_max") != 0 {
 		t.Fatalf("valeurs par défaut inattendues : %+v", r.Valeurs()["sommeil"])
 	}
-	if err := r.Enregistrer(Valeurs{"sommeil": {"actif": true, "coucher": "22:30", "reveil": "06:45", "pas_si_flottes": false}}); err != nil {
+	// Par défaut : éveillé de 07:05 à 23:15 tous les jours, comme l'ancien réglage « coucher / réveil ».
+	sem, err := semaine.Lire(r.Texte("sommeil", "semaine"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for n, j := range sem {
+		if len(j) != 1 || j[0] != (semaine.Tranche{Debut: 7*60 + 5, Fin: 23*60 + 15}) {
+			t.Errorf("jour %d : %+v", n, j)
+		}
+	}
+	if err := r.Enregistrer(Valeurs{"sommeil": {"actif": true, "pas_si_flottes": false}}); err != nil {
 		t.Fatal(err)
 	}
 	r2 := New(filepath.Dir(r.path))
 	if _, err := r2.Charger(); err != nil {
 		t.Fatal(err)
 	}
-	if !r2.Actif("sommeil") || r2.Texte("sommeil", "coucher") != "22:30" || r2.Texte("sommeil", "reveil") != "06:45" || r2.Booleen("sommeil", "pas_si_flottes") {
+	if !r2.Actif("sommeil") || r2.Booleen("sommeil", "pas_si_flottes") {
 		t.Fatalf("valeurs non conservées : %+v", r2.Valeurs()["sommeil"])
 	}
-	if err := r.Enregistrer(Valeurs{"sommeil": {"coucher": "25:00"}}); err == nil {
-		t.Error("heure invalide acceptée")
+	// Les anciens réglages (coucher, reveil, par_jour) n'existent plus : refusés à l'enregistrement.
+	for _, ancien := range []string{"coucher", "reveil", "par_jour"} {
+		if err := r.Enregistrer(Valeurs{"sommeil": {ancien: "22:30"}}); err == nil {
+			t.Errorf("l'ancien réglage %q est accepté", ancien)
+		}
+	}
+}
+
+// Un reglage.json écrit avant la suppression de « coucher », « reveil » et « par_jour » doit se charger
+// sans erreur : ces champs sont ignorés et la grille garde sa valeur par défaut.
+func TestAncienFichierSommeilSeCharge(t *testing.T) {
+	dir := t.TempDir()
+	ancien := `{"sommeil":{"actif":true,"coucher":"22:30","reveil":"06:45","par_jour":false,"pas_si_flottes":false}}`
+	if err := os.WriteFile(filepath.Join(dir, "reglage.json"), []byte(ancien), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := New(dir)
+	if ok, err := r.Charger(); !ok || err != nil {
+		t.Fatalf("chargement : %v %v", ok, err)
+	}
+	if !r.Actif("sommeil") || r.Booleen("sommeil", "pas_si_flottes") {
+		t.Error("les réglages conservés doivent être repris")
+	}
+	if _, err := semaine.Lire(r.Texte("sommeil", "semaine")); err != nil || r.Texte("sommeil", "semaine") == "" {
+		t.Errorf("grille par défaut attendue : %v", err)
 	}
 }
 
@@ -393,14 +426,14 @@ func TestSommeilSemaine(t *testing.T) {
 	if _, err := semaine.Lire(r.Texte("sommeil", "semaine")); err != nil {
 		t.Fatalf("semaine par défaut illisible : %v", err)
 	}
-	if r.Booleen("sommeil", "par_jour") || r.Entier("sommeil", "variation_max") != 0 {
-		t.Error("par défaut : pas de réglage par jour ni de variation")
+	if r.Entier("sommeil", "variation_max") != 0 {
+		t.Error("par défaut : pas de variation")
 	}
 	bon := `{"lun":[{"start":"08:00","end":"12:00"}],"mar":[],"mer":[],"jeu":[],"ven":[],"sam":[],"dim":[]}`
-	if err := r.Enregistrer(Valeurs{"sommeil": {"semaine": bon, "par_jour": true, "variation_min": float64(5), "variation_max": float64(20)}}); err != nil {
+	if err := r.Enregistrer(Valeurs{"sommeil": {"semaine": bon, "variation_min": float64(5), "variation_max": float64(20)}}); err != nil {
 		t.Fatal(err)
 	}
-	if r.Texte("sommeil", "semaine") != bon || !r.Booleen("sommeil", "par_jour") {
+	if r.Texte("sommeil", "semaine") != bon {
 		t.Error("planning non conservé")
 	}
 	for _, mauvais := range []string{`n'importe quoi`, `{"lun":[{"start":"25:00","end":"07:00"}]}`, `{"xx":[]}`} {
