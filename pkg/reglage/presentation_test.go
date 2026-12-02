@@ -28,6 +28,9 @@ func TestPresentationCouvreTout(t *testing.T) {
 		if r.Consequences == "" {
 			t.Errorf("tâche %q : encart « à savoir » vide", s.Cle)
 		}
+		if r.Intro == "" || r.Risque == "" {
+			t.Errorf("tâche %q : phrase d'introduction ou risque visible vide", s.Cle)
+		}
 		rangé := map[string]int{}
 		for _, g := range r.Groupes {
 			if g.Titre == "" || len(g.Cles) == 0 {

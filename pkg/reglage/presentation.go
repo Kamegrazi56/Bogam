@@ -23,7 +23,9 @@ type groupe struct {
 }
 
 type rubrique struct {
-	Consequences string   `json:"consequences"`
+	Intro        string   `json:"intro"`        // une phrase qui dit à quoi sert la tâche
+	Risque       string   `json:"risque"`       // risque essentiel, toujours visible
+	Consequences string   `json:"consequences"` // détail des risques et conditions (ouvert à la demande)
 	Groupes      []groupe `json:"groupes"`
 }
 
@@ -44,6 +46,8 @@ func presentationPage() presentation {
 		},
 		Rubriques: map[string]rubrique{
 			"sommeil": {
+				Intro:        "Choisissez les heures où le robot est éveillé.",
+				Risque:       "Hors des heures d'éveil, le robot ne fait rien.",
 				Consequences: "Le robot n'agit que pendant les heures d'éveil de la grille de la semaine (heure du serveur de jeu) ; le reste du temps, il ne fait rien. Un jour sans plage : il dort toute la journée.",
 				Groupes: []groupe{
 					{Titre: "Heures d'éveil de la semaine", Note: "Les cases allumées sont les heures d'éveil ; le robot dort le reste du temps.", Cles: []string{"semaine"}},
@@ -52,6 +56,8 @@ func presentationPage() presentation {
 				},
 			},
 			"batiments": {
+				Intro:        "Choisissez jusqu'à quel niveau construire chaque bâtiment.",
+				Risque:       "Dépense de vraies ressources.",
 				Consequences: "Dépense de vraies ressources. Un bâtiment réglé à 0 n'est pas construit.",
 				Groupes: []groupe{
 					{Titre: "Mines et énergie", Cles: []string{"mine_metal", "mine_cristal", "synthetiseur_deuterium", "centrale_solaire", "centrale_fusion"}},
@@ -62,6 +68,8 @@ func presentationPage() presentation {
 				},
 			},
 			"centre_controle": {
+				Intro:        "Choisissez le niveau maximum de chaque bâtiment du centre.",
+				Risque:       "Dépense de vraies ressources.",
 				Consequences: "Dépense de vraies ressources. Un bâtiment réglé à 0 n'est pas développé. Chaque planète développe ses propres bâtiments.",
 				Groupes: []groupe{
 					{Titre: "Niveaux maximum", Cles: []string{"collecte", "lithium", "recyclage_metal", "cristaux", "analyse", "reservoir_deuterium", "catalyseur"}},
@@ -69,6 +77,8 @@ func presentationPage() presentation {
 				},
 			},
 			"recherches": {
+				Intro:        "Choisissez jusqu'à quel niveau lancer chaque recherche.",
+				Risque:       "Dépense de vraies ressources.",
 				Consequences: "Dépense de vraies ressources. Une recherche réglée à 0 n'est pas lancée.",
 				Groupes: []groupe{
 					{Titre: "Planète de travail", Cles: []string{"planete"}},
@@ -80,6 +90,8 @@ func presentationPage() presentation {
 				},
 			},
 			"formes_de_vie": {
+				Intro:        "Choisissez les niveaux des bâtiments et recherches des formes de vie.",
+				Risque:       "Dépense de vraies ressources.",
 				Consequences: "Dépense de vraies ressources. Un niveau réglé à 0 ne lance ni bâtiment ni recherche.",
 				Groupes: []groupe{
 					{Titre: "Bâtiments 1 à 5", Cles: []string{"base_population", "base_nourriture", "base_techno", "batiment_t2", "batiment_t3"}},
@@ -91,6 +103,8 @@ func presentationPage() presentation {
 				},
 			},
 			"expeditions": {
+				Intro:        "Choisissez vos départs et la flotte à envoyer.",
+				Risque:       "Carburant consommé · pertes de vaisseaux possibles.",
 				Consequences: "Consomme du carburant. Des vaisseaux peuvent être perdus. Rien ne part tant qu'aucun départ n'est choisi, ni pendant le sommeil du robot.",
 				Groupes: []groupe{
 					{Titre: "Départs et destination", Note: "Destination : position 16 (espace lointain) du système de chaque départ choisi.", Cles: []string{"origines", "ordre_aleatoire"}},
@@ -100,6 +114,8 @@ func presentationPage() presentation {
 				},
 			},
 			"cargos": {
+				Intro:        "Choisissez les cargos à construire et la cible du rapatriement.",
+				Risque:       "Vrais vaisseaux et ressources engagés.",
 				Consequences: "Dépense de vraies ressources et de vrais vaisseaux. Rien n'est construit tant que le nombre de cargos à avoir est 0, et rien ne part tant que la cible n'est pas choisie.",
 				Groupes: []groupe{
 					{Titre: "Construction des cargos", Cles: []string{"grands_cargos", "cargos_a_garder", "cargos_par_passage", "limiter_capacite", "sans_lunes_construction"}},
@@ -110,6 +126,8 @@ func presentationPage() presentation {
 				},
 			},
 			"ferraillage": {
+				Intro:        "Choisissez, par type de vaisseau, le nombre à garder.",
+				Risque:       "Définitif : un vaisseau ferraillé est perdu.",
 				Consequences: "Définitif : un vaisseau ferraillé est perdu et ne rend qu'une partie de son coût. Rien n'est ferraillé tant qu'aucune planète n'est concernée. Une case vide = ce type n'est jamais touché ; 0 = tous sont ferraillés.",
 				Groupes: []groupe{
 					{Titre: "Mode « toutes les planètes » : mêmes cases partout", Note: "Allumez l'interrupteur pour que toutes vos planètes (jamais les lunes) aient les mêmes cases. Les cases ci-dessous ne servent que dans ce mode.", Cles: []string{"toutes_planetes", "garder_202", "garder_203", "garder_208", "garder_209", "garder_210", "garder_212", "garder_217", "garder_219", "garder_204", "garder_205", "garder_206", "garder_207", "garder_211", "garder_213", "garder_214", "garder_215", "garder_218"}},
@@ -118,6 +136,8 @@ func presentationPage() presentation {
 				},
 			},
 			"debris": {
+				Intro:        "Choisissez les champs de débris à récolter et les seuils.",
+				Risque:       "Carburant consommé pour chaque vol.",
 				Consequences: "Dépense le deutérium du vol. Utilise les vaisseaux déjà présents : le robot n'en construit pas. Les heures de sommeil sont respectées.",
 				Groupes: []groupe{
 					{Titre: "Champs à récolter", Cles: []string{"champs_propres", "espace_profond"}},
@@ -126,6 +146,8 @@ func presentationPage() presentation {
 				},
 			},
 			"farm": {
+				Intro:        "Choisissez la zone à parcourir et la flotte d'attaque.",
+				Risque:       "Vaisseaux et carburant engagés.",
 				Consequences: "Dépense de vrais vaisseaux et du carburant. Rien ne part tant que la planète de départ et la portée ne sont pas choisies.",
 				Groupes: []groupe{
 					{Titre: "Départ et portée", Cles: []string{"origine", "portee", "exclure"}},
@@ -136,6 +158,8 @@ func presentationPage() presentation {
 				},
 			},
 			"defense": {
+				Intro:        "Choisissez la surveillance des attaques et le repli de la flotte.",
+				Risque:       "Un repli dépense du carburant.",
 				Consequences: "Surveille les attaques et écrit une alerte dans le journal. Si un repli est choisi, la flotte y part : dépense du carburant. Rien ne part tant que la destination de repli n'est pas choisie.",
 				Groupes: []groupe{
 					{Titre: "Surveillance et alerte", Cles: []string{"ignorer_sondes", "liste_blanche", "alarme"}},
@@ -144,6 +168,8 @@ func presentationPage() presentation {
 				},
 			},
 			"colonisation": {
+				Intro:        "Choisissez le départ et les zones à coloniser.",
+				Risque:       "Vaisseaux de colonisation engagés.",
 				Consequences: "Dépense de vrais vaisseaux. Rien ne part tant que la planète de départ et les zones ne sont pas choisies.",
 				Groupes: []groupe{
 					{Titre: "Départ et zones", Cles: []string{"origine", "cibles", "position_aleatoire"}},
@@ -153,6 +179,8 @@ func presentationPage() presentation {
 				},
 			},
 			"decouverte": {
+				Intro:        "Choisissez la planète de départ des découvertes.",
+				Risque:       "Vraies ressources dépensées.",
 				Consequences: "Dépense de vraies ressources. Rien ne part tant que la planète de départ n'est pas choisie.",
 				Groupes: []groupe{
 					{Titre: "Départ", Cles: []string{"origine"}},

@@ -22,60 +22,84 @@ const page = `<!doctype html>
  nav a:hover{background:var(--carte);color:var(--texte)} nav a.cur{background:#1f3556;color:var(--clair);font-weight:700}
  .page{display:grid;grid-template-columns:290px minmax(0,1fr);gap:24px;max-width:1320px;margin:0 auto;padding:24px 24px 150px}
  .lateral{background:var(--carte);border-radius:12px;padding:16px;align-self:start;position:sticky;top:16px;max-height:calc(100vh - 150px);overflow:auto}
- .lateral h2{font-size:.8rem;letter-spacing:.06em;text-transform:uppercase;color:var(--doux);margin:0 0 10px}
- .recherche label{display:block;font-size:.85rem;color:var(--doux);margin-bottom:4px}
+ .lateral h2{font-size:.875rem;letter-spacing:.06em;text-transform:uppercase;color:var(--doux);margin:0 0 10px}
+ .recherche label{display:block;font-size:.9rem;color:var(--doux);margin-bottom:4px}
  input[type=search],input[type=text],input[type=number],input[type=time],select{width:100%;min-height:44px;padding:9px 12px;border-radius:8px;border:1px solid var(--bord);background:var(--fond);color:var(--texte);font-size:1rem}
- #bilan{font-size:.85rem;color:var(--doux);margin:8px 0 4px;min-height:1.2em}
- .famille h3{font-size:.75rem;letter-spacing:.06em;text-transform:uppercase;color:var(--doux);margin:16px 0 6px}
+ #bilan{font-size:.9rem;color:var(--doux);margin:8px 0 4px;min-height:1.2em}
+ .famille h3{font-size:.8rem;letter-spacing:.06em;text-transform:uppercase;color:var(--doux);margin:16px 0 6px}
  .famille ul{list-style:none;margin:0;padding:0}
  .rub-lien{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;min-height:44px;padding:8px 12px;margin:2px 0;border:0;border-left:4px solid transparent;border-radius:8px;background:none;color:var(--texte);font:inherit;text-align:left;cursor:pointer}
  .rub-lien:hover{background:#1f2c42}
  .rub-lien[aria-current=page]{background:#1f3556;border-left-color:var(--clair);color:var(--clair);font-weight:700}
- .etat{font-size:.78rem;color:var(--doux);white-space:nowrap;font-weight:400}
+ .etat{font-size:.875rem;color:var(--doux);white-space:nowrap;font-weight:400}
  .etat.on{color:var(--vert)}
- .modif{color:var(--ambre);font-size:.78rem;white-space:nowrap}
+ .modif{color:var(--ambre);font-size:.875rem;white-space:nowrap}
  .mobile{display:none;margin-bottom:16px}
- .mobile label{display:block;font-size:.85rem;color:var(--doux);margin-bottom:4px;font-weight:700}
+ .mobile label{display:block;font-size:.9rem;color:var(--doux);margin-bottom:4px;font-weight:700}
  .mobile input{margin-top:10px}
- .ariane{font-size:.8rem;letter-spacing:.05em;text-transform:uppercase;color:var(--clair);font-weight:700;margin:0 0 4px}
+ .ariane{font-size:.875rem;letter-spacing:.05em;text-transform:uppercase;color:var(--clair);font-weight:700;margin:0 0 4px}
  h1{font-size:2rem;margin:0 0 4px} h1:focus{outline:none}
- .intro{color:var(--doux);margin:0 0 16px}
+ .intro{color:var(--doux);margin:0 0 20px;font-size:1.05rem}
  .carte{background:var(--carte);border:1px solid var(--bord);border-radius:12px;padding:16px 20px;margin-bottom:14px}
  .activation{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
- .activation b{font-size:1.05rem;display:block}.activation span.sous{color:var(--doux);font-size:.9rem}
+ .activation b{font-size:1.15rem;display:block}.activation span.sous{color:var(--doux);font-size:.95rem}
  .interrupteur{display:flex;align-items:center;gap:12px;font-weight:700}
  .interrupteur input{appearance:none;-webkit-appearance:none;width:54px;height:30px;border-radius:15px;background:#3b4b66;border:2px solid #6b7d99;position:relative;cursor:pointer;flex:none;margin:0}
  .interrupteur input::after{content:"";position:absolute;top:2px;left:2px;width:22px;height:22px;border-radius:50%;background:#fff;transition:left .15s}
  .interrupteur input:checked{background:var(--bleu);border-color:var(--bleu)}
  .interrupteur input:checked::after{left:26px}
- .avertir{background:#31291d;border:1px solid #6a5530;border-radius:12px;padding:14px 20px;margin-bottom:14px;color:var(--ambre)}
- .avertir b{display:block;margin-bottom:2px}.avertir p{margin:0;color:#f5dcae}
- .bientot{border-color:#6a5530;color:var(--ambre);font-size:.9rem}
- details.detail{margin-bottom:14px}
- details.detail summary,details.groupe>summary{cursor:pointer;list-style:none;min-height:44px;display:flex;align-items:center;gap:10px}
+ .avertir{background:#31291d;border:1px solid #6a5530;border-radius:12px;padding:6px 20px;margin-bottom:14px;color:var(--ambre)}
+ .avertir-ligne{display:flex;align-items:center;justify-content:space-between;gap:8px 16px;flex-wrap:wrap}
+ .avertir-ligne>span{padding:8px 0;font-size:1.05rem}
+ .avertir p{margin:0 0 10px;color:#f5dcae;font-size:.95rem}
+ button.lien{min-height:44px;padding:8px 4px;border:0;background:none;color:var(--clair);font:inherit;font-size:.95rem;cursor:pointer;display:inline-flex;align-items:center;gap:8px;text-align:left}
+ button.lien:hover{text-decoration:underline}
+ button.lien::after{content:"+";font-size:1.2rem;line-height:1}
+ button.lien[aria-expanded=true]::after{content:"\2212"}
+ .avertir button.lien{color:var(--ambre)}
+ .lab-ligne{display:flex;align-items:center;justify-content:space-between;gap:4px 12px;flex-wrap:wrap}
+ .champ>.lab-ligne label,.champ>.lab-ligne .lab-titre{margin:0}
+ .lab-titre{font-weight:700}
+ .champ.bool>.lab-ligne{min-height:44px}
+ .detail-bas{margin:6px 0 14px}
+ .detail-bas p{margin:0 0 8px;color:var(--doux);font-size:.95rem}
+ .bientot{border-color:#6a5530;color:var(--ambre);font-size:.95rem}
+ details.groupe>summary{cursor:pointer;list-style:none;min-height:44px;display:flex;align-items:center;gap:10px}
  details summary::-webkit-details-marker{display:none}
- details.detail summary{color:var(--clair);font-weight:700;padding:4px 2px}
- details.detail p{margin:6px 0 0;color:var(--doux);font-size:.92rem}
  details.groupe{background:var(--carte);border:1px solid var(--bord);border-radius:12px;padding:6px 20px;margin-bottom:12px}
- details.groupe>summary{font-size:1.1rem;font-weight:700;justify-content:flex-start}
+ details.groupe>summary{font-size:1.15rem;font-weight:700;justify-content:flex-start;padding:8px 0}
+ details.groupe>summary .titre-g{flex:1 1 auto}
+ details.groupe>summary .resume{font-size:.9rem;font-weight:400;color:var(--doux);text-align:right}
+ details.groupe[open]>summary .resume{display:none}
  details.groupe>summary .num{color:var(--clair);min-width:2ch}
- details.groupe>summary::after{content:"+";margin-left:auto;color:var(--clair);font-size:1.4rem;font-weight:400}
+ details.groupe>summary::after{content:"+";color:var(--clair);font-size:1.4rem;font-weight:400;min-width:1.2ch;text-align:right}
  details.groupe[open]>summary::after{content:"\2212"}
  .corps{padding:6px 0 14px}
- .note{color:var(--doux);font-size:.9rem;margin:0 0 12px}
+ .note{color:var(--doux);font-size:.95rem;margin:0 0 12px}
  .champs{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px 24px}
  .champ label{display:block;font-weight:700;margin-bottom:6px}
  .champ.bool{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;align-items:start}
  .champ.bool input{width:22px;height:22px;margin:11px 0 0}
  .champ.bool label{margin:0;min-height:44px;display:flex;align-items:center}
  .champ.bool .aide,.champ.bool .err{grid-column:2}
- .aide{color:var(--doux);font-size:.85rem;margin-top:5px}
+ .aide{color:var(--doux);font-size:.9rem;margin-top:5px}
  .err{color:var(--rouge);font-size:.9rem;font-weight:700;margin-top:5px}
  .champ.invalide input{border-color:var(--rouge);border-width:2px}
+ .champ.hors-liste:not(.trouve){display:none}
+ .vaisseaux{margin:0 0 16px}
+ .vaisseaux-etat{color:var(--doux);margin:0 0 8px}
+ .vaisseaux-liste{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:4px 16px;margin:10px 0 4px;padding:12px 14px;background:var(--fond);border:1px solid var(--bord);border-radius:10px}
+ .vaisseaux-liste label{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}
+ .vaisseaux-liste input{width:22px;height:22px;margin:0;flex:none}
+ .champ .retirer{margin-top:6px;min-height:44px;padding:8px 14px;border:1px solid var(--bord);border-radius:8px;background:none;color:var(--doux);font:inherit;font-size:.9rem;cursor:pointer}
+ .champ .retirer:hover{background:#1f2c42;color:var(--texte)}
  .champ.trouve label{background:#1f3556;border-radius:6px;padding:0 6px}
  .choix-scan{margin-top:8px}
  .choix-scan select:disabled{opacity:.7}
- .scan-carte .sous{color:var(--doux);font-size:.9rem;display:block}
+ .scan-carte{display:block}
+ .scan-carte .sous{color:var(--doux);font-size:.95rem;display:block}
+ .scan-haut{display:flex;justify-content:space-between;align-items:center;gap:12px 16px;flex-wrap:wrap}
+ .scan-carte b{font-size:1.15rem;display:block}
  #scan_etat.ko{color:var(--rouge)}#scan_etat.ok{color:var(--vert)}
  .grille-barre{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 12px}
  .grille-barre select{flex:1 1 260px;width:auto}
@@ -87,7 +111,7 @@ const page = `<!doctype html>
  .grille-entete{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;margin-bottom:10px}
  .grille-entete b{font-size:1rem}
  .grille-cases{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px 14px}
- .grille-cases label{display:block;font-size:.85rem;color:var(--doux);margin-bottom:3px}
+ .grille-cases label{display:block;font-size:.9rem;color:var(--doux);margin-bottom:3px}
  .grille-vide{color:var(--doux);padding:6px 0}
  .grille-etat{color:var(--ambre);font-size:.9rem;margin-top:6px}
  .grille.inactive .grille-corps{opacity:.55}
@@ -100,8 +124,8 @@ const page = `<!doctype html>
  .champ.semaine{grid-column:1/-1}
  .sem-grille{display:grid;gap:4px;margin:6px 0 10px;user-select:none;-webkit-user-select:none;touch-action:pan-y}
  .sem-ligne{display:grid;grid-template-columns:40px minmax(0,1fr) 230px;gap:10px;align-items:center}
- .sem-jour{font-size:.8rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--clair)}
- .sem-echelle{display:grid;grid-template-columns:repeat(12,1fr);font-size:.72rem;color:var(--doux)}
+ .sem-jour{font-size:.875rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--clair)}
+ .sem-echelle{display:grid;grid-template-columns:repeat(12,1fr);font-size:.8rem;color:var(--doux)}
  .sem-cases{display:grid;grid-template-columns:repeat(96,1fr);height:30px;border:1px solid var(--bord);border-radius:6px;overflow:hidden;background:var(--fond);cursor:crosshair}
  .sem-case{border-left:1px solid rgba(255,255,255,.04)}
  .sem-case.sem-heure{border-left-color:rgba(255,255,255,.16)}
@@ -109,9 +133,9 @@ const page = `<!doctype html>
  .sem-case.apercu.on{background:#7fb2f5}
  .sem-case.apercu:not(.on){background:rgba(255,138,138,.35)}
  .sem-cote{display:flex;flex-direction:column;gap:2px}
- .sem-texte{min-height:36px;padding:5px 10px;font-family:ui-monospace,monospace;font-size:.85rem}
+ .sem-texte{min-height:44px;padding:5px 10px;font-family:ui-monospace,monospace;font-size:.9rem}
  .sem-texte.invalide{border-color:var(--rouge);border-width:2px}
- .sem-note{color:var(--rouge);font-size:.8rem}
+ .sem-note{color:var(--rouge);font-size:.875rem}
  .sem-note:empty{display:none}
  .sem-cle{display:inline-block;width:16px;height:10px;border-radius:2px;border:1px solid var(--bord);vertical-align:middle}
  .sem-cle.on{background:var(--bleu)}
@@ -119,8 +143,8 @@ const page = `<!doctype html>
  .barre{position:fixed;left:0;right:0;bottom:0;z-index:10;background:#1d2b44;border-top:1px solid var(--bord)}
  .barre-in{max-width:1320px;margin:0 auto;padding:12px 24px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
  .barre b{display:block}
- #etat{font-size:.95rem}#etat.mod{color:var(--ambre)}#etat.ok{color:var(--vert)}#etat.ko{color:var(--rouge)}
- .sous-barre{color:var(--doux);font-size:.85rem}
+ .etat-barre{font-size:1rem}#etat{font-size:1rem}#etat.mod{color:var(--ambre)}#etat.ok{color:var(--vert)}#etat.ko{color:var(--rouge)}
+ .sous-barre{color:var(--doux);font-size:.9rem}
  button.go{min-height:44px;padding:10px 22px;border:0;border-radius:8px;background:var(--bleu);color:#fff;font-size:1rem;font-weight:700;cursor:pointer}
  button.go:disabled{opacity:.6;cursor:wait}
  .vide{color:var(--doux);padding:20px}
@@ -158,16 +182,22 @@ const page = `<!doctype html>
    <input id="qm" type="search" placeholder="Rechercher un réglage…" aria-label="Rechercher un réglage" autocomplete="off">
    <div id="bilanm" class="sous-barre" role="status" aria-live="polite"></div>
   </div>
-  <section class="carte activation scan-carte" aria-labelledby="scan_t">
-   <div><b id="scan_t">Scan de mes planètes</b><span class="sous">Lit la liste de vos planètes et lunes dans le jeu (lecture seule : rien n'est envoyé ni construit). Les champs de position proposent ensuite ce résultat.</span><span id="scan_etat" class="sous" role="status" aria-live="polite"></span></div>
-   <button id="scan_go" type="button" class="go">Scanner mes planètes</button>
-  </section>
+  <div id="scan_garde" hidden>
+   <section id="scan_carte" class="carte scan-carte" aria-labelledby="scan_t">
+    <div class="scan-haut">
+     <div><b id="scan_t">Vos planètes et lunes</b><span id="scan_etat" class="sous" role="status" aria-live="polite"></span></div>
+     <button id="scan_go" type="button" class="go">Scanner mes planètes</button>
+    </div>
+    <button id="scan_aide_b" type="button" class="lien" aria-expanded="false" aria-controls="scan_aide">Comment ça marche ?</button>
+    <p id="scan_aide" class="aide" hidden>Lit la liste de vos planètes et lunes dans le jeu. Lecture seule : aucun envoi ni construction. Les champs de position proposent ensuite ce résultat. Si le scan échoue, vos choix actuels sont conservés.</p>
+   </section>
+  </div>
   <div id="contenu"></div>
  </main>
 </div>
 <div class="barre">
  <div class="barre-in">
-  <div><div id="etat" role="status" aria-live="polite"><b>Aucune modification</b></div><div class="sous-barre">Un seul enregistrement pour toutes les rubriques.</div></div>
+  <div><div id="etat" role="status" aria-live="polite"><b>Aucune modification</b></div><div class="sous-barre">Enregistre toutes les rubriques.</div></div>
   <button id="go" type="button" class="go">Enregistrer les réglages</button>
  </div>
 </div>
@@ -180,6 +210,22 @@ const ouverts = {}, groupeDe = {};
 function el(t, c, txt){ const e = document.createElement(t); if (c) e.className = c; if (txt !== undefined) e.textContent = txt; return e; }
 function norm(s){ return String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
 function idc(s, c){ return 'c_' + s.cle + '_' + c.cle; }
+// Bouton qui montre ou cache un bloc (jamais au survol seulement : clic, Entrée ou Espace).
+function basculeur(libelle, cible, id, nom, cls){
+  const b = el('button', cls || 'lien', libelle); b.type = 'button';
+  cible.id = id; cible.hidden = true;
+  b.setAttribute('aria-expanded', 'false'); b.setAttribute('aria-controls', id);
+  if (nom) b.setAttribute('aria-label', nom);
+  b.addEventListener('click', () => { cible.hidden = !cible.hidden; b.setAttribute('aria-expanded', String(!cible.hidden)); });
+  return b;
+}
+// Ligne « libellé + bouton Aide » d'un champ ; l'aide complète s'ouvre à la demande.
+function entete(id, c, lab){
+  const ligne = el('div', 'lab-ligne'); ligne.append(lab);
+  let aide = null;
+  if (c.aide) { aide = el('div', 'aide', c.aide); ligne.append(basculeur('Aide', aide, id + '_aide', 'Aide : ' + c.libelle)); }
+  return {ligne: ligne, aide: aide};
+}
 
 // ---------- champs ----------
 function champ(s, c, v){
@@ -190,15 +236,14 @@ function champ(s, c, v){
   w.id = 'w_' + id;
   const i = el('input'); i.id = id;
   const lab = el('label', '', c.libelle); lab.htmlFor = id;
-  const aide = c.aide ? el('div', 'aide', c.aide) : null, err = el('div', 'err'); err.id = id + '_err'; err.hidden = true;
-  if (aide) aide.id = id + '_aide';
+  const E = entete(id, c, lab), aide = E.aide, err = el('div', 'err'); err.id = id + '_err'; err.hidden = true;
   i.setAttribute('aria-describedby', (aide ? id + '_aide ' : '') + id + '_err');
-  if (c.type === 'booleen') { i.type = 'checkbox'; i.checked = !!v; w.append(i, lab); }
+  if (c.type === 'booleen') { i.type = 'checkbox'; i.checked = !!v; w.append(i, E.ligne); }
   else {
     if (c.type === 'entier') { i.type = 'number'; i.step = 1; i.inputMode = 'numeric'; if (c.min !== undefined) i.min = c.min; if (c.max !== undefined) i.max = c.max; }
     else if (c.type === 'heure') { i.type = 'time'; i.required = true; }
     else { i.type = 'text'; i.maxLength = c.longMax || 500; }
-    i.value = v; w.append(lab, i);
+    i.value = v; w.append(E.ligne, i);
   }
   if (c.position && c.type === 'texte') w.append(choixScan(s, c, i));
   if (aide) w.append(aide);
@@ -211,7 +256,7 @@ function champ(s, c, v){
 function grille(s, c, v){
   const id = idc(s, c), w = el('div', 'champ grille'); w.id = 'w_' + id;
   const h = el('input'); h.type = 'hidden'; h.id = id; h.value = v;
-  const lab = el('div', '', c.libelle); lab.style.fontWeight = '700'; lab.style.marginBottom = '6px';
+  const E = entete(id, c, el('div', 'lab-titre', c.libelle));
   const types = s.champs.filter(x => x.cle.indexOf('garder_') === 0).map(x => ({id: x.cle.slice(7), nom: x.libelle.replace(/ à garder$/, '')}));
   let etat = {};
   try {
@@ -281,9 +326,8 @@ function grille(s, c, v){
   });
   barre.append(sel, tous, saisie, ok);
   corps.append(barre, liste, etatTxt);
-  if (c.aide) { const a = el('div', 'aide', c.aide); a.id = id + '_aide'; corps.append(a); }
   const err = el('div', 'err'); err.id = id + '_err'; err.hidden = true;
-  rendu(); w.append(h, lab, corps, err);
+  rendu(); w.append(h, E.ligne); if (E.aide) w.append(E.aide); w.append(corps, err);
   return w;
 }
 // ---------- départs à cocher : une ligne par planète du scan, cases « Planète » et « Lune » (expéditions) ----------
@@ -291,7 +335,7 @@ function grille(s, c, v){
 function departs(s, c, v){
   const id = idc(s, c), w = el('div', 'champ departs'); w.id = 'w_' + id;
   const h = el('input'); h.type = 'hidden'; h.id = id; h.value = v;
-  const lab = el('div', '', c.libelle); lab.style.fontWeight = '700'; lab.style.marginBottom = '6px';
+  const E = entete(id, c, el('div', 'lab-titre', c.libelle));
   const choisis = {}; // « G:S:P » -> {p: planète cochée, l: lune cochée}
   const normal = t => t.split(':').map(n => String(Number(n))).join(':');
   String(v || '').split(/[;\n]/).forEach(part => {
@@ -347,9 +391,8 @@ function departs(s, c, v){
   });
   barre.append(saisie, ok);
   const corps = el('div', 'departs-corps'); corps.append(liste, barre, etatTxt);
-  if (c.aide) { const a = el('div', 'aide', c.aide); a.id = id + '_aide'; corps.append(a); }
   const err = el('div', 'err'); err.id = id + '_err'; err.hidden = true;
-  w.rendre = rendu; rendu(); w.append(h, lab, corps, err);
+  w.rendre = rendu; rendu(); w.append(h, E.ligne); if (E.aide) w.append(E.aide); w.append(corps, err);
   return w;
 }
 // ---------- grille de la semaine à « peindre » (sommeil) : 7 jours x 96 quarts d'heure ----------
@@ -410,7 +453,7 @@ function semAffiche(plages){ return plages.map(p => p.start + '-' + p.end).join(
 function semaine(s, c, v){
   const id = idc(s, c), w = el('div', 'champ semaine'); w.id = 'w_' + id;
   const h = el('input'); h.type = 'hidden'; h.id = id; h.value = v;
-  const lab = el('div', '', c.libelle); lab.style.fontWeight = '700'; lab.style.marginBottom = '6px';
+  const E = entete(id, c, el('div', 'lab-titre', c.libelle));
   let jours = semVide();
   try {
     const j = JSON.parse(v || '{}');
@@ -483,9 +526,8 @@ function semaine(s, c, v){
   grille.addEventListener('pointercancel', () => finir(false));
   const legende = el('div', 'aide'); legende.append(el('span', 'sem-cle on'), document.createTextNode(' éveillé  '), el('span', 'sem-cle'), document.createTextNode(' endormi — heure du serveur de jeu'));
   corps.append(grille, legende);
-  if (c.aide) { const a = el('div', 'aide', c.aide); a.id = id + '_aide'; corps.append(a); }
   const err = el('div', 'err'); err.id = id + '_err'; err.hidden = true;
-  rafraichir(); w.append(h, lab, corps, err);
+  rafraichir(); w.append(h, E.ligne); if (E.aide) w.append(E.aide); w.append(corps, err);
   return w;
 }
 function majGrilles(){
@@ -574,6 +616,7 @@ async function chargerScan(){
   majChoix(); bilanScan();
 }
 $('scan_go').addEventListener('click', lancerScan);
+$('scan_aide_b').addEventListener('click', () => { const a = $('scan_aide'); a.hidden = !a.hidden; $('scan_aide_b').setAttribute('aria-expanded', String(!a.hidden)); });
 function lire(){
   const v = {};
   sections.forEach(s => { v[s.cle] = {}; s.champs.forEach(c => {
@@ -608,37 +651,163 @@ function groupesDe(s){
   return {info: info, groupes: res};
 }
 function ouvertDefaut(cle){ return ouverts[cle] === undefined ? Number(cle.split('/')[1]) < 2 : ouverts[cle]; }
+// ---------- résumés des groupes repliés (calculés depuis les valeurs du formulaire) ----------
+function fmtNb(n){ return Number(n).toLocaleString('fr-FR'); }
+function pluriel(n, un, plus){ return fmtNb(n) + ' ' + (n > 1 ? plus : un); }
+function courtLib(c){ const t = c.libelle.replace(/\s*\([^)]*\)/g, '').replace(/\s*:.*$/, ''); return t.length > 44 ? t.slice(0, 43) + '…' : t; }
+function uniteDe(c){ const m = /\(([^)]*)\)/.exec(c.libelle), u = m ? m[1].split(',')[0].trim() : ''; return u === 'minutes' ? ' min' : u === 'secondes' ? ' s' : u === 'heures' ? ' h' : u === '%' ? ' %' : u === '°C' ? ' °C' : ''; }
+const RESUME_CLE = {slots_libres: v => pluriel(Number(v), 'place libre', 'places libres'), duree: v => fmtNb(v) + ' h', carburant: v => fmtNb(v) + ' deutérium'};
+function valeurDe(s, c){ const i = $(idc(s, c)); return !i ? null : c.type === 'booleen' ? i.checked : i.value; }
+function resumeSemaine(txt){
+  let j = {}; try { j = JSON.parse(txt || '{}') || {}; } catch (_) {}
+  const jours = semVide();
+  SEM_JOURS.forEach(d => { if (Array.isArray(j[d[0]])) jours[d[0]] = j[d[0]].filter(p => p && /^\d\d:\d\d$/.test(p.start) && /^\d\d:\d\d$/.test(p.end)); });
+  const cases = semCases(jours); let n = 0; cases.forEach(x => { n += x; });
+  const min = n * SEM_PAS, h = Math.floor(min / 60), m = min % 60;
+  return n ? 'Éveillé ' + h + ' h' + (m ? ' ' + semPad(m) : '') + ' par semaine' : 'Jamais éveillé';
+}
+function resumeGroupe(s, G){
+  const champs = G.cles.map(k => s.champs.find(c => c.cle === k)).filter(Boolean);
+  const val = c => valeurDe(s, c), plein = c => { const v = String(val(c) === null ? '' : val(c)).trim(); return v !== ''; };
+  const sem = champs.find(c => c.position === 'grille_semaine');
+  if (sem) return resumeSemaine(val(sem));
+  if (champs.length && champs.every(c => c.cle.indexOf('vaisseau_') === 0)) {
+    const n = champs.filter(c => plein(c) && String(val(c)).trim() !== '0').length;
+    return n ? pluriel(n, 'type de vaisseau choisi', 'types de vaisseaux choisis') : 'Aucun vaisseau sélectionné';
+  }
+  if (champs.some(c => c.cle.indexOf('garder_') === 0)) {
+    const tp = champs.find(c => c.cle === 'toutes_planetes'), n = champs.filter(c => c.cle.indexOf('garder_') === 0 && plein(c)).length;
+    return tp && val(tp) ? 'Toutes les planètes · ' + (n ? pluriel(n, 'type réglé', 'types réglés') : 'aucune case remplie') : 'Mode « toutes les planètes » éteint';
+  }
+  if (champs.length >= 3 && champs.every(c => c.type === 'entier' && c.min === 0)) {
+    const n = champs.filter(c => Number(val(c)) > 0).length;
+    return n ? n + ' sur ' + champs.length + ' réglés' : 'Aucun niveau réglé';
+  }
+  const parts = []; let nbOui = 0, nbBool = 0;
+  const mn = champs.find(c => c.cle === 'intervalle_min'), mx = champs.find(c => c.cle === 'intervalle_max');
+  champs.forEach(c => {
+    if (c === mn || c === mx) { if (c === mn && mx) parts.push('Contrôle toutes les ' + fmtNb(val(mn)) + ' à ' + fmtNb(val(mx)) + ' min'); return; }
+    const v = val(c);
+    if (c.type === 'booleen') { nbBool++; if (v) nbOui++; return; }
+    if (c.position === 'grille_vaisseaux') {
+      let n = 0; try { n = Object.keys(JSON.parse(v || '{}') || {}).length; } catch (_) {}
+      parts.push(n ? pluriel(n, 'planète choisie', 'planètes choisies') : 'Aucune planète choisie'); return;
+    }
+    if (c.position === 'cases_departs') {
+      const n = String(v || '').split(/[;\n]/).filter(x => x.trim()).length;
+      parts.push(n ? pluriel(n, 'départ choisi', 'départs choisis') : 'Aucun départ choisi'); return;
+    }
+    if (c.type === 'texte') {
+      const t = String(v || '').trim();
+      if (!t) { if (c.position !== 'liste_planetes' && c.position !== 'liste_celestes') parts.push(courtLib(c) + ' : vide'); return; }
+      const n = c.position === 'liste_planetes' || c.position === 'liste_celestes' ? t.split(/[,;\n]/).filter(x => x.trim()).length : 0;
+      parts.push(courtLib(c) + ' : ' + (n > 1 ? n + ' éléments' : t.length > 20 ? 'renseigné' : t)); return;
+    }
+    if (RESUME_CLE[c.cle] && v !== '') { parts.push(RESUME_CLE[c.cle](v)); return; }
+    parts.push(courtLib(c) + ' : ' + (v === '' ? '—' : fmtNb(v)) + uniteDe(c));
+  });
+  if (champs.length > 5) return pluriel(champs.length, 'réglage', 'réglages') + (nbBool ? ' · ' + nbOui + ' sur ' + nbBool + (nbBool > 1 ? ' options activées' : ' option activée') : '');
+  if (nbBool) parts.push(nbOui + ' sur ' + nbBool + (nbBool > 1 ? ' options activées' : ' option activée'));
+  if (!parts.length) return 'Aucun réglage particulier';
+  let txt = '', reste = 0;
+  parts.forEach(t => { const nv = txt ? txt + ' · ' + t : t; if (txt && (nv.length > 70)) reste++; else txt = nv; });
+  return txt + (reste ? ' · …' : '');
+}
+
+// ---------- sélecteur de types de vaisseaux : on choisit les types, puis on écrit les quantités ----------
+// Les cases restent toutes dans la page (rien n'est supprimé) ; seules celles des types choisis sont vues.
+// Un type qui a une quantité est toujours vu. Replier ou fermer la liste n'efface jamais une valeur ;
+// « Retirer » remet explicitement la quantité à zéro (case vide).
+function selecteurVaisseaux(s, G, items, dg){
+  const boite = el('div', 'vaisseaux'), choisis = new Set();
+  const etat = el('p', 'vaisseaux-etat'), msg = el('p', 'vaisseaux-etat'); msg.setAttribute('role', 'status'); msg.setAttribute('aria-live', 'polite');
+  const liste = el('div', 'vaisseaux-liste'); liste.setAttribute('role', 'group'); liste.setAttribute('aria-label', 'Types de vaisseaux');
+  const bouton = basculeur('Choisir les types de vaisseaux', liste, 'vs_' + s.cle + '_' + G.cles[0], '', 'lien');
+  function maj(){
+    items.forEach(it => {
+      const k = it.c.cle, on = choisis.has(k);
+      it.w.classList.toggle('hors-liste', !on); it.cb.checked = on; it.rt.hidden = !on;
+    });
+    etat.textContent = choisis.size ? pluriel(choisis.size, 'type de vaisseau choisi', 'types de vaisseaux choisis') + ' : écrivez le nombre envoyé dans chaque expédition.' : 'Aucun vaisseau sélectionné.';
+  }
+  items.forEach(it => {
+    it.i = it.w.querySelector('input');
+    if (it.i.value.trim() !== '') choisis.add(it.c.cle);
+    it.rt = el('button', 'retirer', 'Retirer (quantité remise à 0)'); it.rt.type = 'button';
+    it.rt.setAttribute('aria-label', 'Retirer ' + it.c.libelle + ' : sa quantité sera remise à zéro');
+    it.rt.addEventListener('click', () => {
+      const avait = it.i.value.trim() !== '';
+      it.i.value = ''; it.i.dispatchEvent(new Event('input', {bubbles: true}));
+      choisis.delete(it.c.cle); maj();
+      msg.textContent = it.c.libelle + ' retiré' + (avait ? ' : sa quantité est remise à zéro (case vide).' : '.');
+      bouton.focus();
+    });
+    it.i.after(it.rt);
+    const l = el('label'); it.cb = el('input'); it.cb.type = 'checkbox'; it.cb.id = idc(s, it.c) + '_choix';
+    l.append(it.cb, document.createTextNode(it.c.libelle));
+    it.cb.addEventListener('change', () => {
+      if (it.cb.checked) { choisis.add(it.c.cle); msg.textContent = ''; maj(); }
+      else if (it.i.value.trim() !== '') { it.cb.checked = true; msg.textContent = 'Pour retirer « ' + it.c.libelle + ' », utilisez « Retirer » sous sa case : sa quantité (' + it.i.value.trim() + ') sera remise à zéro.'; }
+      else { choisis.delete(it.c.cle); msg.textContent = ''; maj(); }
+    });
+    liste.append(l);
+  });
+  dg.reveler = cle => { if (items.some(it => it.c.cle === cle) && !choisis.has(cle)) { choisis.add(cle); maj(); } };
+  maj(); boite.append(etat, bouton, liste, msg);
+  return boite;
+}
+
 function panneau(s, d, fam){
-  const on = !!d.valeurs[s.cle].actif;
+  const on = !!d.valeurs[s.cle].actif, info = PRES.rubriques[s.cle] || {consequences: '', groupes: []};
   const p = el('section'); p.id = 'rub_' + s.cle; p.hidden = true; p.setAttribute('aria-labelledby', 'titre_' + s.cle);
   p.append(el('p', 'ariane', 'Réglages / ' + fam));
   const h = el('h1', '', s.titre); h.id = 'titre_' + s.cle; h.tabIndex = -1; p.append(h);
+  if (info.intro) p.append(el('p', 'intro', info.intro));
+  // activation : l'état est écrit en toutes lettres, distinct de l'enregistrement
   const carteAct = el('div', 'carte activation'), g = el('div');
-  g.append(el('b', '', 'Activation de la tâche'));
-  g.append(el('span', 'sous', 'Tant que la tâche est désactivée, le robot ne l\'exécute pas.'));
+  const tt = el('b', '', on ? 'Tâche activée' : 'Tâche désactivée'); tt.id = 'sw_' + s.cle;
+  const st = el('span', 'sous', on ? 'Le robot exécute cette tâche avec les réglages ci-dessous.' : "Le robot n'exécute pas cette tâche.");
+  g.append(tt, st);
   const lab = el('label', 'interrupteur'), sw = el('input'); sw.type = 'checkbox'; sw.id = idc(s, {cle: 'actif'}); sw.checked = on; sw.setAttribute('role', 'switch'); sw.setAttribute('aria-label', 'Activer la tâche ' + s.titre);
-  const tx = el('span', '', on ? 'Activée' : 'Désactivée'); tx.id = 'sw_' + s.cle;
-  sw.addEventListener('change', () => { tx.textContent = sw.checked ? 'Activée' : 'Désactivée'; majEtats(); });
-  lab.append(tx, sw);
+  sw.addEventListener('change', () => {
+    tt.textContent = sw.checked ? 'Tâche activée' : 'Tâche désactivée';
+    st.textContent = sw.checked ? 'Le robot exécute cette tâche avec les réglages ci-dessous.' : "Le robot n'exécute pas cette tâche.";
+    majEtats();
+  });
+  lab.append(sw);
   carteAct.append(g, lab); p.append(carteAct);
   if (!s.disponible) p.append(el('div', 'carte bientot', "Pas encore disponible : l'interrupteur est enregistré, mais le robot n'exécute pas encore cette tâche."));
+  // risque essentiel toujours visible ; détails à la demande
   const gr = groupesDe(s);
-  if (gr.info.consequences) {
-    const a = el('div', 'avertir'); a.setAttribute('role', 'note');
-    a.append(el('b', '', 'À savoir avant activation'), el('p', '', gr.info.consequences)); p.append(a);
+  if (info.risque || info.consequences) {
+    const a = el('div', 'avertir'), l = el('div', 'avertir-ligne'); a.setAttribute('role', 'note');
+    l.append(el('span', '', info.risque || info.consequences));
+    if (info.consequences) {
+      const dt = el('p', '', info.consequences);
+      l.append(basculeur('Comprendre les risques', dt, 'risque_' + s.cle)); a.append(l, dt);
+    } else a.append(l);
+    p.append(a);
   }
-  const det = el('details', 'detail'); det.append(el('summary', '', 'Explication détaillée de la tâche'), el('p', '', s.description)); p.append(det);
+  // le scan des planètes se place ici quand la rubrique choisit des planètes (voir placerScan)
+  if (s.champs.some(c => c.position && c.position !== 'grille_semaine')) { const z = el('div'); z.id = 'scanp_' + s.cle; p.append(z); }
   gr.groupes.forEach((G, n) => {
     const cle = s.cle + '/' + n;
     const dg = el('details', 'groupe'); dg.dataset.cle = cle;
     dg.open = ouvertDefaut(cle);
-    const sm = el('summary'); sm.addEventListener('click', () => setTimeout(() => { ouverts[cle] = dg.open; }, 0)); sm.append(el('span', 'num', (n + 1 < 10 ? '0' : '') + (n + 1)), el('span', '', G.titre)); dg.append(sm);
+    const sm = el('summary'), rs = el('span', 'resume');
+    sm.addEventListener('click', () => setTimeout(() => { ouverts[cle] = dg.open; }, 0));
+    sm.append(el('span', 'num', (n + 1 < 10 ? '0' : '') + (n + 1)), el('span', 'titre-g', G.titre), rs); dg.append(sm);
+    dg.maj = () => { rs.textContent = resumeGroupe(s, G); };
     const corps = el('div', 'corps');
     if (G.note) corps.append(el('p', 'note', G.note));
-    const z = el('div', 'champs');
-    G.cles.forEach(k => { const c = s.champs.find(x => x.cle === k); const w = champ(s, c, d.valeurs[s.cle][k]); groupeDe[s.cle + '/' + k] = dg; z.append(w); });
+    const z = el('div', 'champs'), faits = [];
+    G.cles.forEach(k => { const c = s.champs.find(x => x.cle === k); const w = champ(s, c, d.valeurs[s.cle][k]); groupeDe[s.cle + '/' + k] = dg; faits.push({c: c, w: w}); });
+    if (faits.length && faits.every(f => f.c.cle.indexOf('vaisseau_') === 0)) corps.append(selecteurVaisseaux(s, G, faits, dg));
+    faits.forEach(f => z.append(f.w));
     corps.append(z); dg.append(corps); p.append(dg);
   });
+  const bas = el('div', 'detail-bas'), expl = el('div'); expl.append(el('p', '', s.description));
+  bas.append(basculeur('Aide au fonctionnement', expl, 'explication_' + s.cle), expl); p.append(bas);
   return p;
 }
 function dessiner(d){
@@ -646,6 +815,7 @@ function dessiner(d){
   for (const k in groupeDe) delete groupeDe[k];
   const lat = $('rubriques'); lat.textContent = '';
   const ch = $('choix'); ch.textContent = '';
+  $('scan_garde').append($('scan_carte'));
   const ct = $('contenu'); ct.textContent = '';
   ordreRubriques().forEach(f => {
     const bloc = el('div', 'famille'); bloc.append(el('h3', '', f.titre));
@@ -675,6 +845,7 @@ function modifs(){
 }
 function majEtats(){
   majGrilles();
+  document.querySelectorAll('details.groupe').forEach(g => { if (g.maj) g.maj(); });
   const m = modifs();
   sections.forEach(s => {
     const on = $(idc(s, {cle: 'actif'})).checked, e = $('etat_' + s.cle), n = m.parRub[s.cle] || 0;
@@ -691,8 +862,9 @@ function message(t, txt, detail){
 }
 
 // ---------- navigation ----------
+function placerScan(cle){ const z = $('scanp_' + cle); (z || $('scan_garde')).append($('scan_carte')); }
 function aller(cle, focus){
-  courante = cle;
+  courante = cle; placerScan(cle);
   sections.forEach(s => {
     $('rub_' + s.cle).hidden = s.cle !== cle;
     const l = $('lien_' + s.cle); if (s.cle === cle) l.setAttribute('aria-current', 'page'); else l.removeAttribute('aria-current');
@@ -774,7 +946,7 @@ function montrerErreur(r){
   if (!r.s) return;
   chercher(''); aller(r.s.cle, false);
   if (!r.c) return;
-  const g = groupeDe[r.s.cle + '/' + r.c.cle]; if (g) { g.open = true; ouverts[g.dataset.cle] = true; }
+  const g = groupeDe[r.s.cle + '/' + r.c.cle]; if (g) { g.open = true; ouverts[g.dataset.cle] = true; if (g.reveler) g.reveler(r.c.cle); }
   const w = $('w_' + idc(r.s, r.c)), i = $(idc(r.s, r.c)), e = $(idc(r.s, r.c) + '_err');
   w.classList.add('invalide'); i.setAttribute('aria-invalid', 'true'); e.hidden = false; e.textContent = '✕ ' + r.court;
   w.scrollIntoView({block: 'center'}); i.focus({preventScroll: true});
