@@ -79,6 +79,10 @@ type Section struct {
 	Description string  `json:"description"`
 	Disponible  bool    `json:"disponible"` // false : le robot n'exécute pas encore cette tâche
 	Champs      []Champ `json:"champs"`     // sans « actif », ajouté automatiquement
+	// Verifier (facultatif) contrôle ensemble les valeurs de la section après chaque enregistrement
+	// (par exemple « le minimum ne dépasse pas le maximum »). Son message doit citer le champ fautif
+	// entre « » pour que la page le montre. Absent du JSON envoyé à la page.
+	Verifier func(v map[string]any) error `json:"-"`
 }
 
 // Valeurs : section -> champ -> valeur (bool, int ou string).
@@ -228,6 +232,11 @@ func (r *Reglages) fusionner(base, in Valeurs) (Valeurs, error) {
 				return nil, fmt.Errorf("%s : %w", s.Titre, err)
 			}
 			out[sk][ck] = cv
+		}
+		if s.Verifier != nil {
+			if err := s.Verifier(out[sk]); err != nil {
+				return nil, fmt.Errorf("%s : %w", s.Titre, err)
+			}
 		}
 	}
 	return out, nil

@@ -447,4 +447,23 @@ func TestSommeilSemaine(t *testing.T) {
 	if err := r.Enregistrer(Valeurs{"sommeil": {"variation_max": float64(121)}}); err == nil {
 		t.Error("variation de plus de 120 minutes acceptée")
 	}
+	// Minimum plus grand que le maximum : refusé, avec le champ cité, et rien ne change.
+	avant := r.Valeurs()["sommeil"]
+	err := r.Enregistrer(Valeurs{"sommeil": {"variation_min": float64(50), "variation_max": float64(10)}})
+	if err == nil || !strings.Contains(err.Error(), "« Variation au plus tôt (minutes) »") {
+		t.Errorf("minimum > maximum : %v", err)
+	}
+	if err == nil {
+		t.Fatal("réglage invalide enregistré")
+	}
+	if r.Entier("sommeil", "variation_min") != avant["variation_min"] || r.Entier("sommeil", "variation_max") != avant["variation_max"] {
+		t.Error("un refus ne doit rien changer")
+	}
+	// Le contrôle porte aussi sur la valeur déjà enregistrée : monter le minimum seul au-dessus du maximum est refusé.
+	if err := r.Enregistrer(Valeurs{"sommeil": {"variation_min": float64(100)}}); err == nil {
+		t.Error("minimum au-dessus du maximum enregistré (maximum déjà en place : 20)")
+	}
+	if err := r.Enregistrer(Valeurs{"sommeil": {"variation_min": float64(20), "variation_max": float64(20)}}); err != nil {
+		t.Errorf("minimum égal au maximum refusé : %v", err)
+	}
 }

@@ -1,5 +1,7 @@
 package reglage
 
+import "fmt"
+
 // Catalogue liste les tâches du robot réglables depuis l'onglet. Chaque tâche a un
 // interrupteur « Actif » (ajouté automatiquement, désactivé par défaut).
 //
@@ -8,7 +10,7 @@ package reglage
 // s'enregistre mais le robot ne fait rien : la page le dit clairement.
 func Catalogue() []Section {
 	return []Section{
-		{Cle: "sommeil", Titre: "Sommeil", Description: "Heures où le robot est éveillé, jour par jour, sur une grille de la semaine ; le reste du temps il ne fait rien. Les heures sont celles du serveur de jeu.", Disponible: true, Champs: sommeil()},
+		{Cle: "sommeil", Titre: "Sommeil", Description: "Heures où le robot est éveillé, jour par jour, sur une grille de la semaine ; le reste du temps il ne fait rien. Les heures sont celles du serveur de jeu.", Disponible: true, Champs: sommeil(), Verifier: verifierSommeil},
 		{Cle: "batiments", Titre: "Construction des bâtiments", Description: "Mines et bâtiments, montés un par un jusqu'aux niveaux maximum choisis. Dépense de vraies ressources. Mettre 0 pour ne pas construire un bâtiment.", Disponible: true, Champs: batiments()},
 		{Cle: "centre_controle", Titre: "Centre de contrôle (Scanner d'IA)", Description: "Les 7 bâtiments de l'onglet « Centre de contrôle » de la page Scanner d'IA, développés planète par planète jusqu'aux niveaux maximum choisis (le moins cher d'abord, un seul lancement à la fois par planète). Dépense de vraies ressources. Mettre 0 pour ne pas développer un bâtiment.", Disponible: true, Champs: centreControle()},
 		{Cle: "recherches", Titre: "Recherches", Description: "Recherches lancées une par une jusqu'aux niveaux maximum choisis, sur la planète choisie (sinon celle au plus gros laboratoire). Dépense de vraies ressources. Mettre 0 pour ne pas lancer une recherche.", Disponible: true, Champs: recherches()},
@@ -339,4 +341,15 @@ func sommeil() []Champ {
 		{Cle: "variation_min", Libelle: "Variation au plus tôt (minutes)", Aide: "Le début et la fin de chaque plage sont décalés au hasard, avant ou après, d'au moins ce nombre de minutes. 0 et 0 = pas de variation.", Type: Entier, Defaut: 0, Min: &zeroMin, Max: &deuxHeures},
 		{Cle: "variation_max", Libelle: "Variation au plus tard (minutes)", Aide: "Décalage maximum, en minutes, avant ou après l'heure réglée. Le décalage est fixe pour un jour donné et change d'un jour à l'autre.", Type: Entier, Defaut: 0, Min: &zeroMin, Max: &deuxHeures},
 	}
+}
+
+// verifierSommeil : la variation au plus tôt ne dépasse pas la variation au plus tard (sinon la tâche
+// Sommeil refuse le réglage et le robot ne dort plus).
+func verifierSommeil(v map[string]any) error {
+	min, _ := v["variation_min"].(int)
+	max, _ := v["variation_max"].(int)
+	if min > max {
+		return fmt.Errorf("« Variation au plus tôt (minutes) » : ne peut pas dépasser « Variation au plus tard (minutes) » (%d)", max)
+	}
+	return nil
 }
