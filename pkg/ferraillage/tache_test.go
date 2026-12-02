@@ -308,3 +308,22 @@ func TestArretPendantLePassage(t *testing.T) {
 		t.Errorf("%d ferraillages malgré l'arrêt", len(jeu.faits))
 	}
 }
+
+// GRAZI-125 : une planète qui a déjà moins que le nombre à garder pour un type que le robot n'a pas
+// touché (ici 218 : 2 présents pour 5 à garder) ne doit pas suspendre la tâche ni les autres planètes.
+func TestPasDeSuspensionPourUnTypeNonFerraille(t *testing.T) {
+	jeu := nouveauJeu()
+	p := reglages()
+	p.textes[CleParPlanete] = `{"1:1:1":{"203":"100","218":"5"},"1:2:2":{"203":"100"}}`
+	tache, _ := nouvelle(p, jeu, nil)
+	tache.Controler()
+	if tache.suspendu != "" {
+		t.Fatalf("suspension à tort : %q", tache.suspendu)
+	}
+	if len(jeu.faits) != 2 {
+		t.Errorf("%d ferraillages au lieu de 2", len(jeu.faits))
+	}
+	if _, ok := jeu.faits[0].plan[218]; ok {
+		t.Error("le type 218 ne devait pas être ferraillé")
+	}
+}

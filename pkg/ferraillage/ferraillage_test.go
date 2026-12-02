@@ -77,11 +77,16 @@ func TestAPlan(t *testing.T) {
 
 func TestTropPris(t *testing.T) {
 	garder := map[ogame.ID]int64{203: 100, 210: 0}
-	if trop := TropPris(map[ogame.ID]int64{203: 100, 210: 0}, garder); len(trop) != 0 {
+	plan := map[ogame.ID]int64{203: 50}
+	if trop := TropPris(map[ogame.ID]int64{203: 100, 210: 0}, garder, plan); len(trop) != 0 {
 		t.Errorf("%v", trop)
 	}
-	if trop := TropPris(map[ogame.ID]int64{203: 99}, garder); len(trop) != 1 || trop[0] != "Grand transporteur" {
+	if trop := TropPris(map[ogame.ID]int64{203: 99}, garder, plan); len(trop) != 1 || trop[0] != "Grand transporteur" {
 		t.Errorf("%v", trop)
+	}
+	// Un type non ferraillé qui est déjà sous le nombre à garder n'est pas une anomalie.
+	if trop := TropPris(map[ogame.ID]int64{203: 100, 210: 0, 218: 2}, map[ogame.ID]int64{203: 100, 218: 5}, plan); len(trop) != 0 {
+		t.Errorf("type non touché signalé : %v", trop)
 	}
 }
 

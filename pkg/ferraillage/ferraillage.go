@@ -188,11 +188,16 @@ func APlan(presents, garder map[ogame.ID]int64) map[ogame.ID]int64 {
 }
 
 // TropPris liste les types dont il reste MOINS que le nombre à garder après le ferraillage.
-func TropPris(restants, garder map[ogame.ID]int64) []string {
+// Seuls les types réellement ferraillés (présents dans plan) sont contrôlés : une planète qui a
+// déjà moins que le nombre à garder, sans que le robot y ait touché, n'est pas une anomalie.
+func TropPris(restants, garder, plan map[ogame.ID]int64) []string {
 	var out []string
 	for _, v := range Vaisseaux {
 		g, ok := garder[v.ID]
 		if !ok {
+			continue
+		}
+		if _, ferraille := plan[v.ID]; !ferraille {
 			continue
 		}
 		if r, ok := restants[v.ID]; ok && r < g {

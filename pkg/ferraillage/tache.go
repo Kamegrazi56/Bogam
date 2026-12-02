@@ -302,7 +302,7 @@ func (t *Tache) passe(jeu Jeu, regles Regles) (time.Duration, string) {
 		total += n
 		log.Printf("Ferraillage : %s : %d vaisseau(x) ferraillé(s) (%s).", p, n, detail(plan))
 		lignes = append(lignes, fmt.Sprintf("%s : %s", p, detail(plan)))
-		if trop := TropPris(restants, garder); len(trop) > 0 {
+		if trop := TropPris(restants, garder, plan); len(trop) > 0 {
 			t.suspendre(fmt.Sprintf("%s : il reste moins que le nombre à garder pour %s.", p, strings.Join(trop, ", ")))
 			break
 		}
