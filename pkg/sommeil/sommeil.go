@@ -1,6 +1,7 @@
 // Package sommeil : tâche « Sommeil » de Bogam, sur le modèle de la section SleepMode de TBot.
 // Entre l'heure du coucher et l'heure du réveil (heure du serveur de jeu), le robot est
-// « endormi » : les autres tâches doivent lui demander Dort() et ne rien faire s'il dort.
+// « endormi » (mêmes heures tous les jours, ou des heures propres à chaque jour de la semaine,
+// avec une variation au hasard de quelques minutes : voir horaire.go) : les autres tâches doivent lui demander Dort() et ne rien faire s'il dort.
 // Si l'option « ne pas dormir si des flottes sont en vol » est allumée, le robot attend
 // le retour des flottes qui rentreraient pendant le sommeil avant de s'endormir.
 //
@@ -34,6 +35,7 @@ type Parametres interface {
 	Actif(section string) bool
 	Texte(section, cle string) string
 	Booleen(section, cle string) bool
+	Entier(section, cle string) int
 }
 
 // Jeu : ce que le Gardien lit dans le jeu (lecture seule).
@@ -42,7 +44,8 @@ type Jeu interface {
 	Flottes() ([]ogame.Fleet, error)
 }
 
-// Plage est la période de sommeil, en minutes depuis minuit.
+// Plage est le rythme d'une journée, en minutes depuis minuit : éveillé du réveil au coucher
+// (le coucher peut tomber après minuit), endormi le reste du temps.
 type Plage struct{ Coucher, Reveil int }
 
 // LirePlage transforme deux heures « HH:MM » en plage. Les deux heures doivent être différentes.
@@ -67,27 +70,6 @@ func minutes(hhmm string) (int, error) {
 		return 0, err
 	}
 	return t.Hour()*60 + t.Minute(), nil
-}
-
-func minutesDe(t time.Time) int { return t.Hour()*60 + t.Minute() }
-
-// Dans dit si l'heure donnée tombe dans la période de sommeil (coucher inclus, réveil exclu).
-// La plage peut passer minuit (par exemple 23:15 -> 07:05).
-func (p Plage) Dans(t time.Time) bool {
-	m := minutesDe(t)
-	if p.Coucher < p.Reveil {
-		return m >= p.Coucher && m < p.Reveil
-	}
-	return m >= p.Coucher || m < p.Reveil
-}
-
-// SecondesAvantReveil : secondes entre t et le prochain réveil.
-func (p Plage) SecondesAvantReveil(t time.Time) int64 {
-	reste := p.Reveil - minutesDe(t)
-	if reste <= 0 {
-		reste += 24 * 60
-	}
-	return int64(reste)*60 - int64(t.Second())
 }
 
 // FlottesBloquantes compte les flottes qui seraient de retour (ou arrivées, pour Stationner)
@@ -171,7 +153,7 @@ func (g *Gardien) Controler() {
 		g.retarde = false
 		return
 	}
-	plage, err := LirePlage(g.param.Texte(Section, CleCoucher), g.param.Texte(Section, CleReveil))
+	horaire, err := LireHoraire(g.param)
 	if err != nil {
 		g.erreur("plage", "Sommeil : "+err.Error()+". Le sommeil est désactivé.")
 		g.reveiller("", "Réglage invalide : "+err.Error()+".")
@@ -186,14 +168,15 @@ func (g *Gardien) Controler() {
 	if !ok {
 		return
 	}
-	if !plage.Dans(now) {
+	if !horaire.Dort(now) {
 		g.retarde = false
 		g.reveiller("Sommeil : réveil du robot ("+now.Format("15:04")+", heure du serveur).",
-			"Éveillé. Prochain coucher à "+g.param.Texte(Section, CleCoucher)+".")
+			"Éveillé. Prochain coucher à "+horaire.ProchainCoucher(now).Format("15:04")+".")
 		return
 	}
+	reveil := horaire.ProchainReveil(now)
 	if g.endormi.Load() {
-		g.message = "Endormi jusqu'à " + g.param.Texte(Section, CleReveil) + "."
+		g.message = "Endormi jusqu'à " + reveil.Format("15:04") + "."
 		return
 	}
 	// Dans la plage, pas encore endormi : on peut devoir attendre les flottes.
@@ -208,7 +191,7 @@ func (g *Gardien) Controler() {
 			g.message = "Éveillé : flottes illisibles, nouvel essai bientôt."
 			return
 		}
-		if n, attente := FlottesBloquantes(flottes, plage.SecondesAvantReveil(now)); n > 0 {
+		if n, attente := FlottesBloquantes(flottes, horaire.SecondesAvantReveil(now)); n > 0 {
 			d := time.Duration(attente)*time.Second + decalageFlots
 			if d < attenteMin {
 				d = attenteMin
@@ -227,8 +210,8 @@ func (g *Gardien) Controler() {
 	}
 	g.retarde = false
 	g.endormi.Store(true)
-	g.message = "Endormi jusqu'à " + g.param.Texte(Section, CleReveil) + "."
-	log.Printf("Sommeil : le robot s'endort (%s, heure du serveur), réveil à %s.", now.Format("15:04"), g.param.Texte(Section, CleReveil))
+	g.message = "Endormi jusqu'à " + reveil.Format("15:04") + "."
+	log.Printf("Sommeil : le robot s'endort (%s, heure du serveur), réveil à %s.", now.Format("15:04"), reveil.Format("15:04"))
 }
 
 // reveiller remet le robot éveillé et journalise le changement.

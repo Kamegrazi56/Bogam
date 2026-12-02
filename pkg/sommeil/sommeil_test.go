@@ -6,29 +6,41 @@ import (
 	"time"
 
 	"github.com/alaingilbert/ogame/pkg/ogame"
+	"github.com/alaingilbert/ogame/pkg/reglage"
 )
 
 func h(hh, mm int) time.Time { return time.Date(2026, 12, 1, hh, mm, 0, 0, time.UTC) }
 
-func TestPlageNuit(t *testing.T) {
-	p, err := LirePlage("23:15", "07:05")
+// uniforme : le même rythme tous les jours, sans variation.
+func uniforme(t *testing.T, coucher, reveil string) Horaire {
+	t.Helper()
+	p, err := LirePlage(coucher, reveil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	var hr Horaire
+	for n := range hr.Jours {
+		hr.Jours[n] = p
+	}
+	return hr
+}
+
+func TestHoraireNuit(t *testing.T) {
+	hr := uniforme(t, "23:15", "07:05")
 	for _, c := range []struct {
 		t    time.Time
 		want bool
 	}{{h(23, 14), false}, {h(23, 15), true}, {h(0, 0), true}, {h(7, 4), true}, {h(7, 5), false}, {h(12, 0), false}} {
-		if got := p.Dans(c.t); got != c.want {
+		if got := hr.Dort(c.t); got != c.want {
 			t.Errorf("%s : %v, attendu %v", c.t.Format("15:04"), got, c.want)
 		}
 	}
 }
 
-func TestPlageJournee(t *testing.T) {
-	p, _ := LirePlage("13:00", "15:30")
-	if !p.Dans(h(14, 0)) || p.Dans(h(12, 59)) || p.Dans(h(15, 30)) || p.Dans(h(23, 0)) {
-		t.Error("plage dans la même journée mal calculée")
+func TestHoraireJournee(t *testing.T) {
+	hr := uniforme(t, "13:00", "15:30") // éveillé de 15:30 à 13:00 le lendemain
+	if hr.Dort(h(14, 0)) != true || hr.Dort(h(12, 59)) || !hr.Dort(h(13, 0)) || hr.Dort(h(15, 30)) || hr.Dort(h(23, 0)) {
+		t.Error("rythme dans la même journée mal calculé")
 	}
 }
 
@@ -41,12 +53,77 @@ func TestPlageInvalide(t *testing.T) {
 }
 
 func TestSecondesAvantReveil(t *testing.T) {
-	p, _ := LirePlage("23:15", "07:05")
-	if got := p.SecondesAvantReveil(h(23, 15)); got != 7*3600+50*60 {
+	hr := uniforme(t, "23:15", "07:05")
+	if got := hr.SecondesAvantReveil(h(23, 15)); got != 7*3600+50*60 {
 		t.Errorf("23:15 -> %d", got)
 	}
-	if got := p.SecondesAvantReveil(h(6, 5)); got != 3600 {
+	if got := hr.SecondesAvantReveil(h(6, 5)); got != 3600 {
 		t.Errorf("06:05 -> %d", got)
+	}
+}
+
+// Le 1er décembre 2026 est un mardi ; le 5 est un samedi.
+func TestHoraireChaqueJour(t *testing.T) {
+	var hr Horaire
+	for n := range hr.Jours {
+		hr.Jours[n] = Plage{Coucher: 23*60 + 15, Reveil: 7*60 + 5}
+	}
+	hr.Jours[5] = Plage{Coucher: 1 * 60, Reveil: 10 * 60} // samedi : réveil 10:00, coucher 01:00 (dimanche matin)
+	dim := time.Date(2026, 12, 6, 0, 30, 0, 0, time.UTC)
+	if hr.Dort(dim) {
+		t.Error("dimanche 00:30 : le coucher du samedi est à 01:00, le robot doit être éveillé")
+	}
+	if !hr.Dort(dim.Add(45 * time.Minute)) { // 01:15
+		t.Error("dimanche 01:15 : le robot doit dormir")
+	}
+	sam := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
+	if !hr.Dort(sam) || hr.Dort(sam.Add(61*time.Minute)) {
+		t.Error("samedi : réveil à 10:00")
+	}
+	if got := hr.SecondesAvantReveil(sam); got != 3600 {
+		t.Errorf("samedi 09:00 : réveil dans %d s, attendu 3600", got)
+	}
+	mar := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
+	if hr.Dort(mar) {
+		t.Error("mardi 08:00 : éveillé (réveil 07:05)")
+	}
+	if got := hr.ProchainCoucher(mar); !got.Equal(time.Date(2026, 12, 1, 23, 15, 0, 0, time.UTC)) {
+		t.Errorf("prochain coucher : %s", got)
+	}
+}
+
+func TestVariationFixeEtBornee(t *testing.T) {
+	hr := uniforme(t, "23:15", "07:05")
+	hr.VarMin, hr.VarMax = 10, 30
+	jour := time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC)
+	base := time.Date(2026, 12, 2, 7, 5, 0, 0, time.UTC)
+	vu := map[time.Duration]bool{}
+	for n := 0; n < 60; n++ {
+		j := jour.AddDate(0, 0, n)
+		f, ok := hr.fenetreDu(j)
+		if !ok {
+			t.Fatal("période vide")
+		}
+		f2, _ := hr.fenetreDu(j)
+		if !f.debut.Equal(f2.debut) || !f.fin.Equal(f2.fin) {
+			t.Fatal("la variation doit être la même pour un même jour")
+		}
+		d := f.debut.Sub(base.AddDate(0, 0, n))
+		abs := d
+		if abs < 0 {
+			abs = -abs
+		}
+		if abs < 10*time.Minute || abs > 30*time.Minute {
+			t.Fatalf("variation hors bornes : %s", d)
+		}
+		vu[d] = true
+	}
+	if len(vu) < 10 {
+		t.Errorf("la variation devrait changer d'un jour à l'autre (%d valeurs)", len(vu))
+	}
+	hr.VarMin, hr.VarMax = 0, 0
+	if f, _ := hr.fenetreDu(jour); !f.debut.Equal(base) {
+		t.Error("sans variation, l'heure reste celle du réglage")
 	}
 }
 
@@ -71,16 +148,29 @@ type param struct {
 	actif           bool
 	coucher, reveil string
 	pasSiVols       bool
+	valeurs         map[string]any // autres réglages (par_jour, reveil_lun, variation_min…)
 }
 
 func (p *param) Actif(string) bool { return p.actif }
 func (p *param) Texte(_, cle string) string {
+	if v, ok := p.valeurs[cle].(string); ok {
+		return v
+	}
 	if cle == CleCoucher {
 		return p.coucher
 	}
-	return p.reveil
+	if cle == CleReveil {
+		return p.reveil
+	}
+	return ""
 }
-func (p *param) Booleen(_, cle string) bool { return cle == ClePasSiVols && p.pasSiVols }
+func (p *param) Booleen(_, cle string) bool {
+	if v, ok := p.valeurs[cle].(bool); ok {
+		return v
+	}
+	return cle == ClePasSiVols && p.pasSiVols
+}
+func (p *param) Entier(_, cle string) int { n, _ := p.valeurs[cle].(int); return n }
 
 type jeuFaux struct {
 	heure        time.Time
@@ -202,5 +292,67 @@ func TestGardienReglageInvalideOuJeuAbsent(t *testing.T) {
 	g2.Controler()
 	if g2.Dort() {
 		t.Error("jeu non connecté : pas de sommeil")
+	}
+}
+
+func TestGardienHorairePourChaqueJour(t *testing.T) {
+	// Mardi 1er décembre 2026, 07:30 : réveil du mardi à 09:00 -> le robot dort encore ; le lundi il serait éveillé.
+	vals := map[string]any{CleParJour: true, CleReveilJour(1): "09:00", CleCoucherJour(1): "23:00"}
+	for _, n := range []int{0, 2, 3, 4, 5, 6} {
+		vals[CleReveilJour(n)], vals[CleCoucherJour(n)] = "07:00", "23:00"
+	}
+	loc := time.Date(2026, 12, 1, 7, 30, 0, 0, time.UTC)
+	j := &jeuFaux{heure: h(7, 30)}
+	g := nouveau(&param{actif: true, coucher: "23:15", reveil: "07:05", valeurs: vals}, j, &loc)
+	g.Controler()
+	if !g.Dort() {
+		t.Fatal("mardi 07:30 : le réveil du mardi est à 09:00, le robot doit dormir")
+	}
+	loc = loc.Add(31 * time.Minute) // 08:01 : l'heure du serveur est relue
+	j.heure = h(8, 1)
+	g.Controler()
+	if !g.Dort() {
+		t.Error("mardi 08:01 : toujours endormi")
+	}
+	loc = loc.Add(61 * time.Minute) // 09:02
+	j.heure = h(9, 2)
+	g.Controler()
+	if g.Dort() {
+		t.Error("mardi 09:02 : le robot doit être réveillé")
+	}
+}
+
+func TestGardienVariationInvalide(t *testing.T) {
+	loc := time.Date(2026, 12, 1, 23, 20, 0, 0, time.UTC)
+	j := &jeuFaux{heure: h(23, 20)}
+	g := nouveau(&param{actif: true, coucher: "23:15", reveil: "07:05", valeurs: map[string]any{CleVariaMin: 30, CleVariaMax: 10}}, j, &loc)
+	g.Controler()
+	if g.Dort() || j.appelsHeure != 0 {
+		t.Error("variation minimale > maximale : sommeil désactivé")
+	}
+}
+
+// Les clés du catalogue (onglet Réglage) et celles lues par la tâche doivent rester les mêmes.
+func TestClesDuCatalogue(t *testing.T) {
+	var champs map[string]bool
+	for _, s := range reglage.Catalogue() {
+		if s.Cle == Section {
+			champs = map[string]bool{}
+			for _, c := range s.Champs {
+				champs[c.Cle] = true
+			}
+		}
+	}
+	cles := []string{CleCoucher, CleReveil, ClePasSiVols, CleParJour, CleVariaMin, CleVariaMax}
+	for n := range Jours {
+		cles = append(cles, CleCoucherJour(n), CleReveilJour(n))
+	}
+	for _, k := range cles {
+		if !champs[k] {
+			t.Errorf("clé %q absente du catalogue", k)
+		}
+	}
+	if len(champs) != len(cles) {
+		t.Errorf("%d champs dans le catalogue, %d clés lues par la tâche", len(champs), len(cles))
 	}
 }
