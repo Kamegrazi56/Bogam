@@ -26,45 +26,49 @@ func TestParserOrigines(t *testing.T) {
 	}
 }
 
-func TestParserVaisseau(t *testing.T) {
-	for nom, id := range map[string]ogame.ID{
-		"Grand transporteur": ogame.LargeCargoID, "grand transporteur": ogame.LargeCargoID, "LargeCargo": ogame.LargeCargoID,
-		"Chasseur léger": ogame.LightFighterID, "Éclaireur": ogame.PathfinderID, "Faucheur": ogame.ReaperID,
-	} {
-		got, ok, err := ParserVaisseau(nom)
-		if err != nil || !ok || got != id {
-			t.Errorf("%q : %v %v %v", nom, got, ok, err)
-		}
+func TestParserFlotte(t *testing.T) {
+	cases := map[string]string{
+		CleVaisseau(ogame.LargeCargoID):     " 1 200 ",
+		CleVaisseau(ogame.LightFighterID):   "0",
+		CleVaisseau(ogame.EspionageProbeID): "1",
+		CleVaisseau(ogame.PathfinderID):     "",
 	}
-	if _, ok, err := ParserVaisseau(""); ok || err != nil {
-		t.Error("vide doit donner aucun, sans erreur")
+	f, err := ParserFlotte(func(cle string) string { return cases[cle] })
+	if err != nil || f.LargeCargo != 1200 || f.LightFighter != 0 || f.EspionageProbe != 1 || f.Pathfinder != 0 {
+		t.Fatalf("%+v %v", f, err)
 	}
-	for _, mauvais := range []string{"Banane", "Satellite solaire", "Solar Satellite", "Foreuse", "Lanceur de missiles"} {
-		if _, _, err := ParserVaisseau(mauvais); err == nil {
+	if Total(f) != 1201 {
+		t.Errorf("total %d", Total(f))
+	}
+	// Tout vide = 0 partout, sans erreur.
+	if f, err := ParserFlotte(func(string) string { return "" }); err != nil || Total(f) != 0 {
+		t.Fatalf("vide : %+v %v", f, err)
+	}
+	for _, mauvais := range []string{"abc", "-1", "+5", "1,5", "1000000000", "2x"} {
+		if _, err := ParserFlotte(func(cle string) string {
+			if cle == CleVaisseau(ogame.LargeCargoID) {
+				return mauvais
+			}
+			return ""
+		}); err == nil {
 			t.Errorf("%q accepté", mauvais)
 		}
 	}
 }
 
-func TestPlafondEtNombreIdeal(t *testing.T) {
-	// Barème de TBot : 6 niveaux de points, doublé hors Explorateur.
-	if got := PlafondButin(5000, 1, false, 0); got != 80000 {
-		t.Errorf("petit univers : %d", got)
+// Une case par vaisseau qui vole, et aucune pour le satellite solaire ni la foreuse.
+func TestVaisseauxProposes(t *testing.T) {
+	vu := map[ogame.ID]bool{}
+	for _, v := range Vaisseaux {
+		if !v.ID.IsFlyableShip() || vu[v.ID] {
+			t.Errorf("%s : pas un vaisseau qui vole, ou en double", v.Nom)
+		}
+		vu[v.ID] = true
 	}
-	if got := PlafondButin(60259362, 6, false, 0); got != 7200000 {
-		t.Errorf("60 M de points : %d", got)
-	}
-	if got := PlafondButin(200000000, 6, false, 0); got != 10000000 {
-		t.Errorf("plafond : %d", got)
-	}
-	if got := PlafondButin(60259362, 6, true, 0); got != 3600000*6*3 {
-		t.Errorf("explorateur : %d", got)
-	}
-	if got := PlafondButin(60259362, 6, false, 0.05); got != 7560000 {
-		t.Errorf("bonus 5 %% : %d", got)
-	}
-	if NombreIdeal(7200000, 25000) != 288 || NombreIdeal(7200001, 25000) != 289 || NombreIdeal(10, 0) != 0 {
-		t.Error("nombre idéal")
+	for _, sh := range ogame.Ships {
+		if sh.GetID().IsFlyableShip() && !vu[sh.GetID()] {
+			t.Errorf("%s : vaisseau qui vole sans case", sh.GetName())
+		}
 	}
 }
 
@@ -76,70 +80,40 @@ func ships(kv ...int64) ogame.ShipsInfos {
 	return s
 }
 
-func TestFlotte(t *testing.T) {
+func TestPossibles(t *testing.T) {
 	gt := int64(ogame.LargeCargoID)
 	cl := int64(ogame.LightFighterID)
 	sonde := int64(ogame.EspionageProbeID)
-	faucheur := int64(ogame.ReaperID)
-	eclaireur := int64(ogame.PathfinderID)
 
-	// Assez de tout : le nombre voulu, plus sonde, un militaire et un éclaireur.
-	f, why := Flotte(ships(gt, 1000, sonde, 5, faucheur, 5, eclaireur, 5), Compo{Principal: ogame.LargeCargoID, PrincipalMin: 1}, 288, 2)
-	if why != "" || f.LargeCargo != 288 || f.EspionageProbe != 1 || f.Reaper != 1 || f.Pathfinder != 1 {
-		t.Fatalf("%+v %q", f, why)
+	// Assez de tout pour toutes les expéditions.
+	voulu := ships(gt, 100, sonde, 1)
+	if m, why := Possibles(ships(gt, 1000, sonde, 5, cl, 50), voulu, 4); m != 4 || why != "" {
+		t.Fatalf("%d %q", m, why)
 	}
-	// Pas assez pour le voulu : on partage ce qu'on a (arrondi vers le bas).
-	f, why = Flotte(ships(gt, 501), Compo{Principal: ogame.LargeCargoID, PrincipalMin: 1}, 288, 2)
-	if why != "" || f.LargeCargo != 250 || f.EspionageProbe != 0 || f.Reaper != 0 {
-		t.Fatalf("%+v %q", f, why)
+	// Le vaisseau le plus rare limite le nombre d'expéditions.
+	if m, why := Possibles(ships(gt, 1000, sonde, 2), voulu, 4); m != 2 || why != "" {
+		t.Fatalf("limité par les sondes : %d %q", m, why)
 	}
-	// Minimum non atteint.
-	if _, why = Flotte(ships(gt, 100), Compo{Principal: ogame.LargeCargoID, PrincipalMin: 60}, 288, 2); why == "" {
-		t.Error("minimum principal ignoré")
+	if m, why := Possibles(ships(gt, 250, sonde, 9), voulu, 4); m != 2 || why != "" {
+		t.Fatalf("limité par les grands transporteurs : %d %q", m, why)
 	}
-	// Aucun vaisseau principal.
-	if _, why = Flotte(ships(cl, 10), Compo{Principal: ogame.LargeCargoID, PrincipalMin: 1}, 288, 1); why == "" {
-		t.Error("principal absent accepté")
+	// Pas assez pour une seule expédition.
+	if m, why := Possibles(ships(gt, 99, sonde, 9), voulu, 2); m != 0 || why == "" {
+		t.Errorf("manque de grands transporteurs : %d %q", m, why)
 	}
-	if _, why = Flotte(ships(gt, 10), Compo{}, 288, 1); why == "" {
-		t.Error("sans principal accepté")
+	if m, why := Possibles(ships(gt, 500), voulu, 2); m != 0 || why == "" {
+		t.Errorf("aucune sonde : %d %q", m, why)
 	}
-	// Secondaire : au plus ratio × principal, partagé entre les expéditions, minimum respecté.
-	c := Compo{Principal: ogame.LargeCargoID, PrincipalMin: 1, Secondaire: ogame.LightFighterID, Ratio: 2}
-	f, why = Flotte(ships(gt, 1000, cl, 5000), c, 100, 2)
-	if why != "" || f.LargeCargo != 100 || f.LightFighter != 200 {
-		t.Fatalf("ratio : %+v %q", f, why)
+	// Aucune case remplie, ou aucune expédition à envoyer.
+	if m, why := Possibles(ships(gt, 10), ships(), 1); m != 0 || why == "" {
+		t.Errorf("flotte vide acceptée : %d %q", m, why)
 	}
-	f, why = Flotte(ships(gt, 1000, cl, 30), c, 100, 2)
-	if why != "" || f.LightFighter != 15 {
-		t.Fatalf("partage : %+v %q", f, why)
+	if m, why := Possibles(ships(gt, 10), ships(gt, 1), 0); m != 0 || why == "" {
+		t.Errorf("zéro expédition acceptée : %d %q", m, why)
 	}
-	c.SecondaireMin = 20
-	if _, why = Flotte(ships(gt, 1000, cl, 30), c, 100, 2); why == "" {
-		t.Error("minimum secondaire ignoré")
-	}
-	// Le principal et le secondaire ne sont jamais ajoutés en supplément (militaire, éclaireur, sonde).
-	f, why = Flotte(ships(gt, 100, cl, 100, eclaireur, 100), Compo{Principal: ogame.PathfinderID, Secondaire: ogame.LightFighterID, PrincipalMin: 1, Ratio: 1}, 10, 1)
-	if why != "" || f.Pathfinder != 10 || f.LightFighter != 10 || f.LargeCargo != 0 {
-		t.Fatalf("supplément : %+v %q", f, why)
-	}
-	// Une sonde seulement s'il y en a au moins une par expédition.
-	f, _ = Flotte(ships(gt, 100, sonde, 1), Compo{Principal: ogame.LargeCargoID, PrincipalMin: 1}, 10, 2)
-	if f.EspionageProbe != 0 {
-		t.Errorf("sonde partagée : %+v", f)
-	}
-	// Jamais plus que ce qu'on a, quoi qu'il arrive.
-	for n := int64(1); n <= 6; n++ {
-		dispo := ships(gt, 37, cl, 11, sonde, 3, faucheur, 4, eclaireur, 2)
-		f, why := Flotte(dispo, Compo{Principal: ogame.LargeCargoID, PrincipalMin: 1, Secondaire: ogame.LightFighterID, Ratio: 3}, 50, n)
-		if why != "" {
-			continue
-		}
-		for _, s := range ogame.Ships {
-			if f.ByID(s.GetID())*n > dispo.ByID(s.GetID()) {
-				t.Fatalf("n=%d : %v en trop (%+v pour %+v)", n, s.GetID(), f, dispo)
-			}
-		}
+	// Un type à 0 dans la flotte voulue n'est pas exigé.
+	if m, why := Possibles(ships(gt, 10), ships(gt, 5, cl, 0), 3); m != 2 || why != "" {
+		t.Errorf("type à 0 : %d %q", m, why)
 	}
 }
 

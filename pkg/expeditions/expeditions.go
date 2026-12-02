@@ -1,18 +1,17 @@
 // Package expeditions : tâche « Expéditions » de Bogam, sur le modèle de la section Expeditions de
 // TBot (ExpeditionsWorker). Le robot envoie des expéditions vers la position 16 (espace lointain)
-// du système de chaque planète de départ choisie, avec un vaisseau principal (celui qui porte le
-// butin), un vaisseau secondaire facultatif, et quelques vaisseaux en plus comme TBot (une sonde,
-// un vaisseau militaire, un éclaireur).
+// du système de chaque planète de départ choisie. La flotte de chaque expédition est celle que
+// l'utilisateur écrit : une case par type de vaisseau, le nombre voulu par expédition (case vide = 0).
 //
 // Différences voulues avec TBot : la tâche n'envoie rien tant qu'aucune planète de départ n'est
 // choisie (TBot prend alors la planète qui porte le plus), elle s'arrête pendant le sommeil du robot
-// (pas de réglage pour l'ignorer), il n'y a pas de liste manuelle de vaisseaux, et les emplacements
-// sont partagés avec les autres tâches seulement par « emplacements à laisser libres ».
+// (pas de réglage pour l'ignorer), la flotte n'est jamais calculée ni complétée par le robot (pas de
+// plafond de butin, pas de vaisseaux ajoutés), et les emplacements sont partagés avec les autres
+// tâches seulement par « emplacements à laisser libres ».
 package expeditions
 
 import (
 	"fmt"
-	"math"
 	"strconv"
 	"strings"
 
@@ -21,27 +20,27 @@ import (
 
 // Section et clés des réglages (voir pkg/reglage/catalogue.go : un test vérifie qu'elles concordent).
 const (
-	Section           = "expeditions"
-	CleOrigines       = "origines"
-	CleDuree          = "duree"
-	ClePrincipal      = "vaisseau_principal"
-	ClePrincipalMin   = "principal_min"
-	ClePrincipalGarde = "principal_garder"
-	CleSecondaire     = "vaisseau_secondaire"
-	CleSecondaireMin  = "secondaire_min"
-	CleRatio          = "secondaire_ratio"
-	CleAttenteMin     = "attente_flotte_min"
-	CleAttenteMax     = "attente_flotte_max"
-	CleToutes         = "attendre_toutes"
-	CleMajorite       = "attendre_majorite"
-	CleTourMin        = "attente_tour_min"
-	CleTourMax        = "attente_tour_max"
-	CleRepartir       = "repartir"
-	ClePortee         = "repartir_portee"
-	CleHasard         = "ordre_aleatoire"
-	CleCarburant      = "carburant"
-	CleSlotsLibres    = "slots_libres"
+	Section        = "expeditions"
+	CleOrigines    = "origines"
+	CleDuree       = "duree"
+	CleAttenteMin  = "attente_flotte_min"
+	CleAttenteMax  = "attente_flotte_max"
+	CleToutes      = "attendre_toutes"
+	CleMajorite    = "attendre_majorite"
+	CleTourMin     = "attente_tour_min"
+	CleTourMax     = "attente_tour_max"
+	CleRepartir    = "repartir"
+	ClePortee      = "repartir_portee"
+	CleHasard      = "ordre_aleatoire"
+	CleCarburant   = "carburant"
+	CleSlotsLibres = "slots_libres"
 )
+
+// prefixeVaisseau : chaque type de vaisseau a une clé « vaisseau_<identifiant> » (nombre par expédition).
+const prefixeVaisseau = "vaisseau_"
+
+// QuantiteMax : plus grand nombre accepté dans une case de vaisseau.
+const QuantiteMax = 999999999
 
 // PositionExpedition : l'expédition part toujours vers la position 16 du système.
 const PositionExpedition = 16
@@ -92,177 +91,90 @@ func ParserOrigines(s string) ([]ogame.Coordinate, error) {
 	return out, nil
 }
 
-// ParserVaisseau lit le nom d'un vaisseau (français ou anglais, comme dans le jeu). Un texte vide
-// donne ok=false sans erreur (aucun). Seuls les vaisseaux qui peuvent partir en expédition sont acceptés.
-func ParserVaisseau(s string) (id ogame.ID, ok bool, err error) {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return 0, false, nil
-	}
-	id = ogame.ShipName2ID(s)
-	if id == 0 || !id.IsFlyableShip() {
-		return 0, false, fmt.Errorf("vaisseau inconnu : %q (écrire le nom du jeu, par exemple Grand transporteur)", s)
-	}
-	return id, true, nil
+// Vaisseau : un type de vaisseau qui peut partir en expédition.
+type Vaisseau struct {
+	ID  ogame.ID
+	Nom string
 }
 
-// PlafondButin : plus grand butin en ressources que TBot prévoit de rapporter d'une expédition,
-// selon les points du meilleur joueur (barème de TBot, CalcIdealExpeditionShips).
-func PlafondButin(topScore float64, vitesse int64, decouvreur bool, bonus float64) int64 {
-	var cap int64
-	switch {
-	case topScore < 10000:
-		cap = 40000
-	case topScore < 100000:
-		cap = 500000
-	case topScore < 1000000:
-		cap = 1200000
-	case topScore < 5000000:
-		cap = 1800000
-	case topScore < 25000000:
-		cap = 2400000
-	case topScore < 50000000:
-		cap = 3000000
-	case topScore < 75000000:
-		cap = 3600000
-	case topScore < 100000000:
-		cap = 4200000
-	default:
-		cap = 5000000
-	}
-	if decouvreur {
-		if vitesse < 1 {
-			vitesse = 1
-		}
-		cap = cap * vitesse * 3
-	} else {
-		cap *= 2
-	}
-	if bonus > 0 {
-		cap += int64(math.Ceil(float64(cap) * bonus))
-	}
-	return cap
+// Vaisseaux : les types de vaisseaux proposés (tous ceux qui volent), dans l'ordre d'affichage.
+var Vaisseaux = []Vaisseau{
+	{ogame.SmallCargoID, "Petit transporteur"}, {ogame.LargeCargoID, "Grand transporteur"},
+	{ogame.LightFighterID, "Chasseur léger"}, {ogame.HeavyFighterID, "Chasseur lourd"},
+	{ogame.CruiserID, "Croiseur"}, {ogame.BattleshipID, "Vaisseau de bataille"},
+	{ogame.ColonyShipID, "Vaisseau de colonisation"}, {ogame.RecyclerID, "Recycleur"},
+	{ogame.EspionageProbeID, "Sonde d'espionnage"}, {ogame.BomberID, "Bombardier"},
+	{ogame.DestroyerID, "Destructeur"}, {ogame.DeathstarID, "Étoile de la mort"},
+	{ogame.BattlecruiserID, "Traqueur"}, {ogame.ReaperID, "Faucheur"}, {ogame.PathfinderID, "Éclaireur"},
 }
 
-// NombreIdeal : nombre de vaisseaux principaux pour porter le plafond de butin (arrondi au-dessus).
-func NombreIdeal(plafond, capacite int64) int64 {
-	if capacite < 1 {
-		return 0
+// CleVaisseau donne la clé du réglage « nombre par expédition » d'un type de vaisseau.
+func CleVaisseau(id ogame.ID) string { return prefixeVaisseau + strconv.FormatInt(int64(id), 10) }
+
+// Cles liste toutes les clés de la section (hors « actif »).
+func Cles() []string {
+	out := []string{CleOrigines, CleDuree}
+	for _, v := range Vaisseaux {
+		out = append(out, CleVaisseau(v.ID))
 	}
-	return (plafond + capacite - 1) / capacite
+	return append(out, CleAttenteMin, CleAttenteMax, CleToutes, CleMajorite, CleTourMin, CleTourMax,
+		CleRepartir, ClePortee, CleHasard, CleCarburant, CleSlotsLibres)
 }
 
-// Militaires : vaisseaux de combat qu'une expédition emporte en plus, du préféré au moins bon (ordre de TBot).
-var militaires = []ogame.ID{
-	ogame.ReaperID, ogame.DestroyerID, ogame.BomberID, ogame.BattlecruiserID, ogame.BattleshipID,
-	ogame.PathfinderID, ogame.CruiserID, ogame.HeavyFighterID, ogame.LightFighterID,
-}
-
-// NomVaisseau : nom français du jeu, pour les messages.
-func NomVaisseau(id ogame.ID) string {
-	switch id {
-	case ogame.LightFighterID:
-		return "Chasseur léger"
-	case ogame.HeavyFighterID:
-		return "Chasseur lourd"
-	case ogame.CruiserID:
-		return "Croiseur"
-	case ogame.BattleshipID:
-		return "Vaisseau de bataille"
-	case ogame.BattlecruiserID:
-		return "Traqueur"
-	case ogame.BomberID:
-		return "Bombardier"
-	case ogame.DestroyerID:
-		return "Destructeur"
-	case ogame.DeathstarID:
-		return "Étoile de la mort"
-	case ogame.SmallCargoID:
-		return "Petit transporteur"
-	case ogame.LargeCargoID:
-		return "Grand transporteur"
-	case ogame.ColonyShipID:
-		return "Vaisseau de colonisation"
-	case ogame.RecyclerID:
-		return "Recycleur"
-	case ogame.EspionageProbeID:
-		return "Sonde d'espionnage"
-	case ogame.ReaperID:
-		return "Faucheur"
-	case ogame.PathfinderID:
-		return "Éclaireur"
-	}
-	return ogame.Objs.ByID(id).GetName()
-}
-
-// Compo : réglage des vaisseaux d'une expédition.
-type Compo struct {
-	Principal, Secondaire ogame.ID // 0 = aucun
-	PrincipalMin          int64    // vaisseaux principaux au moins par expédition
-	SecondaireMin         int64
-	Ratio                 int64 // vaisseaux secondaires au plus par vaisseau principal
-}
-
-// Flotte compose la flotte d'une expédition quand `n` expéditions partent du même endroit avec les
-// vaisseaux `dispo` (déjà amputés des vaisseaux à garder). `ideal` est le nombre de vaisseaux
-// principaux voulu par expédition. Elle renvoie la flotte d'une expédition, ou la raison du refus.
-func Flotte(dispo ogame.ShipsInfos, c Compo, ideal, n int64) (ogame.ShipsInfos, string) {
+// ParserFlotte lit les cases de vaisseaux : le nombre voulu de chaque type, par expédition. Une case
+// vide vaut 0 (le type n'est pas dans le résultat). Les espaces et points de séparation sont ignorés.
+func ParserFlotte(texte func(cle string) string) (ogame.ShipsInfos, error) {
 	var f ogame.ShipsInfos
+	for _, v := range Vaisseaux {
+		s := strings.NewReplacer(" ", "", ".", "", " ", "").Replace(texte(CleVaisseau(v.ID)))
+		if s == "" {
+			continue
+		}
+		n, err := strconv.ParseInt(s, 10, 64)
+		if err != nil || n < 0 || n > QuantiteMax || strings.HasPrefix(s, "+") {
+			return ogame.ShipsInfos{}, fmt.Errorf("%s : nombre invalide (%q), un nombre entier de 0 à %d ou la case vide", v.Nom, s, QuantiteMax)
+		}
+		if n > 0 {
+			f.Set(v.ID, n)
+		}
+	}
+	return f, nil
+}
+
+// Total : nombre de vaisseaux de la flotte.
+func Total(f ogame.ShipsInfos) int64 {
+	var t int64
+	for _, v := range Vaisseaux {
+		t += f.ByID(v.ID)
+	}
+	return t
+}
+
+// Possibles : nombre d'expéditions (au plus n) qu'on peut envoyer avec les vaisseaux `dispo` quand
+// chacune emporte la flotte `voulu`. Il renvoie 0 et la raison du refus s'il manque des vaisseaux
+// pour une seule expédition, ou si `voulu` est vide.
+func Possibles(dispo, voulu ogame.ShipsInfos, n int64) (int64, string) {
 	if n < 1 {
-		return f, "aucune expédition à envoyer"
+		return 0, "aucune expédition à envoyer"
 	}
-	if c.Principal == 0 {
-		return f, "aucun vaisseau principal choisi"
+	if Total(voulu) < 1 {
+		return 0, "aucun vaisseau demandé"
 	}
-	nom := NomVaisseau
-	dispoP := dispo.ByID(c.Principal)
-	if dispoP < 1 {
-		return f, fmt.Sprintf("plus aucun %s disponible", nom(c.Principal))
-	}
-	p := ideal
-	if dispoP < ideal*n {
-		p = dispoP / n // pas plus que ce qu'on a, partagé entre les expéditions
-	}
-	minP := c.PrincipalMin
-	if minP < 1 {
-		minP = 1
-	}
-	if p < minP {
-		return f, fmt.Sprintf("%s disponibles : %d, il en faut au moins %d par expédition (%d expédition(s))", nom(c.Principal), dispoP, minP, n)
-	}
-	f.Set(c.Principal, p)
-	if c.Secondaire != 0 && c.Secondaire != c.Principal {
-		s := dispo.ByID(c.Secondaire) / n
-		if m := p * c.Ratio; s > m {
-			s = m
+	m := n
+	for _, v := range Vaisseaux {
+		w := voulu.ByID(v.ID)
+		if w < 1 {
+			continue
 		}
-		if s < c.SecondaireMin {
-			return f, fmt.Sprintf("%s disponibles : trop peu (il en faut au moins %d par expédition)", nom(c.Secondaire), c.SecondaireMin)
+		d := dispo.ByID(v.ID)
+		if d < w {
+			return 0, fmt.Sprintf("%s disponibles : %d, il en faut %d par expédition", v.Nom, d, w)
 		}
-		if s > 0 {
-			f.Set(c.Secondaire, s)
+		if k := d / w; k < m {
+			m = k
 		}
 	}
-	libre := func(id ogame.ID) bool { return id != c.Principal && id != c.Secondaire && dispo.ByID(id) >= n }
-	if libre(ogame.EspionageProbeID) {
-		f.Set(ogame.EspionageProbeID, 1)
-	}
-	for _, id := range militaires {
-		if libre(id) {
-			f.Set(id, f.ByID(id)+1)
-			break
-		}
-	}
-	if libre(ogame.PathfinderID) && f.ByID(ogame.PathfinderID) == 0 {
-		f.Set(ogame.PathfinderID, 1)
-	}
-	for _, sh := range ogame.Ships {
-		id := sh.GetID()
-		if f.ByID(id)*n > dispo.ByID(id) {
-			return ogame.ShipsInfos{}, "pas assez de vaisseaux"
-		}
-	}
-	return f, ""
+	return m, ""
 }
 
 // Repartition : nombre d'expéditions pour chaque départ (n expéditions, k départs) : n/k pour tous,

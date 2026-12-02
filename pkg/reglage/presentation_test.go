@@ -56,8 +56,8 @@ func TestPresentationCouvreTout(t *testing.T) {
 			t.Errorf("la famille cite la tâche %q, absente du catalogue", k)
 		}
 	}
-	// Expéditions : les quatre groupes demandés, dans cet ordre.
-	want := []string{"Départs et destination", "Flotte et durée", "Réserves et vaisseaux secondaires", "Rythme, retours et répartition"}
+	// Expéditions : les groupes, dans cet ordre.
+	want := []string{"Départs et destination", "Vaisseaux par expédition", "Durée, carburant et emplacements", "Rythme, retours et répartition"}
 	got := p.Rubriques["expeditions"].Groupes
 	if len(got) != len(want) {
 		t.Fatalf("expéditions : %d groupes, %d attendus", len(got), len(want))

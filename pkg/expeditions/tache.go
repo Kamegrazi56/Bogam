@@ -41,14 +41,10 @@ type Etat struct {
 	Retours               []time.Duration
 }
 
-// Univers : ce que le jeu a déjà dit de l'univers et du compte.
+// Univers : ce que le jeu a déjà dit de l'univers.
 type Univers struct {
-	Systemes        int64
-	Donut           bool
-	TopScore        float64 // points du meilleur joueur
-	Vitesse         int64   // vitesse de l'univers
-	Decouvreur      bool    // classe Explorateur
-	BonusExpedition float64 // bonus des formes de vie sur le butin (0,05 = 5 %)
+	Systemes int64
+	Donut    bool
 }
 
 // Jeu : ce que la tâche fait dans le jeu. Seul Envoyer agit (une expédition part).
@@ -57,7 +53,6 @@ type Jeu interface {
 	Univers() Univers
 	Etat() (Etat, error)
 	Navires(c Cible) (ogame.ShipsInfos, error)
-	Capacite(id ogame.ID) (int64, error)
 	Envoyer(c Cible, navires ogame.ShipsInfos, dest ogame.Coordinate, carburant, heures int64) error
 }
 
@@ -124,7 +119,7 @@ func (t *Tache) Lancer(done <-chan struct{}) {
 // reglages : ce que la tâche lit une fois par passage. err est non nul si un réglage est invalide.
 type reglages struct {
 	origines   []ogame.Coordinate
-	compo      Compo
+	flotte     ogame.ShipsInfos // vaisseaux voulus par expédition
 	duree      int64
 	carburant  int64
 	libres     int64
@@ -143,19 +138,9 @@ func (t *Tache) lire() (r reglages, err error) {
 	if r.origines, err = ParserOrigines(t.param.Texte(Section, CleOrigines)); err != nil {
 		return r, err
 	}
-	if id, ok, e := ParserVaisseau(t.param.Texte(Section, ClePrincipal)); e != nil {
-		return r, fmt.Errorf("vaisseau principal : %w", e)
-	} else if ok {
-		r.compo.Principal = id
+	if r.flotte, err = ParserFlotte(func(cle string) string { return t.param.Texte(Section, cle) }); err != nil {
+		return r, err
 	}
-	if id, ok, e := ParserVaisseau(t.param.Texte(Section, CleSecondaire)); e != nil {
-		return r, fmt.Errorf("vaisseau secondaire : %w", e)
-	} else if ok {
-		r.compo.Secondaire = id
-	}
-	r.compo.PrincipalMin = int64(t.param.Entier(Section, ClePrincipalMin))
-	r.compo.SecondaireMin = int64(t.param.Entier(Section, CleSecondaireMin))
-	r.compo.Ratio = int64(t.param.Entier(Section, CleRatio))
 	r.duree = int64(t.param.Entier(Section, CleDuree))
 	r.carburant = int64(t.param.Entier(Section, CleCarburant))
 	r.libres = int64(t.param.Entier(Section, CleSlotsLibres))
@@ -193,8 +178,8 @@ func (t *Tache) Controler() {
 		t.dire("Choisir les planètes ou lunes de départ dans les réglages : sans elles, rien n'est envoyé.")
 		return
 	}
-	if r.compo.Principal == 0 {
-		t.dire("Choisir le vaisseau principal dans les réglages : sans lui, rien n'est envoyé.")
+	if Total(r.flotte) == 0 {
+		t.dire("Remplir au moins une case de vaisseau dans les réglages : sans vaisseau, rien n'est envoyé.")
 		return
 	}
 	jeu := t.jeu()
@@ -374,28 +359,20 @@ func (t *Tache) depuis(jeu Jeu, r reglages, u Univers, d Cible, k int) (envoyes 
 		t.erreur("navires"+d.String(), "Expéditions : vaisseaux de "+d.String()+" illisibles ("+err.Error()+").")
 		return 0, false, "vaisseaux illisibles"
 	}
-	navires.SolarSatellite, navires.Crawler = 0, 0
-	if g := int64(t.param.Entier(Section, ClePrincipalGarde)); g > 0 {
-		p := navires.ByID(r.compo.Principal) - g
-		if p < 0 {
-			p = 0
-		}
-		navires.Set(r.compo.Principal, p)
-	}
-	capacite, err := jeu.Capacite(r.compo.Principal)
-	if err != nil || capacite < 1 {
-		t.erreur("capacite", "Expéditions : capacité de chargement illisible.")
-		return 0, false, "capacité de chargement illisible"
-	}
-	ideal := NombreIdeal(PlafondButin(u.TopScore, u.Vitesse, u.Decouvreur, u.BonusExpedition), capacite)
-	flotte, pourquoi := Flotte(navires, r.compo, ideal, int64(k))
+	m, pourquoi := Possibles(navires, r.flotte, int64(k))
 	if pourquoi != "" {
 		t.erreur("flotte"+d.String(), "Expéditions : rien ne part de "+d.String()+" : "+pourquoi+".")
 		return 0, false, pourquoi
 	}
+	if m < int64(k) {
+		t.erreur("partiel"+d.String(), fmt.Sprintf("Expéditions : %s n'a de vaisseaux que pour %d expédition(s) sur %d.", d, m, k))
+		raison = fmt.Sprintf("vaisseaux pour %d expédition(s) seulement sur %d", m, k)
+		k = int(m)
+	}
+	flotte := r.flotte
 	systemes := Systemes(d.Coord.System, k, r.repartir, r.portee, u.Systemes, u.Donut, t.alea)
-	log.Printf("Expéditions : %d expédition(s) de %s (%d × %s par expédition) vont partir de %s.",
-		k, d, flotte.ByID(r.compo.Principal), NomVaisseau(r.compo.Principal), d)
+	log.Printf("Expéditions : %d expédition(s) de %s (%d vaisseau(x) par expédition) vont partir de %s.",
+		k, d, Total(flotte), d)
 	for i := 0; i < k; i++ {
 		if t.dort() || !t.param.Actif(Section) {
 			return envoyes, true, "arrêt demandé"
@@ -421,7 +398,7 @@ func (t *Tache) depuis(jeu Jeu, r reglages, u Univers, d Cible, k int) (envoyes 
 		envoyes++
 		log.Printf("Expéditions : flotte envoyée de %s vers [%d:%d:%d].", d, dest.Galaxy, dest.System, dest.Position)
 	}
-	return envoyes, false, ""
+	return envoyes, false, raison
 }
 
 func (t *Tache) erreur(cle, msg string) {

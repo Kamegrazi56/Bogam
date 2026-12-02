@@ -35,7 +35,6 @@ type jeuFaux struct {
 	univers  Univers
 	etat     Etat
 	navires  map[ogame.CelestialID]ogame.ShipsInfos
-	capacite int64
 	refus    error
 	envoyes  []envoi
 	errEtat  error
@@ -53,7 +52,6 @@ func (j *jeuFaux) Etat() (Etat, error) {
 	return e, j.errEtat
 }
 func (j *jeuFaux) Navires(c Cible) (ogame.ShipsInfos, error) { return j.navires[c.ID], nil }
-func (j *jeuFaux) Capacite(ogame.ID) (int64, error)          { return j.capacite, nil }
 func (j *jeuFaux) Envoyer(c Cible, n ogame.ShipsInfos, d ogame.Coordinate, fuel, heures int64) error {
 	if j.refus != nil {
 		return j.refus
@@ -77,17 +75,16 @@ var planete1 = Cible{ID: 1, Coord: ogame.Coordinate{Galaxy: 5, System: 63, Posit
 
 func base() (*param, *jeuFaux, *bool) {
 	p := &param{actif: true,
-		textes: map[string]string{CleOrigines: "5:63:8 lune", ClePrincipal: "Grand transporteur"},
+		textes: map[string]string{CleOrigines: "5:63:8 lune", CleVaisseau(ogame.LargeCargoID): "288", CleVaisseau(ogame.EspionageProbeID): "1"},
 		bools:  map[string]bool{CleHasard: false},
-		entiers: map[string]int{CleDuree: 1, ClePrincipalMin: 1, CleCarburant: 20000, CleSlotsLibres: 1,
-			CleAttenteMin: 5, CleAttenteMax: 15, CleTourMin: 30, CleTourMax: 300, ClePortee: 1, CleRatio: 2},
+		entiers: map[string]int{CleDuree: 1, CleCarburant: 20000, CleSlotsLibres: 1,
+			CleAttenteMin: 5, CleAttenteMax: 15, CleTourMin: 30, CleTourMax: 300, ClePortee: 1},
 	}
 	j := &jeuFaux{
 		planetes: []Cible{planete1, lune1, lune2},
-		univers:  Univers{Systemes: 499, Donut: true, TopScore: 60259362, Vitesse: 6},
+		univers:  Univers{Systemes: 499, Donut: true},
 		etat:     Etat{Total: 10, ExpTotal: 4},
-		navires:  map[ogame.CelestialID]ogame.ShipsInfos{11: ships(int64(ogame.LargeCargoID), 100000), 12: ships(int64(ogame.LargeCargoID), 100000)},
-		capacite: 25000,
+		navires:  map[ogame.CelestialID]ogame.ShipsInfos{11: ships(int64(ogame.LargeCargoID), 100000, int64(ogame.EspionageProbeID), 100), 12: ships(int64(ogame.LargeCargoID), 100000, int64(ogame.EspionageProbeID), 100)},
 	}
 	dort := false
 	return p, j, &dort
@@ -108,14 +105,24 @@ func TestEteinteOuSansRienDeChoisi(t *testing.T) {
 		t.Fatal("sans départ : rien ne doit partir")
 	}
 	p.textes[CleOrigines] = "5:63:8 lune"
-	p.textes[ClePrincipal] = ""
+	gt := CleVaisseau(ogame.LargeCargoID)
+	sonde := CleVaisseau(ogame.EspionageProbeID)
+	p.textes[gt], p.textes[sonde] = "", "  "
 	tache.Controler()
 	if len(j.envoyes) != 0 {
-		t.Fatal("sans vaisseau principal : rien ne doit partir")
+		t.Fatal("toutes les cases de vaisseaux vides : rien ne doit partir")
 	}
-	p.textes[ClePrincipal] = "Banane"
+	p.textes[gt], p.textes[sonde] = "0", "0"
 	tache.Controler()
-	p.textes[ClePrincipal] = "Grand transporteur"
+	if len(j.envoyes) != 0 {
+		t.Fatal("toutes les cases à 0 : rien ne doit partir")
+	}
+	p.textes[gt] = "Banane"
+	tache.Controler()
+	if len(j.envoyes) != 0 {
+		t.Fatal("case invalide : rien ne doit partir")
+	}
+	p.textes[gt], p.textes[sonde] = "288", "1"
 	p.textes[CleOrigines] = "n'importe quoi"
 	tache.Controler()
 	if len(j.envoyes) != 0 {
@@ -140,9 +147,9 @@ func TestEnvoieUneExpeditionParEmplacementLibreVersLaPosition16(t *testing.T) {
 		if e.depuis.ID != 11 || e.dest.Position != 16 || e.dest.System != 63 || e.dest.Galaxy != 5 || e.fuel != 20000 || e.heures != 1 {
 			t.Fatalf("envoi inattendu : %+v", e)
 		}
-		// 7,2 M de butin max (60 M de points) / 25 000 par vaisseau = 288 grands transporteurs.
-		if e.flotte.LargeCargo != 288 {
-			t.Fatalf("%d grands transporteurs", e.flotte.LargeCargo)
+		// La flotte est exactement celle des cases : rien en plus, rien en moins.
+		if e.flotte.LargeCargo != 288 || e.flotte.EspionageProbe != 1 || Total(e.flotte) != 289 {
+			t.Fatalf("flotte inattendue : %+v", e.flotte)
 		}
 	}
 	if tache.envoyes != 4 {
@@ -218,19 +225,38 @@ func TestDepartPasAVousEstIgnore(t *testing.T) {
 	}
 }
 
-func TestPrincipalAGarder(t *testing.T) {
+// Pas assez de vaisseaux pour toutes les expéditions : seules celles qu'on peut équiper partent,
+// chacune avec la flotte demandée.
+func TestSeulesLesExpeditionsEquipeesPartent(t *testing.T) {
 	p, j, dort := base()
-	j.navires[11] = ships(int64(ogame.LargeCargoID), 1000)
-	p.entiers[ClePrincipalGarde] = 600
-	p.entiers[ClePrincipalMin] = 1
+	j.navires[11] = ships(int64(ogame.LargeCargoID), 700, int64(ogame.EspionageProbeID), 100)
 	tache, _ := nouvelle(p, j, dort)
 	tache.Controler()
-	total := int64(0)
-	for _, e := range j.envoyes {
-		total += e.flotte.LargeCargo
+	if len(j.envoyes) != 2 {
+		t.Fatalf("%d envois, 2 attendus (700 grands transporteurs, 288 par expédition)", len(j.envoyes))
 	}
-	if total > 400 || total == 0 {
-		t.Fatalf("%d grands transporteurs envoyés, 400 au plus (600 à garder)", total)
+	for _, e := range j.envoyes {
+		if e.flotte.LargeCargo != 288 || e.flotte.EspionageProbe != 1 {
+			t.Fatalf("flotte inattendue : %+v", e.flotte)
+		}
+	}
+}
+
+// Une case vide ou à 0 n'envoie pas ce vaisseau, et un vaisseau en trop sur la planète n'est pas ajouté.
+func TestCaseVideNEnvoiePasLeVaisseau(t *testing.T) {
+	p, j, dort := base()
+	p.textes[CleVaisseau(ogame.EspionageProbeID)] = ""
+	p.textes[CleVaisseau(ogame.LightFighterID)] = "0"
+	j.navires[11] = ships(int64(ogame.LargeCargoID), 1000, int64(ogame.EspionageProbeID), 50, int64(ogame.LightFighterID), 50, int64(ogame.ReaperID), 50)
+	tache, _ := nouvelle(p, j, dort)
+	tache.Controler()
+	if len(j.envoyes) != 3 {
+		t.Fatalf("%d envois, 3 attendus", len(j.envoyes))
+	}
+	for _, e := range j.envoyes {
+		if e.flotte.LargeCargo != 288 || Total(e.flotte) != 288 {
+			t.Fatalf("flotte inattendue : %+v", e.flotte)
+		}
 	}
 }
 
@@ -346,8 +372,7 @@ func TestClesDuCatalogue(t *testing.T) {
 		for _, c := range s.Champs {
 			have[c.Cle] = true
 		}
-		cles := []string{CleOrigines, CleDuree, ClePrincipal, ClePrincipalMin, ClePrincipalGarde, CleSecondaire, CleSecondaireMin, CleRatio,
-			CleAttenteMin, CleAttenteMax, CleToutes, CleMajorite, CleTourMin, CleTourMax, CleRepartir, ClePortee, CleHasard, CleCarburant, CleSlotsLibres}
+		cles := Cles()
 		for _, k := range cles {
 			if !have[k] {
 				t.Errorf("clé %q absente du catalogue", k)
@@ -362,7 +387,7 @@ func TestClesDuCatalogue(t *testing.T) {
 		// Les valeurs par défaut doivent être comprises par la tâche.
 		tache := New(r, func() Jeu { return nil }, nil)
 		reg, err := tache.lire()
-		if err != nil || reg.compo.Principal != ogame.LargeCargoID || reg.compo.Secondaire != 0 || len(reg.origines) != 0 {
+		if err != nil || Total(reg.flotte) != 0 || len(reg.origines) != 0 {
 			t.Errorf("valeurs par défaut : %+v %v", reg, err)
 		}
 		return

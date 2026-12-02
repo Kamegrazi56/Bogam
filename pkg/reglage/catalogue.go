@@ -15,7 +15,7 @@ func Catalogue() []Section {
 		{Cle: "centre_controle", Titre: "Centre de contrôle (Scanner d'IA)", Description: "Les 7 bâtiments de l'onglet « Centre de contrôle » de la page Scanner d'IA, développés planète par planète jusqu'aux niveaux maximum choisis (le moins cher d'abord, un seul lancement à la fois par planète). Dépense de vraies ressources. Mettre 0 pour ne pas développer un bâtiment.", Disponible: true, Champs: centreControle()},
 		{Cle: "recherches", Titre: "Recherches", Description: "Recherches lancées une par une jusqu'aux niveaux maximum choisis, sur la planète choisie (sinon celle au plus gros laboratoire). Dépense de vraies ressources. Mettre 0 pour ne pas lancer une recherche.", Disponible: true, Champs: recherches()},
 		{Cle: "defense", Titre: "Défense contre les attaques", Description: "Surveille les attaques qui arrivent (liste des événements du jeu, lecture seule) et écrit une alerte dans le journal. Si une planète ou lune de repli est choisie, envoie aussi la flotte de la planète ou lune visée « Stationner » vers ce repli, avec ou sans ressources : dépense du carburant. Pas de son d'alarme, pas d'espionnage ni de message à l'attaquant, pas de missiles d'interception. Rien ne part tant que la destination de repli n'est pas choisie.", Disponible: true, Champs: defense()},
-		{Cle: "expeditions", Titre: "Expéditions", Description: "Envoie des expéditions vers la position 16 (espace lointain) du système de chaque départ choisi, avec un vaisseau principal qui porte le butin, un vaisseau secondaire facultatif, et en plus une sonde, un vaisseau militaire et un éclaireur quand il y en a assez. Dépense du carburant et de vrais vaisseaux (ils peuvent être perdus en expédition). Rien ne part tant qu'aucun départ n'est choisi. Pendant le sommeil du robot, rien ne part.", Disponible: true, Champs: expeditions()},
+		{Cle: "expeditions", Titre: "Expéditions", Description: "Envoie des expéditions vers la position 16 (espace lointain) du système de chaque départ choisi, avec la flotte que vous écrivez : une case par type de vaisseau, le nombre voulu dans chaque expédition (case vide = 0). Dépense du carburant et de vrais vaisseaux (ils peuvent être perdus en expédition). Rien ne part tant qu'aucun départ n'est choisi. Pendant le sommeil du robot, rien ne part.", Disponible: true, Champs: expeditions()},
 		{Cle: "cargos", Titre: "Cargos et rapatriement", Description: "Construit des cargos sur vos planètes (si un nombre à avoir est choisi) et envoie leurs ressources vers une planète ou lune cible (si une cible est choisie). Dépense de vraies ressources et de vrais vaisseaux. Rien n'est construit tant que le nombre de cargos à avoir est 0, et rien ne part tant que la cible n'est pas choisie. Les heures de sommeil sont respectées.", Disponible: true, Champs: cargos()},
 		{Cle: "ferraillage", Titre: "Ferraillage automatique", Description: "Ferraille chez le Ferrailleur (Marchands) les vaisseaux en trop : pour chaque type de vaisseau, vous écrivez le nombre à GARDER sur une planète, et le robot ferraille tout ce qui dépasse. Deux manières de régler : soit les mêmes cases pour toutes vos planètes (interrupteur « Toutes les planètes »), soit planète par planète (vous choisissez vos planètes et remplissez les cases de chacune). Un ferraillage est définitif et ne rend qu'une partie du coût (35 % observé). Une case vide = ce type de vaisseau n'est jamais touché ; 0 = tous sont ferraillés. Rien n'est ferraillé tant qu'aucune planète n'est concernée. Les lunes et les défenses ne sont jamais touchées. Les heures de sommeil sont respectées.", Disponible: true, Champs: ferraillage()},
 		{Cle: "debris", Titre: "Récolte des champs de débris", Description: "Récolte les champs de débris des systèmes où vous avez une planète : ceux de vos planètes (recycleurs) et celui de l'espace profond laissé par les expéditions (éclaireurs). Seuls les champs au-dessus des seuils choisis sont récoltés. Utilise les vaisseaux déjà présents sur vos planètes et lunes (le robot n'en construit pas) et dépense le deutérium du vol. Les heures de sommeil sont respectées.", Disponible: true, Champs: debris()},
@@ -252,16 +252,13 @@ func cargos() []Champ {
 // expeditions : réglages de la tâche « Expéditions ». Les clés doivent rester les mêmes que celles
 // de pkg/expeditions (un test le vérifie).
 func expeditions() []Champ {
-	un, dixhuit, vingt, cinquante, gros, enorme, ratio, attente, tour := 1, 18, 20, 50, 100000000, 2000000000, 100, 3600, 86400
-	return []Champ{
+	un, dixhuit, vingt, cinquante, gros, attente, tour := 1, 18, 20, 50, 100000000, 3600, 86400
+	champs := []Champ{
 		{Cle: "origines", Libelle: "Planètes ou lunes de départ", Aide: "Coordonnées G:S:P pour une planète, G:S:P lune pour une lune, séparées par « ; », par exemple 5:63:8 lune ; 5:64:8 lune. Les expéditions sont réparties entre les départs. Vide = rien n'est envoyé.", Type: Texte, Defaut: "", LongMax: 500, Position: PosListeCelestes},
 		{Cle: "duree", Libelle: "Durée d'exploration (heures)", Aide: "Temps que la flotte reste sur place (1 à 18).", Type: Entier, Defaut: 1, Min: &un, Max: &dixhuit},
-		{Cle: "vaisseau_principal", Libelle: "Vaisseau principal", Aide: "Nom du vaisseau, comme dans le jeu (par exemple Grand transporteur). Il porte le butin : le robot en envoie assez pour le plus gros butin possible, selon les points du meilleur joueur.", Type: Texte, Defaut: "Grand transporteur", LongMax: 60},
-		{Cle: "principal_min", Libelle: "Vaisseaux principaux au moins par expédition", Aide: "Si le départ en a moins que ce nombre par expédition, rien ne part de ce départ.", Type: Entier, Defaut: 1, Min: &un, Max: &enorme},
-		{Cle: "principal_garder", Libelle: "Vaisseaux principaux à garder", Aide: "Nombre de vaisseaux principaux que le robot n'envoie jamais.", Type: Entier, Defaut: 0, Min: &zero, Max: &enorme},
-		{Cle: "vaisseau_secondaire", Libelle: "Vaisseau secondaire", Aide: "Facultatif : nom du vaisseau, comme dans le jeu (par exemple Chasseur léger). Vide = aucun.", Type: Texte, Defaut: "", LongMax: 60},
-		{Cle: "secondaire_min", Libelle: "Vaisseaux secondaires au moins par expédition", Aide: "Si le départ en a moins, rien ne part de ce départ. 0 = pas de minimum.", Type: Entier, Defaut: 0, Min: &zero, Max: &enorme},
-		{Cle: "secondaire_ratio", Libelle: "Vaisseaux secondaires au plus par vaisseau principal", Aide: "Limite le nombre de vaisseaux secondaires envoyés avec chaque vaisseau principal.", Type: Entier, Defaut: 2, Min: &zero, Max: &ratio},
+	}
+	champs = append(champs, naviresExpeditions()...)
+	champs = append(champs, []Champ{
 		{Cle: "carburant", Libelle: "Deutérium à emporter", Aide: "Quantité de deutérium chargée dans chaque expédition, pour le retour (limitée par la place disponible).", Type: Entier, Defaut: 20000, Min: &zero, Max: &gros},
 		{Cle: "attente_flotte_min", Libelle: "Attente au plus tôt entre deux envois (secondes)", Aide: "Délai minimum entre deux expéditions envoyées de suite.", Type: Entier, Defaut: 5, Min: &zero, Max: &attente},
 		{Cle: "attente_flotte_max", Libelle: "Attente au plus tard entre deux envois (secondes)", Aide: "Délai maximum : le délai exact est tiré au hasard entre les deux.", Type: Entier, Defaut: 15, Min: &un, Max: &attente},
@@ -273,7 +270,24 @@ func expeditions() []Champ {
 		{Cle: "repartir_portee", Libelle: "Portée de la répartition (systèmes)", Aide: "Nombre de systèmes de chaque côté du départ où les expéditions peuvent aller (agrandi si besoin).", Type: Entier, Defaut: 1, Min: &un, Max: &cinquante},
 		{Cle: "ordre_aleatoire", Libelle: "Départs dans un ordre aléatoire", Aide: "Oui : l'ordre des départs change à chaque passage.", Type: Booleen, Defaut: true},
 		{Cle: "slots_libres", Libelle: "Emplacements de flotte à laisser libres", Aide: "Le robot ne prend jamais ces emplacements, pour garder de la place aux autres flottes.", Type: Entier, Defaut: 1, Min: &zero, Max: &vingt},
+	}...)
+	return champs
+}
+
+// naviresExpeditions : une case par type de vaisseau, le nombre voulu dans chaque expédition. Les
+// clés « vaisseau_<identifiant> » doivent rester les mêmes que celles de pkg/expeditions (un test le
+// vérifie). Case vide = 0.
+func naviresExpeditions() []Champ {
+	var champs []Champ
+	for _, v := range []struct{ id, nom string }{
+		{"202", "Petit transporteur"}, {"203", "Grand transporteur"}, {"204", "Chasseur léger"}, {"205", "Chasseur lourd"},
+		{"206", "Croiseur"}, {"207", "Vaisseau de bataille"}, {"208", "Vaisseau de colonisation"}, {"209", "Recycleur"},
+		{"210", "Sonde d'espionnage"}, {"211", "Bombardier"}, {"213", "Destructeur"}, {"214", "Étoile de la mort"},
+		{"215", "Traqueur"}, {"218", "Faucheur"}, {"219", "Éclaireur"},
+	} {
+		champs = append(champs, Champ{Cle: "vaisseau_" + v.id, Libelle: v.nom, Aide: "Nombre de " + v.nom + " envoyés dans chaque expédition. Case vide = 0 (aucun).", Type: Texte, Defaut: "", LongMax: 12})
 	}
+	return champs
 }
 
 // recherches : réglages de la tâche « Recherches ». Les clés doivent rester les mêmes que celles
