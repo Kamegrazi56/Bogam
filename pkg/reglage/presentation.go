@@ -38,7 +38,7 @@ func presentationPage() presentation {
 	return presentation{
 		Familles: []famille{
 			{Titre: "Rythme", Cles: []string{"sommeil"}},
-			{Titre: "Développement", Cles: []string{"batiments", "recherches", "formes_de_vie"}},
+			{Titre: "Développement", Cles: []string{"batiments", "centre_controle", "recherches", "formes_de_vie"}},
 			{Titre: "Flotte et ressources", Cles: []string{"expeditions", "cargos", "ferraillage", "debris", "farm"}},
 			{Titre: "Protection et exploration", Cles: []string{"defense", "colonisation", "decouverte"}},
 		},
@@ -57,6 +57,13 @@ func presentationPage() presentation {
 					{Titre: "Stockage", Cles: []string{"entrepot_metal", "entrepot_cristal", "reservoir_deuterium"}},
 					{Titre: "Production et infrastructure", Cles: []string{"usine_robots", "chantier_spatial", "laboratoire", "silo_missiles", "usine_nanites", "terraformeur", "dock_spatial", "scanner_anomalies"}},
 					{Titre: "Lunes", Cles: []string{"lune_base", "lune_usine_robots", "lune_porte_saut", "lune_phalange", "lune_chantier"}},
+					{Titre: "Rythme et exclusions", Cles: []string{"intervalle_min", "intervalle_max", "exclure"}},
+				},
+			},
+			"centre_controle": {
+				Consequences: "Dépense de vraies ressources. Un bâtiment réglé à 0 n'est pas développé. Chaque planète développe ses propres bâtiments.",
+				Groupes: []groupe{
+					{Titre: "Niveaux maximum", Cles: []string{"collecte", "lithium", "recyclage_metal", "cristaux", "analyse", "reservoir_deuterium", "catalyseur"}},
 					{Titre: "Rythme et exclusions", Cles: []string{"intervalle_min", "intervalle_max", "exclure"}},
 				},
 			},

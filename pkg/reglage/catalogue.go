@@ -14,6 +14,7 @@ func Catalogue() []Section {
 			{Cle: "pas_si_flottes", Libelle: "Ne pas dormir si des flottes sont en vol", Aide: "Si une flotte doit rentrer pendant le sommeil, le robot attend son retour avant de s'endormir.", Type: Booleen, Defaut: true},
 		}},
 		{Cle: "batiments", Titre: "Construction des bâtiments", Description: "Mines et bâtiments, montés un par un jusqu'aux niveaux maximum choisis. Dépense de vraies ressources. Mettre 0 pour ne pas construire un bâtiment.", Disponible: true, Champs: batiments()},
+		{Cle: "centre_controle", Titre: "Centre de contrôle (Scanner d'IA)", Description: "Les 7 bâtiments de l'onglet « Centre de contrôle » de la page Scanner d'IA, développés planète par planète jusqu'aux niveaux maximum choisis (le moins cher d'abord, un seul lancement à la fois par planète). Dépense de vraies ressources. Mettre 0 pour ne pas développer un bâtiment.", Disponible: true, Champs: centreControle()},
 		{Cle: "recherches", Titre: "Recherches", Description: "Recherches lancées une par une jusqu'aux niveaux maximum choisis, sur la planète choisie (sinon celle au plus gros laboratoire). Dépense de vraies ressources. Mettre 0 pour ne pas lancer une recherche.", Disponible: true, Champs: recherches()},
 		{Cle: "defense", Titre: "Défense contre les attaques", Description: "Surveille les attaques qui arrivent (liste des événements du jeu, lecture seule) et écrit une alerte dans le journal. Si une planète ou lune de repli est choisie, envoie aussi la flotte de la planète ou lune visée « Stationner » vers ce repli, avec ou sans ressources : dépense du carburant. Pas de son d'alarme, pas d'espionnage ni de message à l'attaquant, pas de missiles d'interception. Rien ne part tant que la destination de repli n'est pas choisie.", Disponible: true, Champs: defense()},
 		{Cle: "expeditions", Titre: "Expéditions", Description: "Envoie des expéditions vers la position 16 (espace lointain) du système de chaque départ choisi, avec un vaisseau principal qui porte le butin, un vaisseau secondaire facultatif, et en plus une sonde, un vaisseau militaire et un éclaireur quand il y en a assez. Dépense du carburant et de vrais vaisseaux (ils peuvent être perdus en expédition). Rien ne part tant qu'aucun départ n'est choisi. Pendant le sommeil du robot, rien ne part.", Disponible: true, Champs: expeditions()},
@@ -154,6 +155,27 @@ func batiments() []Champ {
 		{Cle: "intervalle_min", Libelle: "Contrôle au plus tôt (minutes)", Aide: "Délai minimum entre deux contrôles d'une planète quand il n'y a rien à lancer.", Type: Entier, Defaut: 10, Min: &un, Max: &jour},
 		{Cle: "intervalle_max", Libelle: "Contrôle au plus tard (minutes)", Aide: "Délai maximum entre deux contrôles : le délai exact est tiré au hasard entre les deux.", Type: Entier, Defaut: 20, Min: &un, Max: &jour},
 		{Cle: "exclure", Libelle: "Planètes à ne pas toucher", Aide: "Coordonnées G:S:P séparées par des virgules, par exemple 3:333:15. S'applique aussi à la lune de cette planète.", Type: Texte, Defaut: "", LongMax: 300, Position: PosListePlanetes},
+	}
+}
+
+// centreControle : réglages de la tâche « Centre de contrôle ». Les clés doivent rester les mêmes
+// que celles de pkg/centrecontrole (un test le vérifie).
+func centreControle() []Champ {
+	un, jour := 1, 1440
+	niv := func(cle, libelle string) Champ {
+		return Champ{Cle: cle, Libelle: libelle, Aide: "Niveau maximum voulu sur chaque planète (0 = ne pas développer).", Type: Entier, Defaut: 0, Min: &zero, Max: &cent}
+	}
+	return []Champ{
+		niv("collecte", "Centre de collecte intergalactique"),
+		niv("lithium", "Laboratoire d'électrolyse à lithium"),
+		niv("recyclage_metal", "Station de recyclage du métal"),
+		niv("cristaux", "Traitement de cristaux"),
+		niv("analyse", "Centre d'analyse des anomalies"),
+		niv("reservoir_deuterium", "Réservoir à deutérium haute pression"),
+		niv("catalyseur", "Catalyseur de conversion"),
+		{Cle: "intervalle_min", Libelle: "Contrôle au plus tôt (minutes)", Aide: "Délai minimum entre deux contrôles d'une planète quand il n'y a rien à lancer.", Type: Entier, Defaut: 30, Min: &un, Max: &jour},
+		{Cle: "intervalle_max", Libelle: "Contrôle au plus tard (minutes)", Aide: "Délai maximum entre deux contrôles : le délai exact est tiré au hasard entre les deux.", Type: Entier, Defaut: 60, Min: &un, Max: &jour},
+		{Cle: "exclure", Libelle: "Planètes à ne pas toucher", Aide: "Coordonnées G:S:P séparées par des virgules, par exemple 3:333:15.", Type: Texte, Defaut: "", LongMax: 300, Position: PosListePlanetes},
 	}
 }
 

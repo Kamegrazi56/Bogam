@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"github.com/alaingilbert/ogame/pkg/batiments"
 	"github.com/alaingilbert/ogame/pkg/cargos"
+	"github.com/alaingilbert/ogame/pkg/centrecontrole"
 	"github.com/alaingilbert/ogame/pkg/colonisation"
 	"github.com/alaingilbert/ogame/pkg/compte"
 	"github.com/alaingilbert/ogame/pkg/debris"
@@ -351,6 +352,16 @@ func start(ctx context.Context, c *cli.Command) error {
 	}, gardien.Dort)
 	constructeur.Routes(e)
 	go constructeur.Lancer(ctx.Done())
+	// Tâche Centre de contrôle (Scanner d'IA) : éteinte tant que l'interrupteur de l'onglet Réglage
+	// n'est pas allumé ; ne lance rien pendant le sommeil du robot.
+	centre := centrecontrole.New(reglages, func() centrecontrole.Jeu {
+		if b := comptes.Bot(); b != nil {
+			return centrecontrole.JeuOgame{Bot: b}
+		}
+		return nil
+	}, gardien.Dort)
+	centre.Routes(e)
+	go centre.Lancer(ctx.Done())
 	// Tâche Formes de vie : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas allumé ;
 	// ne lance rien pendant le sommeil du robot.
 	formes := formesdevie.New(reglages, func() formesdevie.Jeu {

@@ -87,7 +87,7 @@ func TestPageContientPresentation(t *testing.T) {
 	if err := dec.Decode(&p); err != nil {
 		t.Fatalf("présentation illisible dans la page : %v", err)
 	}
-	if len(p.Familles) != 4 || len(p.Rubriques) != 12 {
+	if len(p.Familles) != 4 || len(p.Rubriques) != 13 {
 		t.Fatalf("familles %d, rubriques %d", len(p.Familles), len(p.Rubriques))
 	}
 }
