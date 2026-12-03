@@ -1,6 +1,10 @@
 package reglage
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/alaingilbert/ogame/pkg/semaine"
+)
 
 // Catalogue liste les tâches du robot réglables depuis l'onglet. Chaque tâche a un
 // interrupteur « Actif » (ajouté automatiquement, désactivé par défaut).
@@ -270,8 +274,8 @@ func expeditions() []Champ {
 		{Cle: "repartir_portee", Libelle: "Portée de la répartition (systèmes)", Aide: "Nombre de systèmes de chaque côté du départ où les expéditions peuvent aller (agrandi si besoin).", Type: Entier, Defaut: 1, Min: &un, Max: &cinquante},
 		{Cle: "ordre_aleatoire", Libelle: "Départs dans un ordre aléatoire", Aide: "Oui : l'ordre des départs change à chaque passage.", Type: Booleen, Defaut: true},
 		{Cle: "slots_libres", Libelle: "Emplacements de flotte à laisser libres", Aide: "Le robot ne prend jamais ces emplacements, pour garder de la place aux autres flottes.", Type: Entier, Defaut: 1, Min: &zero, Max: &vingt},
-		{Cle: "planning_actif", Libelle: "Limiter les expéditions à un planning", Aide: "Oui : les expéditions ne partent que dans les plages allumées de la grille ci-dessous (en plus des heures d'éveil du Sommeil : il faut être éveillé et dans une plage). Non : pas de limite, comme avant. Les expéditions déjà parties continuent leur trajet et rentrent normalement.", Type: Booleen, Defaut: false},
-		{Cle: "semaine", Libelle: "Heures d'expéditions de la semaine", Aide: "Cliquez-glissez pour allumer ou éteindre des heures (au quart d'heure), ou tapez les plages à droite de chaque jour. Les cases allumées sont les heures où les expéditions peuvent partir ; le reste du temps, aucune ne part. Un jour sans plage : aucune expédition ce jour-là. Heure du serveur de jeu. Sans effet tant que l'interrupteur « Limiter les expéditions à un planning » est éteint.", Type: Texte, Defaut: semaineToujours, LongMax: 4000, Position: PosSemaine},
+		{Cle: "planning_actif", Libelle: "Limiter les expéditions à un planning", Aide: "Oui : les expéditions ne partent que dans les plages allumées de la grille ci-dessous, choisies parmi les heures d'éveil du planning Sommeil (jamais pendant le sommeil du robot). Non : pas de limite, comme avant. Les expéditions déjà parties continuent leur trajet et rentrent normalement.", Type: Booleen, Defaut: false},
+		{Cle: "semaine", Libelle: "Heures d'expéditions de la semaine", Aide: "Cliquez-glissez pour allumer ou éteindre des heures (au quart d'heure), ou tapez les plages à droite de chaque jour. Les cases allumées sont les heures où les expéditions peuvent partir ; le reste du temps, aucune ne part. Seules les heures d'éveil du planning Sommeil peuvent être allumées (les autres sont grisées ; si la tâche Sommeil est éteinte, toutes les heures sont modifiables). Si vous changez le planning Sommeil, cette grille est recalée. Un jour sans plage : aucune expédition ce jour-là. Heure du serveur de jeu. Sans effet tant que l'interrupteur « Limiter les expéditions à un planning » est éteint.", Type: Texte, Defaut: semaineToujours, LongMax: 4000, Position: PosSemaine},
 	}...)
 	return champs
 }
@@ -360,6 +364,28 @@ func sommeil() []Champ {
 		{Cle: "variation_min", Libelle: "Variation au plus tôt (minutes)", Aide: "Le début et la fin de chaque plage sont décalés au hasard, avant ou après, d'au moins ce nombre de minutes. 0 et 0 = pas de variation.", Type: Entier, Defaut: 0, Min: &zeroMin, Max: &deuxHeures},
 		{Cle: "variation_max", Libelle: "Variation au plus tard (minutes)", Aide: "Décalage maximum, en minutes, avant ou après l'heure réglée. Le décalage est fixe pour un jour donné et change d'un jour à l'autre.", Type: Entier, Defaut: 0, Min: &zeroMin, Max: &deuxHeures},
 	}
+}
+
+// verifierPlanningExpeditions : le planning des expéditions se règle seulement dans les heures d'éveil
+// du Sommeil. Contrôle fait sur l'ensemble des valeurs (une modification du Sommeil seul compte aussi),
+// seulement quand la tâche Sommeil est allumée (sinon le robot ne dort jamais) et que le planning des
+// expéditions est allumé (sinon la grille n'est pas utilisée).
+func verifierPlanningExpeditions(v Valeurs) error {
+	if on, _ := v["sommeil"][CleActif].(bool); !on {
+		return nil
+	}
+	if on, _ := v["expeditions"]["planning_actif"].(bool); !on {
+		return nil
+	}
+	exp, err1 := semaine.Lire(fmt.Sprint(v["expeditions"]["semaine"]))
+	som, err2 := semaine.Lire(fmt.Sprint(v["sommeil"]["semaine"]))
+	if err1 != nil || err2 != nil {
+		return nil // une grille illisible est déjà refusée champ par champ
+	}
+	if j, m, hors := exp.HorsDe(som); hors {
+		return fmt.Errorf("Expéditions : « Heures d'expéditions de la semaine » : %s à %02d:%02d est en dehors des heures d'éveil du Sommeil. Les expéditions se règlent seulement dans les heures d'éveil (retirez cette plage ou changez le planning Sommeil)", semaine.NomJour(j), m/60, m%60)
+	}
+	return nil
 }
 
 // verifierSommeil : la variation au plus tôt ne dépasse pas la variation au plus tard (sinon la tâche

@@ -111,7 +111,7 @@ func presentationPage() presentation {
 					{Titre: "Vaisseaux par expédition", Note: "Écrivez le nombre de chaque vaisseau envoyé dans chaque expédition. Case vide = 0.", Cles: []string{"vaisseau_202", "vaisseau_203", "vaisseau_204", "vaisseau_205", "vaisseau_206", "vaisseau_207", "vaisseau_208", "vaisseau_209", "vaisseau_210", "vaisseau_211", "vaisseau_213", "vaisseau_214", "vaisseau_215", "vaisseau_218", "vaisseau_219"}},
 					{Titre: "Durée, carburant et emplacements", Cles: []string{"duree", "carburant", "slots_libres"}},
 					{Titre: "Rythme, retours et répartition", Cles: []string{"attente_flotte_min", "attente_flotte_max", "attendre_toutes", "attendre_majorite", "attente_tour_min", "attente_tour_max", "repartir", "repartir_portee"}},
-					{Titre: "Planning des expéditions", Note: "Choisissez les heures de la semaine où les expéditions peuvent partir. Interrupteur éteint : pas de limite.", Cles: []string{"planning_actif", "semaine"}},
+					{Titre: "Planning des expéditions", Note: "Choisissez, parmi les heures d'éveil du planning Sommeil, celles où les expéditions peuvent partir. Les autres heures sont grisées. Interrupteur éteint : pas de limite.", Cles: []string{"planning_actif", "semaine"}},
 				},
 			},
 			"cargos": {

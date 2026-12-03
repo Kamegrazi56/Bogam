@@ -139,6 +139,8 @@ const page = `<!doctype html>
  .sem-note:empty{display:none}
  .sem-cle{display:inline-block;width:16px;height:10px;border-radius:2px;border:1px solid var(--bord);vertical-align:middle}
  .sem-cle.on{background:var(--bleu)}
+ .sem-case.hors,.sem-cle.hors{background:repeating-linear-gradient(45deg,#2a3344,#2a3344 3px,#1a2231 3px,#1a2231 6px)}
+ .sem-case.hors{cursor:not-allowed}
  @media(max-width:900px){.sem-ligne{grid-template-columns:36px minmax(0,1fr)}.sem-cote{grid-column:1/-1}.sem-heures>span:last-child{display:none}}
  .barre{position:fixed;left:0;right:0;bottom:0;z-index:10;background:#1d2b44;border-top:1px solid var(--bord)}
  .barre-in{max-width:1320px;margin:0 auto;padding:12px 24px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
@@ -471,7 +473,10 @@ function semaine(s, c, v){
     }
     const saisie = el('input'); saisie.type = 'text'; saisie.className = 'sem-texte'; saisie.placeholder = s.cle === 'sommeil' ? 'dort toute la journée' : 'aucune expédition'; saisie.setAttribute('aria-label', c.libelle + ', ' + d[2]); saisie.spellcheck = false;
     saisie.addEventListener('change', () => {
-      try { jours[d[0]] = semLire(saisie.value); note(d[0], ''); rafraichir(); ecrire(); } catch (e) { note(d[0], e.message); }
+      try {
+        jours[d[0]] = semLire(saisie.value); const retire = restreindre();
+        note(d[0], retire ? 'Hors des heures d\'éveil du Sommeil : retiré' : ''); saisie.value = semAffiche(jours[d[0]]); rafraichir(); ecrire();
+      } catch (e) { note(d[0], e.message); }
     });
     champs[d[0]] = saisie; notes[d[0]] = el('span', 'sem-note'); notes[d[0]].setAttribute('role', 'status');
     const cote = el('div', 'sem-cote'); cote.append(saisie, notes[d[0]]);
@@ -482,14 +487,31 @@ function semaine(s, c, v){
     return SEM_JOURS.map(d => notes[d[0]].textContent ? SEM_JOURS.find(x => x[0] === d[0])[2] + ' : ' + notes[d[0]].textContent : (jours[d[0]].length > SEM_MAX ? d[2] + ' : ' + SEM_MAX + ' plages au plus' : '')).filter(Boolean);
   }
   h.erreurs = erreurs;
+  // Planning des expéditions : seulement dans les heures d'éveil du Sommeil (quand la tâche Sommeil et
+  // le planning des expéditions sont allumés). null = pas de limite.
+  function autorise(){
+    if (s.cle !== 'expeditions') return null;
+    const som = $('c_sommeil_actif'), pl = $('c_expeditions_planning_actif'), sg = $('c_sommeil_semaine');
+    if (!som || !pl || !sg || !som.checked || !pl.checked) return null;
+    try { return semCases(JSON.parse(sg.value || '{}')); } catch (_) { return null; }
+  }
+  function restreindre(){
+    const ok = autorise(); if (!ok) return false;
+    const cases = semCases(jours); let change = false;
+    cases.forEach((x, k) => { if (x && ok[k] !== 1) { cases[k] = 0; change = true; } });
+    if (change) jours = semPlages(cases);
+    return change;
+  }
   function peindre(apercu){
-    const on = semCases(jours);
+    const on = semCases(jours), ok = autorise();
     for (let k = 0; k < SEM_TOTAL; k++) {
-      const dans = !!(apercu && apercu.cases.has(k));
-      cellules[k].classList.toggle('on', dans ? apercu.mode : on[k] === 1);
+      const hors = !!ok && ok[k] !== 1, dans = !hors && !!(apercu && apercu.cases.has(k));
+      cellules[k].classList.toggle('hors', hors);
+      cellules[k].classList.toggle('on', !hors && (dans ? apercu.mode : on[k] === 1));
       cellules[k].classList.toggle('apercu', dans);
     }
   }
+  w.recaler = () => { const change = restreindre(); rafraichir(); if (change) ecrire(); };
   function rafraichir(){
     peindre(null);
     SEM_JOURS.forEach(d => { if (document.activeElement !== champs[d[0]]) champs[d[0]].value = semAffiche(jours[d[0]]); });
@@ -503,7 +525,7 @@ function semaine(s, c, v){
   }
   const apercu = () => peindre({cases: rect(glisse.debut, glisse.fin), mode: glisse.mode});
   grille.addEventListener('pointerdown', ev => {
-    const k = ev.target.closest('.sem-case'); if (!k || ev.button !== 0) return;
+    const k = ev.target.closest('.sem-case'); if (!k || ev.button !== 0 || k.classList.contains('hors')) return;
     ev.preventDefault(); glisse = {debut: pos(k), fin: pos(k), mode: !k.classList.contains('on')};
     grille.setPointerCapture(ev.pointerId); apercu();
   });
@@ -517,7 +539,8 @@ function semaine(s, c, v){
     if (!glisse) return;
     if (valider) {
       const cases = semCases(jours);
-      rect(glisse.debut, glisse.fin).forEach(k => { cases[k] = glisse.mode ? 1 : 0; });
+      const ok = autorise();
+      rect(glisse.debut, glisse.fin).forEach(k => { if (!ok || ok[k] === 1) cases[k] = glisse.mode ? 1 : 0; });
       jours = semPlages(cases); SEM_JOURS.forEach(d => note(d[0], ''));
     }
     glisse = null; rafraichir(); if (valider) ecrire();
@@ -525,6 +548,7 @@ function semaine(s, c, v){
   grille.addEventListener('pointerup', () => finir(true));
   grille.addEventListener('pointercancel', () => finir(false));
   const legende = el('div', 'aide'); legende.append(el('span', 'sem-cle on'), document.createTextNode(s.cle === 'sommeil' ? ' éveillé  ' : ' expéditions possibles  '), el('span', 'sem-cle'), document.createTextNode((s.cle === 'sommeil' ? ' endormi' : ' aucune expédition') + ' — heure du serveur de jeu'));
+  if (s.cle === 'expeditions') legende.append(document.createTextNode('  '), el('span', 'sem-cle hors'), document.createTextNode(' hors des heures d\'éveil du Sommeil (non modifiable)'));
   corps.append(grille, legende);
   const err = el('div', 'err'); err.id = id + '_err'; err.hidden = true;
   rafraichir(); w.append(h, E.ligne); if (E.aide) w.append(E.aide); w.append(corps, err);
@@ -850,6 +874,7 @@ function modifs(){
 }
 function majEtats(){
   majGrilles();
+  document.querySelectorAll('.champ.semaine').forEach(x => { if (x.recaler) x.recaler(); });
   document.querySelectorAll('details.groupe').forEach(g => { if (g.maj) g.maj(); });
   const m = modifs();
   sections.forEach(s => {

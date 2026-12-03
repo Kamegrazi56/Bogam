@@ -242,6 +242,9 @@ func (r *Reglages) fusionner(base, in Valeurs) (Valeurs, error) {
 			}
 		}
 	}
+	if err := verifierPlanningExpeditions(out); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 

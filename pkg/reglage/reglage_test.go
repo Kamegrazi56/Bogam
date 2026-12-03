@@ -468,3 +468,34 @@ func TestSommeilSemaine(t *testing.T) {
 		t.Errorf("minimum égal au maximum refusé : %v", err)
 	}
 }
+
+// Le planning des expéditions reste dans les heures d'éveil du Sommeil (quand les deux sont allumés).
+func TestPlanningExpeditionsDansLeSommeil(t *testing.T) {
+	r := New(t.TempDir())
+	somme := `{"lun":[{"start":"08:00","end":"20:00"}]}`
+	dans := `{"lun":[{"start":"09:00","end":"12:00"}]}`
+	hors := `{"lun":[{"start":"07:00","end":"09:00"}]}`
+	// Sommeil éteint ou planning éteint : aucune limite.
+	if err := r.Enregistrer(Valeurs{"sommeil": {"semaine": somme}, "expeditions": {"planning_actif": true, "semaine": hors}}); err != nil {
+		t.Fatalf("Sommeil éteint : %v", err)
+	}
+	// Sommeil allumé et planning allumé : la plage hors éveil est refusée, avec le champ cité, sans rien changer.
+	err := r.Enregistrer(Valeurs{"sommeil": {"actif": true}})
+	if err == nil || !strings.Contains(err.Error(), "« Heures d'expéditions de la semaine »") || !strings.Contains(err.Error(), "lundi à 07:00") {
+		t.Fatalf("Sommeil allumé avec une grille hors éveil : %v", err)
+	}
+	if r.Actif("sommeil") {
+		t.Fatal("un refus ne doit rien changer")
+	}
+	if err := r.Enregistrer(Valeurs{"sommeil": {"actif": true}, "expeditions": {"semaine": dans}}); err != nil {
+		t.Fatalf("grille dans l'éveil : %v", err)
+	}
+	// Réduire le Sommeil seul, sous la grille des expéditions, est refusé.
+	if err := r.Enregistrer(Valeurs{"sommeil": {"semaine": `{"lun":[{"start":"13:00","end":"20:00"}]}`}}); err == nil {
+		t.Error("sommeil réduit sous la grille des expéditions : accepté")
+	}
+	// Planning éteint : plus de contrôle.
+	if err := r.Enregistrer(Valeurs{"expeditions": {"planning_actif": false, "semaine": hors}}); err != nil {
+		t.Fatalf("planning éteint : %v", err)
+	}
+}

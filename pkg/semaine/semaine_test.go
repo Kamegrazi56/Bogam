@@ -74,3 +74,33 @@ func TestContientEtProchainDebut(t *testing.T) {
 		t.Error("semaine vide : pas de prochain début")
 	}
 }
+
+func TestHorsDe(t *testing.T) {
+	// Sommeil réglé comme par défaut : 07:05 -> 23:15 (la grille arrondit au quart d'heure : 07:00 -> 23:15).
+	som, _ := Lire(`{"lun":[{"start":"07:05","end":"23:15"}],"mar":[{"start":"22:00","end":"02:00"}]}`)
+	cas := []struct {
+		nom, exp string
+		hors     bool
+		jour, mn int
+	}{
+		{"dans la plage", `{"lun":[{"start":"08:00","end":"10:00"}]}`, false, 0, 0},
+		{"toute la plage arrondie", `{"lun":[{"start":"07:00","end":"23:15"}]}`, false, 0, 0},
+		{"avant l'éveil", `{"lun":[{"start":"06:00","end":"08:00"}]}`, true, 0, 6 * 60},
+		{"après l'éveil", `{"lun":[{"start":"23:00","end":"23:30"}]}`, true, 0, 23*60 + 15},
+		{"jour sans éveil", `{"mer":[{"start":"08:00","end":"09:00"}]}`, true, 2, 8 * 60},
+		{"plage après minuit", `{"mar":[{"start":"23:00","end":"01:00"}]}`, false, 0, 0},
+		{"fin de plage après minuit", `{"mer":[{"start":"00:00","end":"02:00"}]}`, false, 0, 0},
+		{"dépasse la fin après minuit", `{"mer":[{"start":"01:00","end":"03:00"}]}`, true, 2, 2 * 60},
+		{"semaine vide", ``, false, 0, 0},
+	}
+	for _, c := range cas {
+		exp, err := Lire(c.exp)
+		if err != nil {
+			t.Fatalf("%s : %v", c.nom, err)
+		}
+		j, m, hors := exp.HorsDe(som)
+		if hors != c.hors || (hors && (j != c.jour || m != c.mn)) {
+			t.Errorf("%s : hors=%v jour=%d minute=%d, attendu hors=%v jour=%d minute=%d", c.nom, hors, j, m, c.hors, c.jour, c.mn)
+		}
+	}
+}

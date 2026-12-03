@@ -132,3 +132,42 @@ func (s Semaine) ProchainDebut(t time.Time) (time.Time, bool) {
 	}
 	return time.Time{}, false
 }
+
+// Pas : la grille de la page se règle au quart d'heure.
+const Pas = 15
+
+// CasesParSemaine : nombre de quarts d'heure d'une semaine.
+const CasesParSemaine = 7 * 1440 / Pas
+
+// Cases donne les quarts d'heure allumés de la semaine (0 = lundi 00:00), arrondis comme la grille de
+// la page : le début et la fin de chaque plage sont ramenés au quart d'heure le plus proche.
+func (s Semaine) Cases() [CasesParSemaine]bool {
+	var out [CasesParSemaine]bool
+	for n, tranches := range s {
+		for _, tr := range tranches {
+			fin := tr.Fin
+			if fin <= tr.Debut {
+				fin += 1440
+			}
+			for i := (tr.Debut + Pas/2) / Pas; i < (fin+Pas/2)/Pas; i++ {
+				out[(n*1440/Pas+i)%CasesParSemaine] = true
+			}
+		}
+	}
+	return out
+}
+
+// HorsDe cherche un quart d'heure allumé dans s mais pas dans autre. Il donne le jour (0 = lundi) et
+// l'heure en minutes du premier trouvé ; ok est faux si s tient entièrement dans autre.
+func (s Semaine) HorsDe(autre Semaine) (jour, minute int, ok bool) {
+	a, b := s.Cases(), autre.Cases()
+	for k := range a {
+		if a[k] && !b[k] {
+			return k / (1440 / Pas), k % (1440 / Pas) * Pas, true
+		}
+	}
+	return 0, 0, false
+}
+
+// NomJour : nom du jour (0 = lundi) en français.
+func NomJour(n int) string { return Jours[n%7][1] }
