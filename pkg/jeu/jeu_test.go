@@ -251,3 +251,77 @@ func TestBoutonAbsentDansLeCadre(t *testing.T) {
 		t.Fatal("le bouton ajouté dans le jeu doit s'effacer quand le jeu est dans un cadre")
 	}
 }
+
+// botVerrouille imite le robot : la file normale attend que la transaction du mode manuel soit finie.
+type botVerrouille struct {
+	fauxBot
+	debut chan struct{} // fermé quand le mode manuel a pris la main sur le robot
+	fin   chan struct{} // fermé quand le mode manuel l'a rendue
+}
+
+func (f *botVerrouille) GetPageContent(url.Values) ([]byte, error) {
+	<-f.debut
+	<-f.fin
+	return []byte(`<html><body>jeu</body></html>`), nil
+}
+func (f *botVerrouille) BeginNamed(string) wrapper.Prioritizable {
+	close(f.debut)
+	return fauxTx{b: &f.fauxBot}
+}
+
+// Régression (GRAZI-140) : une page demandée pendant l'allumage du mode manuel attend le robot, et
+// l'allumage ne doit pas attendre cette page (blocage mutuel : robot et pages de Bogam figés).
+func TestModeManuelSansBlocageAvecUnePageEnAttente(t *testing.T) {
+	b := &botVerrouille{debut: make(chan struct{}), fin: make(chan struct{})}
+	m, e := nouveau(&b.fauxBot)
+	m.bot = func() Bot { return b }
+	fini := make(chan struct{})
+	go func() { appel(e, "GET", "/game/index.php?page=ingame&component=overview", "", nil); close(fini) }()
+	time.Sleep(50 * time.Millisecond) // la page attend le robot
+	allume := make(chan bool)
+	go func() { allume <- m.Activer() }()
+	select {
+	case ok := <-allume:
+		if !ok {
+			t.Fatal("mode manuel refusé")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("blocage : l'allumage du mode manuel attend la page en cours")
+	}
+	statut := make(chan int)
+	go func() { statut <- appel(e, "GET", "/jeu/api", "", nil).Code }()
+	select {
+	case <-statut:
+	case <-time.After(2 * time.Second):
+		t.Fatal("blocage : /jeu/api ne répond plus")
+	}
+	m.Desactiver()
+	close(b.fin)
+	select {
+	case <-fini:
+	case <-time.After(2 * time.Second):
+		t.Fatal("la page en attente ne reçoit jamais de réponse")
+	}
+}
+
+// Une demande encore en cours dans la transaction : elle n'est rendue au robot qu'à la fin de la demande.
+func TestModeManuelRendEnFinDeDemande(t *testing.T) {
+	b := &fauxBot{}
+	m, _ := nouveau(b)
+	m.Activer()
+	m.mu.Lock()
+	s := m.sess
+	s.n++ // une demande utilise la transaction
+	m.mu.Unlock()
+	m.Desactiver()
+	if b.fini.Load() != 0 {
+		t.Fatal("transaction rendue alors qu'une demande s'en sert encore")
+	}
+	m.mu.Lock()
+	s.n--
+	s.finir()
+	m.mu.Unlock()
+	if b.fini.Load() != 1 {
+		t.Fatalf("transaction non rendue à la fin de la demande (%d)", b.fini.Load())
+	}
+}

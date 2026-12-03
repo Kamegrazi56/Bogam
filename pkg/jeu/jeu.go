@@ -30,13 +30,28 @@ type Bot interface {
 	BeginNamed(name string) wrapper.Prioritizable
 }
 
+// session est une transaction de mode manuel. n compte les demandes de page en cours qui s'en servent :
+// la transaction n'est rendue au robot qu'une fois la dernière terminée (jamais utilisée après sa fin).
+type session struct {
+	tx     wrapper.Prioritizable
+	n      int
+	fermee bool
+}
+
+// finir rend la transaction au robot si elle est fermée et qu'aucune demande ne s'en sert plus (mu tenu).
+func (s *session) finir() {
+	if s.fermee && s.n == 0 {
+		s.tx.Done()
+	}
+}
+
 // Manager gère le relais du jeu et le mode manuel.
 type Manager struct {
 	bot   func() Bot
 	delai time.Duration
 
-	mu    sync.RWMutex // en lecture pendant qu'une demande utilise la transaction ; en écriture pour la finir
-	tx    wrapper.Prioritizable
+	mu    sync.RWMutex // protège sess et chien ; JAMAIS tenu pendant un appel au jeu (blocage mutuel sinon)
+	sess  *session
 	chien *time.Timer
 }
 
@@ -47,7 +62,7 @@ func New(bot func() Bot) *Manager { return &Manager{bot: bot, delai: DelaiManuel
 func (m *Manager) Actif() bool {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	return m.tx != nil
+	return m.sess != nil
 }
 
 // Activer allume le mode manuel : les tâches du robot attendent la fin de la transaction.
@@ -63,30 +78,31 @@ func (m *Manager) Activer() bool {
 	}
 	tx := b.BeginNamed("mode manuel")
 	m.mu.Lock()
-	if m.tx != nil { // allumé entre-temps par une autre demande
-		m.mu.Unlock()
+	defer m.mu.Unlock()
+	if m.sess != nil { // allumé entre-temps par une autre demande
 		tx.Done()
 		return true
 	}
-	m.tx = tx
+	m.sess = &session{tx: tx}
 	m.chien = time.AfterFunc(m.delai, func() { m.Desactiver() })
-	m.mu.Unlock()
 	return true
 }
 
-// Desactiver éteint le mode manuel et rend la main au robot.
+// Desactiver éteint le mode manuel et rend la main au robot (dès que les demandes en cours sont finies).
 func (m *Manager) Desactiver() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.tx == nil {
+	if m.sess == nil {
 		return
 	}
 	if m.chien != nil {
 		m.chien.Stop()
 		m.chien = nil
 	}
-	m.tx.Done()
-	m.tx = nil
+	s := m.sess
+	m.sess = nil
+	s.fermee = true
+	s.finir()
 }
 
 // tenir repousse l'arrêt automatique : une action vient d'avoir lieu dans le jeu.
@@ -105,15 +121,28 @@ type lecteur interface {
 
 // demander lit ou envoie une page du jeu : dans la transaction du mode manuel si elle existe
 // (sinon la demande attendrait la fin de cette transaction), sinon par la file normale du robot.
+// Le verrou du gestionnaire n'est JAMAIS tenu pendant l'appel au jeu : une demande en attente du
+// robot (verrouillé par le mode manuel) bloquerait sinon l'allumage du mode manuel, qui attend ce
+// même verrou : le robot et toutes les pages de Bogam restaient figés.
 func (m *Manager) demander(b Bot, post bool, vals, corps url.Values) ([]byte, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
 	var l lecteur = b
-	if m.tx != nil {
-		l = m.tx
+	m.mu.Lock()
+	s := m.sess
+	if s != nil {
+		s.n++
+		l = s.tx
 		if m.chien != nil {
 			m.chien.Reset(m.delai)
 		}
+	}
+	m.mu.Unlock()
+	if s != nil {
+		defer func() {
+			m.mu.Lock()
+			s.n--
+			s.finir()
+			m.mu.Unlock()
+		}()
 	}
 	if post {
 		return l.PostPageContent(vals, corps)
