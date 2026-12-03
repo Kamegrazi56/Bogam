@@ -52,3 +52,6 @@ func (j JeuOgame) Envoyer(c Cible, navires ogame.ShipsInfos, dest ogame.Coordina
 		ogame.Resources{Deuterium: carburant}, heures, 0)
 	return err
 }
+
+// HeureServeur donne l'heure du serveur de jeu (lecture seule) : le planning des expéditions s'y règle.
+func (j JeuOgame) HeureServeur() (time.Time, error) { return j.Bot.ServerTime() }

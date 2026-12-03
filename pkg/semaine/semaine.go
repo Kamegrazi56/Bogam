@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 )
 
 // Jours : clés JSON et noms des jours, de lundi (0) à dimanche (6).
@@ -94,4 +95,40 @@ func (s Semaine) Vide() bool {
 		}
 	}
 	return true
+}
+
+// minuteDe : minutes écoulées depuis minuit à l'heure t (dans son fuseau).
+func minuteDe(t time.Time) int { return t.Hour()*60 + t.Minute() }
+
+// Contient dit si l'instant t tombe dans une plage de la semaine. Le jour et l'heure sont lus dans
+// le fuseau de t. Début compris, fin exclue ; une plage qui passe minuit déborde sur le jour suivant.
+func (s Semaine) Contient(t time.Time) bool {
+	jour, m := (int(t.Weekday())+6)%7, minuteDe(t)
+	for _, tr := range s[jour] {
+		if tr.Fin > tr.Debut && m >= tr.Debut && m < tr.Fin { // plage du jour
+			return true
+		}
+		if tr.Fin <= tr.Debut && m >= tr.Debut { // début d'une plage qui passe minuit
+			return true
+		}
+	}
+	for _, tr := range s[(jour+6)%7] { // fin d'une plage commencée la veille
+		if tr.Fin <= tr.Debut && m < tr.Fin {
+			return true
+		}
+	}
+	return false
+}
+
+// ProchainDebut donne la prochaine minute (après t) où la semaine entre dans une plage, cherchée sur
+// huit jours. ok est faux si aucune plage ne s'ouvre (semaine vide).
+func (s Semaine) ProchainDebut(t time.Time) (time.Time, bool) {
+	t = t.Truncate(time.Minute)
+	for i := 1; i <= 8*1440; i++ {
+		c := t.Add(time.Duration(i) * time.Minute)
+		if s.Contient(c) {
+			return c, true
+		}
+	}
+	return time.Time{}, false
 }

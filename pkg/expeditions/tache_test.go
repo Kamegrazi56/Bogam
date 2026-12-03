@@ -7,6 +7,7 @@ import (
 
 	"github.com/alaingilbert/ogame/pkg/ogame"
 	"github.com/alaingilbert/ogame/pkg/reglage"
+	"github.com/alaingilbert/ogame/pkg/semaine"
 )
 
 type param struct {
@@ -38,8 +39,18 @@ type jeuFaux struct {
 	refus    error
 	envoyes  []envoi
 	errEtat  error
+	heure    time.Time // heure du serveur renvoyée (zéro : heure locale du test)
+	errHeure error
+	lectures int // nombre de lectures de l'heure du serveur
 }
 
+func (j *jeuFaux) HeureServeur() (time.Time, error) {
+	j.lectures++
+	if j.errHeure != nil {
+		return time.Time{}, j.errHeure
+	}
+	return j.heure, nil
+}
 func (j *jeuFaux) Planetes() ([]Cible, error) { return j.planetes, nil }
 func (j *jeuFaux) Univers() Univers           { return j.univers }
 func (j *jeuFaux) Etat() (Etat, error) {
@@ -384,6 +395,16 @@ func TestClesDuCatalogue(t *testing.T) {
 		if r.Actif(Section) || r.Texte(Section, CleOrigines) != "" {
 			t.Error("active par défaut ou avec un départ par défaut")
 		}
+		// Par défaut : planning éteint, et la grille couvre toute la semaine (aucune limite).
+		sem, err := semaine.Lire(r.Texte(Section, CleSemaine))
+		if err != nil || r.Booleen(Section, ClePlanning) {
+			t.Errorf("planning par défaut : %v (interrupteur %v)", err, r.Booleen(Section, ClePlanning))
+		}
+		for m := 0; m < 7*1440; m += 15 {
+			if !sem.Contient(time.Date(2026, 11, 30, 0, m, 0, 0, time.UTC)) {
+				t.Fatalf("grille par défaut : minute %d de la semaine non couverte", m)
+			}
+		}
 		// Les valeurs par défaut doivent être comprises par la tâche.
 		tache := New(r, func() Jeu { return nil }, nil)
 		reg, err := tache.lire()
@@ -393,4 +414,106 @@ func TestClesDuCatalogue(t *testing.T) {
 		return
 	}
 	t.Fatal("section absente du catalogue")
+}
+
+// Planning des expéditions : mardi 1er décembre 2026, 10 h 00 (heure du serveur = heure locale du test).
+const semaineMardi8a12 = `{"mar":[{"start":"08:00","end":"12:00"}]}`
+
+func planningBase() (*param, *jeuFaux, *bool) {
+	p, j, dort := base()
+	j.heure = time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	p.bools[ClePlanning] = true
+	p.textes[CleSemaine] = semaineMardi8a12
+	return p, j, dort
+}
+
+func TestPlanningEteintPasDeLimite(t *testing.T) {
+	p, j, dort := planningBase()
+	p.bools[ClePlanning] = false
+	p.textes[CleSemaine] = `{}` // grille vide : sans effet quand l'interrupteur est éteint
+	tache, _ := nouvelle(p, j, dort)
+	tache.Controler()
+	if len(j.envoyes) == 0 {
+		t.Fatal("planning éteint : les expéditions doivent partir")
+	}
+	if j.lectures != 0 {
+		t.Fatal("planning éteint : l'heure du serveur ne doit pas être lue")
+	}
+}
+
+func TestPlanningDansLaPlageEnvoie(t *testing.T) {
+	p, j, dort := planningBase()
+	tache, _ := nouvelle(p, j, dort)
+	tache.Controler()
+	if len(j.envoyes) == 0 {
+		t.Fatal("dans la plage (10 h, plage 8-12 h) : les expéditions doivent partir")
+	}
+}
+
+func TestPlanningHorsPlageNEnvoieRien(t *testing.T) {
+	p, j, dort := planningBase()
+	j.heure = time.Date(2026, 12, 1, 14, 30, 0, 0, time.UTC) // mardi 14 h 30, après la plage
+	tache, _ := nouvelle(p, j, dort)
+	tache.Controler()
+	if len(j.envoyes) != 0 {
+		t.Fatal("hors plage : rien ne doit partir")
+	}
+	if got := tache.message; got != "Hors du planning des expéditions : reprise mardi à 08:00 (heure du serveur)." {
+		t.Fatalf("message inattendu : %q", got)
+	}
+}
+
+func TestPlanningHorsPlageSemaineVide(t *testing.T) {
+	p, j, dort := planningBase()
+	p.textes[CleSemaine] = ``
+	tache, _ := nouvelle(p, j, dort)
+	tache.Controler()
+	if len(j.envoyes) != 0 {
+		t.Fatal("aucune plage : rien ne doit partir")
+	}
+	if tache.message != "Hors du planning des expéditions : aucune plage n'est réglée dans la semaine." {
+		t.Fatalf("message inattendu : %q", tache.message)
+	}
+}
+
+func TestPlanningHeureIllisibleNEnvoieRien(t *testing.T) {
+	p, j, dort := planningBase()
+	j.errHeure = errors.New("page indisponible")
+	tache, _ := nouvelle(p, j, dort)
+	tache.Controler()
+	if len(j.envoyes) != 0 {
+		t.Fatal("heure du serveur illisible : rien ne doit partir")
+	}
+}
+
+func TestPlanningInvalideEstRefuse(t *testing.T) {
+	p, j, dort := planningBase()
+	p.textes[CleSemaine] = `pas du json`
+	tache, _ := nouvelle(p, j, dort)
+	tache.Controler()
+	if len(j.envoyes) != 0 {
+		t.Fatal("planning illisible : rien ne doit partir")
+	}
+}
+
+// L'heure du serveur n'est relue qu'à l'expiration du délai de resynchronisation, et suit le temps local.
+func TestPlanningHeureServeurSynchronisee(t *testing.T) {
+	p, j, dort := planningBase()
+	j.heure = time.Date(2026, 12, 1, 11, 59, 0, 0, time.UTC) // une minute avant la fin de la plage
+	p.entiers[CleTourMin], p.entiers[CleTourMax] = 1, 1
+	tache, now := nouvelle(p, j, dort)
+	tache.Controler()
+	if len(j.envoyes) == 0 {
+		t.Fatal("11 h 59 : dans la plage")
+	}
+	nb := len(j.envoyes)
+	*now = now.Add(5 * time.Minute) // 12 h 04 côté serveur, sans nouvelle lecture
+	tache.prochaine = time.Time{}
+	tache.Controler()
+	if j.lectures != 1 {
+		t.Fatalf("l'heure du serveur devait être lue une seule fois, %d lectures", j.lectures)
+	}
+	if len(j.envoyes) != nb {
+		t.Fatal("12 h 04 : hors plage, rien de plus ne doit partir")
+	}
 }

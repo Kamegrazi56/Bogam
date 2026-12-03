@@ -469,7 +469,7 @@ function semaine(s, c, v){
     for (let i = 0; i < SEM_PAR_JOUR; i++) {
       const k = el('div', 'sem-case' + (i % 4 === 0 ? ' sem-heure' : '')); k.dataset.d = n; k.dataset.i = i; bande.append(k); cellules[n * SEM_PAR_JOUR + i] = k;
     }
-    const saisie = el('input'); saisie.type = 'text'; saisie.className = 'sem-texte'; saisie.placeholder = 'dort toute la journée'; saisie.setAttribute('aria-label', c.libelle + ', ' + d[2]); saisie.spellcheck = false;
+    const saisie = el('input'); saisie.type = 'text'; saisie.className = 'sem-texte'; saisie.placeholder = s.cle === 'sommeil' ? 'dort toute la journée' : 'aucune expédition'; saisie.setAttribute('aria-label', c.libelle + ', ' + d[2]); saisie.spellcheck = false;
     saisie.addEventListener('change', () => {
       try { jours[d[0]] = semLire(saisie.value); note(d[0], ''); rafraichir(); ecrire(); } catch (e) { note(d[0], e.message); }
     });
@@ -524,7 +524,7 @@ function semaine(s, c, v){
   }
   grille.addEventListener('pointerup', () => finir(true));
   grille.addEventListener('pointercancel', () => finir(false));
-  const legende = el('div', 'aide'); legende.append(el('span', 'sem-cle on'), document.createTextNode(' éveillé  '), el('span', 'sem-cle'), document.createTextNode(' endormi — heure du serveur de jeu'));
+  const legende = el('div', 'aide'); legende.append(el('span', 'sem-cle on'), document.createTextNode(s.cle === 'sommeil' ? ' éveillé  ' : ' expéditions possibles  '), el('span', 'sem-cle'), document.createTextNode((s.cle === 'sommeil' ? ' endormi' : ' aucune expédition') + ' — heure du serveur de jeu'));
   corps.append(grille, legende);
   const err = el('div', 'err'); err.id = id + '_err'; err.hidden = true;
   rafraichir(); w.append(h, E.ligne); if (E.aide) w.append(E.aide); w.append(corps, err);
@@ -658,19 +658,24 @@ function courtLib(c){ const t = c.libelle.replace(/\s*\([^)]*\)/g, '').replace(/
 function uniteDe(c){ const m = /\(([^)]*)\)/.exec(c.libelle), u = m ? m[1].split(',')[0].trim() : ''; return u === 'minutes' ? ' min' : u === 'secondes' ? ' s' : u === 'heures' ? ' h' : u === '%' ? ' %' : u === '°C' ? ' °C' : ''; }
 const RESUME_CLE = {slots_libres: v => pluriel(Number(v), 'place libre', 'places libres'), duree: v => fmtNb(v) + ' h', carburant: v => fmtNb(v) + ' deutérium'};
 function valeurDe(s, c){ const i = $(idc(s, c)); return !i ? null : c.type === 'booleen' ? i.checked : i.value; }
-function resumeSemaine(txt){
+function resumeSemaine(txt, sommeil){
   let j = {}; try { j = JSON.parse(txt || '{}') || {}; } catch (_) {}
   const jours = semVide();
   SEM_JOURS.forEach(d => { if (Array.isArray(j[d[0]])) jours[d[0]] = j[d[0]].filter(p => p && /^\d\d:\d\d$/.test(p.start) && /^\d\d:\d\d$/.test(p.end)); });
   const cases = semCases(jours); let n = 0; cases.forEach(x => { n += x; });
   const min = n * SEM_PAS, h = Math.floor(min / 60), m = min % 60;
-  return n ? 'Éveillé ' + h + ' h' + (m ? ' ' + semPad(m) : '') + ' par semaine' : 'Jamais éveillé';
+  const duree = h + ' h' + (m ? ' ' + semPad(m) : '') + ' par semaine';
+  return sommeil ? (n ? 'Éveillé ' + duree : 'Jamais éveillé') : (n ? 'Expéditions ' + duree : 'Aucune plage : aucune expédition');
 }
 function resumeGroupe(s, G){
   const champs = G.cles.map(k => s.champs.find(c => c.cle === k)).filter(Boolean);
   const val = c => valeurDe(s, c), plein = c => { const v = String(val(c) === null ? '' : val(c)).trim(); return v !== ''; };
   const sem = champs.find(c => c.position === 'grille_semaine');
-  if (sem) return resumeSemaine(val(sem));
+  if (sem) {
+    const sw = champs.find(c => c.cle === 'planning_actif');
+    if (sw && !val(sw)) return 'Pas de limite (interrupteur éteint)';
+    return resumeSemaine(val(sem), s.cle === 'sommeil');
+  }
   if (champs.length && champs.every(c => c.cle.indexOf('vaisseau_') === 0)) {
     const n = champs.filter(c => plein(c) && String(val(c)).trim() !== '0').length;
     return n ? pluriel(n, 'type de vaisseau choisi', 'types de vaisseaux choisis') : 'Aucun vaisseau sélectionné';

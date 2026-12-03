@@ -5,7 +5,8 @@
 //
 // Différences voulues avec TBot : la tâche n'envoie rien tant qu'aucune planète de départ n'est
 // choisie (TBot prend alors la planète qui porte le plus), elle s'arrête pendant le sommeil du robot
-// (pas de réglage pour l'ignorer), la flotte n'est jamais calculée ni complétée par le robot (pas de
+// (pas de réglage pour l'ignorer), elle peut suivre un planning de la semaine propre aux expéditions
+// (interrupteur éteint par défaut : pas de limite), la flotte n'est jamais calculée ni complétée par le robot (pas de
 // plafond de butin, pas de vaisseaux ajoutés), et les emplacements sont partagés avec les autres
 // tâches seulement par « emplacements à laisser libres ».
 package expeditions
@@ -34,6 +35,8 @@ const (
 	CleHasard      = "ordre_aleatoire"
 	CleCarburant   = "carburant"
 	CleSlotsLibres = "slots_libres"
+	ClePlanning    = "planning_actif" // interrupteur : le planning de la semaine limite les heures d'expédition
+	CleSemaine     = "semaine"        // planning de la semaine : plages où les expéditions sont actives (voir pkg/semaine)
 )
 
 // prefixeVaisseau : chaque type de vaisseau a une clé « vaisseau_<identifiant> » (nombre par expédition).
@@ -118,7 +121,7 @@ func Cles() []string {
 		out = append(out, CleVaisseau(v.ID))
 	}
 	return append(out, CleAttenteMin, CleAttenteMax, CleToutes, CleMajorite, CleTourMin, CleTourMax,
-		CleRepartir, ClePortee, CleHasard, CleCarburant, CleSlotsLibres)
+		CleRepartir, ClePortee, CleHasard, CleCarburant, CleSlotsLibres, ClePlanning, CleSemaine)
 }
 
 // ParserFlotte lit les cases de vaisseaux : le nombre voulu de chaque type, par expédition. Une case

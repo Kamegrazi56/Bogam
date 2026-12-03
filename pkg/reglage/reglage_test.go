@@ -379,6 +379,7 @@ func TestChampsPositionDuCatalogue(t *testing.T) {
 		"expeditions/origines":    PosCasesDeparts,
 		"recherches/planete":      PosPlanete,
 		"sommeil/semaine":         PosSemaine,
+		"expeditions/semaine":     PosSemaine,
 	}
 	vus := 0
 	for _, s := range Catalogue() {

@@ -105,12 +105,13 @@ func presentationPage() presentation {
 			"expeditions": {
 				Intro:        "Choisissez vos départs et la flotte à envoyer.",
 				Risque:       "Carburant consommé · pertes de vaisseaux possibles.",
-				Consequences: "Consomme du carburant. Des vaisseaux peuvent être perdus. Rien ne part tant qu'aucun départ n'est choisi, ni pendant le sommeil du robot.",
+				Consequences: "Consomme du carburant. Des vaisseaux peuvent être perdus. Rien ne part tant qu'aucun départ n'est choisi, ni pendant le sommeil du robot, ni hors des plages du planning des expéditions si vous l'avez allumé.",
 				Groupes: []groupe{
 					{Titre: "Départs et destination", Note: "Destination : position 16 (espace lointain) du système de chaque départ choisi.", Cles: []string{"origines", "ordre_aleatoire"}},
 					{Titre: "Vaisseaux par expédition", Note: "Écrivez le nombre de chaque vaisseau envoyé dans chaque expédition. Case vide = 0.", Cles: []string{"vaisseau_202", "vaisseau_203", "vaisseau_204", "vaisseau_205", "vaisseau_206", "vaisseau_207", "vaisseau_208", "vaisseau_209", "vaisseau_210", "vaisseau_211", "vaisseau_213", "vaisseau_214", "vaisseau_215", "vaisseau_218", "vaisseau_219"}},
 					{Titre: "Durée, carburant et emplacements", Cles: []string{"duree", "carburant", "slots_libres"}},
 					{Titre: "Rythme, retours et répartition", Cles: []string{"attente_flotte_min", "attente_flotte_max", "attendre_toutes", "attendre_majorite", "attente_tour_min", "attente_tour_max", "repartir", "repartir_portee"}},
+					{Titre: "Planning des expéditions", Note: "Choisissez les heures de la semaine où les expéditions peuvent partir. Interrupteur éteint : pas de limite.", Cles: []string{"planning_actif", "semaine"}},
 				},
 			},
 			"cargos": {

@@ -60,7 +60,7 @@ func TestPresentationCouvreTout(t *testing.T) {
 		}
 	}
 	// Expéditions : les groupes, dans cet ordre.
-	want := []string{"Départs et destination", "Vaisseaux par expédition", "Durée, carburant et emplacements", "Rythme, retours et répartition"}
+	want := []string{"Départs et destination", "Vaisseaux par expédition", "Durée, carburant et emplacements", "Rythme, retours et répartition", "Planning des expéditions"}
 	got := p.Rubriques["expeditions"].Groupes
 	if len(got) != len(want) {
 		t.Fatalf("expéditions : %d groupes, %d attendus", len(got), len(want))

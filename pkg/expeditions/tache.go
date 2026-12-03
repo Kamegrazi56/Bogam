@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/alaingilbert/ogame/pkg/ogame"
+	"github.com/alaingilbert/ogame/pkg/semaine"
 	"github.com/labstack/echo/v4"
 )
 
@@ -54,6 +55,7 @@ type Jeu interface {
 	Etat() (Etat, error)
 	Navires(c Cible) (ogame.ShipsInfos, error)
 	Envoyer(c Cible, navires ogame.ShipsInfos, dest ogame.Coordinate, carburant, heures int64) error
+	HeureServeur() (time.Time, error)
 }
 
 const (
@@ -63,6 +65,7 @@ const (
 	sansAstro    = 30 * time.Minute // pas d'emplacement d'expédition (Astrophysique) : TBot revient dans une demi-heure
 	margeMin     = time.Minute      // délai minimum avant un prochain contrôle
 	delaiErreurs = 5 * time.Minute  // un même message d'erreur n'est répété qu'après ce délai
+	resynchro    = 30 * time.Minute // relecture de l'heure du serveur (planning des expéditions)
 )
 
 // Tache envoie les expéditions. Elle se lance avec Lancer.
@@ -78,6 +81,10 @@ type Tache struct {
 	prochaine   time.Time
 	derniereErr map[string]time.Time
 	etaitActif  bool
+	decalage    time.Duration // heure serveur - heure locale (planning des expéditions)
+	lieu        *time.Location
+	synchroLe   time.Time
+	horsPlage   bool // dernier passage hors des plages du planning (pour ne journaliser que les changements)
 
 	// Lu aussi par la route /expeditions/api : protégé par mu (jamais tenu pendant un appel au jeu).
 	mu      sync.Mutex
@@ -132,6 +139,8 @@ type reglages struct {
 	repartir   bool
 	portee     int
 	hasard     bool
+	planning   bool            // le planning de la semaine limite les heures d'expédition
+	semaine    semaine.Semaine // plages où les expéditions sont actives (lues seulement si planning)
 }
 
 func (t *Tache) lire() (r reglages, err error) {
@@ -149,6 +158,11 @@ func (t *Tache) lire() (r reglages, err error) {
 	r.tourMin, r.tourMax = t.param.Entier(Section, CleTourMin), t.param.Entier(Section, CleTourMax)
 	r.repartir, r.portee = t.param.Booleen(Section, CleRepartir), t.param.Entier(Section, ClePortee)
 	r.hasard = t.param.Booleen(Section, CleHasard)
+	if r.planning = t.param.Booleen(Section, ClePlanning); r.planning {
+		if r.semaine, err = semaine.Lire(t.param.Texte(Section, CleSemaine)); err != nil {
+			return r, fmt.Errorf("planning des expéditions : %w", err)
+		}
+	}
 	return r, nil
 }
 
@@ -187,12 +201,75 @@ func (t *Tache) Controler() {
 		t.dire("En attente de la connexion au jeu.")
 		return
 	}
+	if r.planning && !t.dansLePlanning(jeu, r.semaine) {
+		return
+	}
 	if t.local().Before(t.prochaine) {
 		return
 	}
 	attente, msg := t.passe(jeu, r)
 	t.dire(msg)
 	t.prochaine = t.local().Add(attente)
+}
+
+// heureServeur donne l'heure du serveur, relue de temps en temps (une lecture = une page du jeu).
+func (t *Tache) heureServeur(jeu Jeu) (time.Time, bool) {
+	loc := t.local()
+	if t.lieu == nil || loc.Sub(t.synchroLe) > resynchro {
+		h, err := jeu.HeureServeur()
+		if err != nil {
+			t.erreur("heure", "Expéditions : heure du serveur illisible ("+err.Error()+"). Rien n'est envoyé.")
+			t.dire("Heure du serveur illisible : rien n'est envoyé.")
+			if t.lieu == nil {
+				return time.Time{}, false
+			}
+			t.synchroLe = loc.Add(-resynchro + time.Minute) // nouvel essai dans une minute
+		} else {
+			t.decalage, t.lieu, t.synchroLe = h.Sub(loc), h.Location(), loc
+		}
+	}
+	return loc.Add(t.decalage).In(t.lieu), true
+}
+
+// dansLePlanning dit si l'heure du serveur tombe dans une plage du planning des expéditions. Sinon,
+// il écrit le message (avec la prochaine ouverture) et la tâche n'envoie rien. Une erreur de lecture
+// de l'heure compte comme « hors plage » : dans le doute, rien ne part.
+func (t *Tache) dansLePlanning(jeu Jeu, sem semaine.Semaine) bool {
+	now, ok := t.heureServeur(jeu)
+	if !ok {
+		return false
+	}
+	if sem.Contient(now) {
+		if t.horsPlage {
+			t.horsPlage = false
+			log.Printf("Expéditions : début d'une plage du planning (%s, heure du serveur).", now.Format("15:04"))
+		}
+		return true
+	}
+	msg := "Hors du planning des expéditions : aucune plage n'est réglée dans la semaine."
+	if next, ok := sem.ProchainDebut(now); ok {
+		msg = "Hors du planning des expéditions : reprise " + jourHeure(now, next) + " (heure du serveur)."
+	}
+	if !t.horsPlage {
+		t.horsPlage = true
+		log.Printf("Expéditions : fin des plages du planning (%s, heure du serveur) : aucune expédition ne part. %s", now.Format("15:04"), msg)
+	}
+	t.dire(msg)
+	return false
+}
+
+// jourHeure écrit l'instant next par rapport à now : « à 08:00 », « demain à 08:00 » ou « lundi à 08:00 ».
+func jourHeure(now, next time.Time) string {
+	h := next.Format("15:04")
+	y1, m1, d1 := now.Date()
+	y2, m2, d2 := next.Date()
+	if y1 == y2 && m1 == m2 && d1 == d2 {
+		return "à " + h
+	}
+	if y3, m3, d3 := now.AddDate(0, 0, 1).Date(); y3 == y2 && m3 == m2 && d3 == d2 {
+		return "demain à " + h
+	}
+	return semaine.Jours[(int(next.Weekday())+6)%7][1] + " à " + h
 }
 
 // entre tire un délai entre deux bornes en secondes (bornes corrigées si besoin).
