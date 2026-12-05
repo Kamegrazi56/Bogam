@@ -21,6 +21,7 @@ import (
 	"github.com/alaingilbert/ogame/pkg/jeu"
 	"github.com/alaingilbert/ogame/pkg/journal"
 	"github.com/alaingilbert/ogame/pkg/ogame"
+	"github.com/alaingilbert/ogame/pkg/pause"
 	"github.com/alaingilbert/ogame/pkg/recherches"
 	"github.com/alaingilbert/ogame/pkg/reglage"
 	"github.com/alaingilbert/ogame/pkg/scanplanetes"
@@ -342,6 +343,16 @@ func start(ctx context.Context, c *cli.Command) error {
 	})
 	gardien.Routes(e)
 	go gardien.Lancer(ctx.Done())
+	// Pause du robot (commande /pause de Discord) : les tâches ne lancent plus rien de nouveau, comme
+	// pendant le sommeil. La Défense garde sa propre règle (elle surveille les attaques même en pause).
+	pauseRobot := pause.New(compte.DossierDonnees())
+	if err := pauseRobot.Charger(); err != nil {
+		log.Println("Pause enregistrée illisible, ignorée :", err)
+	}
+	if en, _, _ := pauseRobot.Etat(); en {
+		log.Println("Le robot est en pause (enregistrée avant le redémarrage) : /reprise sur Discord pour le relancer.")
+	}
+	auRepos := pauseRobot.OuDort(gardien.Dort)
 	// Tâche Construction des bâtiments : éteinte tant que l'interrupteur de l'onglet Réglage
 	// n'est pas allumé ; ne construit rien pendant le sommeil du robot.
 	constructeur := batiments.New(reglages, func() batiments.Jeu {
@@ -349,7 +360,7 @@ func start(ctx context.Context, c *cli.Command) error {
 			return batiments.JeuOgame{Bot: b}
 		}
 		return nil
-	}, gardien.Dort)
+	}, auRepos)
 	constructeur.Routes(e)
 	go constructeur.Lancer(ctx.Done())
 	// Tâche Centre de contrôle (Scanner d'IA) : éteinte tant que l'interrupteur de l'onglet Réglage
@@ -359,7 +370,7 @@ func start(ctx context.Context, c *cli.Command) error {
 			return centrecontrole.JeuOgame{Bot: b}
 		}
 		return nil
-	}, gardien.Dort)
+	}, auRepos)
 	centre.Routes(e)
 	go centre.Lancer(ctx.Done())
 	// Tâche Formes de vie : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas allumé ;
@@ -369,7 +380,7 @@ func start(ctx context.Context, c *cli.Command) error {
 			return formesdevie.JeuOgame{Bot: b}
 		}
 		return nil
-	}, gardien.Dort)
+	}, auRepos)
 	formes.Routes(e)
 	go formes.Lancer(ctx.Done())
 	// Tâche Expéditions : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas allumé et
@@ -379,7 +390,7 @@ func start(ctx context.Context, c *cli.Command) error {
 			return expeditions.JeuOgame{Bot: b}
 		}
 		return nil
-	}, gardien.Dort)
+	}, auRepos)
 	expeds.Routes(e)
 	go expeds.Lancer(ctx.Done())
 	// Tâche Découverte : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas allumé et
@@ -389,7 +400,7 @@ func start(ctx context.Context, c *cli.Command) error {
 			return decouverte.JeuOgame{Bot: b}
 		}
 		return nil
-	}, gardien.Dort)
+	}, auRepos)
 	decouvertes.Routes(e)
 	go decouvertes.Lancer(ctx.Done())
 	// Tâche Farm : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas allumé et que la
@@ -399,7 +410,7 @@ func start(ctx context.Context, c *cli.Command) error {
 			return farm.JeuOgame{Bot: b}
 		}
 		return nil
-	}, gardien.Dort)
+	}, auRepos)
 	farms.Routes(e)
 	go farms.Lancer(ctx.Done())
 	// Tâche Colonisation : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas allumé et
@@ -409,7 +420,7 @@ func start(ctx context.Context, c *cli.Command) error {
 			return colonisation.JeuOgame{Bot: b}
 		}
 		return nil
-	}, gardien.Dort)
+	}, auRepos)
 	colonisations.Routes(e)
 	go colonisations.Lancer(ctx.Done())
 	// Tâche Récolte des champs de débris : éteinte tant que l'interrupteur de l'onglet Réglage n'est
@@ -419,7 +430,7 @@ func start(ctx context.Context, c *cli.Command) error {
 			return debris.JeuOgame{Bot: b}
 		}
 		return nil
-	}, gardien.Dort)
+	}, auRepos)
 	recoltes.Routes(e)
 	go recoltes.Lancer(ctx.Done())
 	// Tâche Cargos et rapatriement : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas
@@ -430,7 +441,7 @@ func start(ctx context.Context, c *cli.Command) error {
 			return cargos.JeuOgame{Bot: b}
 		}
 		return nil
-	}, gardien.Dort)
+	}, auRepos)
 	cargosTache.Routes(e)
 	go cargosTache.Lancer(ctx.Done())
 	// Tâche Ferraillage automatique : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas
@@ -441,7 +452,7 @@ func start(ctx context.Context, c *cli.Command) error {
 			return ferraillage.JeuOgame{Bot: b}
 		}
 		return nil
-	}, gardien.Dort)
+	}, auRepos)
 	ferraillageTache.Routes(e)
 	go ferraillageTache.Lancer(ctx.Done())
 	// Tâche Défense contre les attaques : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas
@@ -454,6 +465,8 @@ func start(ctx context.Context, c *cli.Command) error {
 		return nil
 	}, gardien.Dort)
 	defenseTache.Routes(e)
+	// Pilotage par Discord (éteint tant que BOGAM_DISCORD_TOKEN est vide).
+	demarrerDiscord(ctx, jrn, comptes, pauseRobot, gardien, defenseTache)
 	go defenseTache.Lancer(ctx.Done())
 	// Tâche Recherches : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas allumé et
 	// qu'aucun niveau maximum n'est choisi ; ne lance rien pendant le sommeil du robot.
@@ -462,7 +475,7 @@ func start(ctx context.Context, c *cli.Command) error {
 			return recherches.JeuOgame{Bot: b}
 		}
 		return nil
-	}, gardien.Dort)
+	}, auRepos)
 	chercheur.Routes(e)
 	go chercheur.Lancer(ctx.Done())
 	e.GET("/", wrapper.HomeHandler)

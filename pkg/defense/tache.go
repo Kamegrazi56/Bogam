@@ -92,6 +92,10 @@ type Tache struct {
 	dort  func() bool
 	local func() time.Time
 
+	// surAlerte (facultatif) reçoit le texte de chaque attaque ou espionnage non ignoré, au moment où
+	// il est vu pour la première fois. À brancher avec SurAlerte avant Lancer.
+	surAlerte func(string)
+
 	// Utilisés seulement par la goroutine de Controler (pas de verrou) :
 	prochaine   time.Time
 	vues        map[string]*vue
@@ -104,6 +108,18 @@ type Tache struct {
 	alerte   string
 	attaques int
 	replis   int
+}
+
+// SurAlerte branche une fonction appelée avec le texte de chaque alerte (attaque, espionnage ou
+// missiles non ignorés). Elle doit rendre la main vite. À appeler avant Lancer.
+func (t *Tache) SurAlerte(f func(string)) { t.surAlerte = f }
+
+// Resume donne l'état de la tâche (lecture seule) : allumée ou non, dernier message, alerte en cours,
+// nombre d'attaques vues et de replis faits depuis le démarrage.
+func (t *Tache) Resume() (actif bool, message, alerte string, attaques, replis int) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.param.Actif(Section), t.message, t.alerte, t.attaques, t.replis
 }
 
 func (t *Tache) dire(msg string) { t.mu.Lock(); t.message = msg; t.mu.Unlock() }
@@ -256,6 +272,9 @@ func (t *Tache) annoncer(a ogame.AttackEvent, act action, raison string) {
 		msg += " Flotte : " + a.Ships.String()
 	}
 	log.Println(msg)
+	if t.surAlerte != nil {
+		t.surAlerte(fmt.Sprintf("%s de %s vers %s, arrivée dans %s.", nomMission(a), attaquant(a), cible, duree(a.ArriveIn)))
+	}
 	if t.param.Booleen(Section, CleAlarme) {
 		t.mu.Lock()
 		t.alerte = fmt.Sprintf("%s de %s vers %s, arrivée dans %s (vu à %s).", nomMission(a), attaquant(a), cible, duree(a.ArriveIn), t.local().Format("15:04:05"))

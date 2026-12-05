@@ -2,6 +2,7 @@ package defense
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -474,4 +475,37 @@ func TestClesDuCatalogue(t *testing.T) {
 		return
 	}
 	t.Fatal("section absente du catalogue")
+}
+
+func TestSurAlerteRecoitLesAttaquesNonIgnorees(t *testing.T) {
+	tache, p, j, _ := nouveau()
+	var recus []string
+	tache.SurAlerte(func(s string) { recus = append(recus, s) })
+	p.textes[CleListeBlanche] = "7"
+	blanche := attaque(2, planeteA.Coord, 600)
+	blanche.AttackerID = 7
+	j.attaques = []ogame.AttackEvent{attaque(1, planeteA.Coord, 600), blanche}
+	tache.Controler()
+	if len(recus) != 1 {
+		t.Fatalf("une alerte attendue (la liste blanche est ignorée), reçu %d : %v", len(recus), recus)
+	}
+	if want := "Mechant"; !strings.Contains(recus[0], want) {
+		t.Fatalf("l'alerte %q devrait citer l'attaquant", recus[0])
+	}
+	// Une seconde lecture de la même attaque ne renvoie pas d'alerte.
+	tache.prochaine = time.Time{}
+	tache.Controler()
+	if len(recus) != 1 {
+		t.Fatalf("la même attaque ne doit alerter qu'une fois : %v", recus)
+	}
+}
+
+func TestResume(t *testing.T) {
+	tache, _, j, _ := nouveau()
+	j.attaques = []ogame.AttackEvent{attaque(1, planeteA.Coord, 600)}
+	tache.Controler()
+	actif, msg, alerte, attaques, _ := tache.Resume()
+	if !actif || msg == "" || alerte == "" || attaques != 1 {
+		t.Fatalf("Resume = %v %q %q %d", actif, msg, alerte, attaques)
+	}
 }

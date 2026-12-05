@@ -230,6 +230,13 @@ func (g *Gardien) erreur(cle, msg string) {
 	log.Println(msg)
 }
 
+// Resume donne l'état du sommeil (lecture seule) : tâche allumée, robot endormi, dernier message.
+func (g *Gardien) Resume() (actif, endormi bool, message string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.param.Actif(Section), g.endormi.Load(), g.message
+}
+
 type etat struct {
 	Actif   bool   `json:"actif"`
 	Endormi bool   `json:"endormi"`

@@ -5,6 +5,9 @@
 # OGAMED_AUTO_LOGIN reste à false tant que les identifiants ne sont pas saisis :
 # sans eux, le programme s'arrête et le conteneur redémarre en boucle.
 # OGAMED_AUTH_USERNAME / OGAMED_AUTH_PASSWORD protègent l'accès à l'API : à renseigner.
+# Pilotage par Discord (facultatif) : BOGAM_DISCORD_TOKEN est un secret, à saisir seulement dans
+# les variables Portainer. Sans lui, Discord reste éteint. Le salon et le propriétaire sont
+# obligatoires dès que le jeton est donné.
 services:
   bogam:
     image: ghcr.io/kamegrazi56/bogam:latest
@@ -18,6 +21,9 @@ services:
       OGAMED_AUTO_LOGIN: ${OGAMED_AUTO_LOGIN:-false}
       OGAMED_AUTH_USERNAME: ${OGAMED_AUTH_USERNAME:-}
       OGAMED_AUTH_PASSWORD: ${OGAMED_AUTH_PASSWORD:-}
+      BOGAM_DISCORD_TOKEN: ${BOGAM_DISCORD_TOKEN:-}
+      BOGAM_DISCORD_CHANNEL_ID: ${BOGAM_DISCORD_CHANNEL_ID:-}
+      BOGAM_DISCORD_OWNER_ID: ${BOGAM_DISCORD_OWNER_ID:-}
       CORS_ENABLED: "true"
     ports:
       - "1020:1020"
