@@ -103,7 +103,18 @@ func (b *Bot) session(ctx context.Context) error {
 func commandes() []*discordgo.ApplicationCommand {
 	return []*discordgo.ApplicationCommand{
 		{Name: CmdEtat, Description: "État du robot Bogam"},
-		{Name: CmdPause, Description: "Met le robot en pause"},
+		{
+			Name:        CmdPause,
+			Description: "Met le robot en pause (jusqu'à /reprise, ou pour un nombre de minutes)",
+			Options: []*discordgo.ApplicationCommandOption{{
+				Type:        discordgo.ApplicationCommandOptionInteger,
+				Name:        "minutes",
+				Description: "Durée de la pause en minutes (sans ce champ : jusqu'à /reprise)",
+				Required:    false,
+				MinValue:    func() *float64 { v := float64(MinutesMin); return &v }(),
+				MaxValue:    float64(MinutesMax),
+			}},
+		},
 		{Name: CmdReprise, Description: "Sort le robot de la pause"},
 	}
 }
@@ -119,8 +130,16 @@ func (b *Bot) surInteraction(s *discordgo.Session, i *discordgo.InteractionCreat
 	case i.User != nil:
 		membre = i.User.ID
 	}
-	nom := i.ApplicationCommandData().Name
-	texte, prive := Repondre(b.cfg, b.robot, membre, i.ChannelID, nom)
+	donnees := i.ApplicationCommandData()
+	nom := donnees.Name
+	var minutes *int
+	for _, o := range donnees.Options {
+		if o.Name == "minutes" && o.Type == discordgo.ApplicationCommandOptionInteger {
+			v := int(o.IntValue())
+			minutes = &v
+		}
+	}
+	texte, prive := Repondre(b.cfg, b.robot, membre, i.ChannelID, nom, minutes)
 	if membre != b.cfg.ProprietaireID || i.ChannelID != b.cfg.SalonID {
 		log.Printf("Discord : commande /%s refusée (membre ou salon non autorisé).", nom)
 	} else {

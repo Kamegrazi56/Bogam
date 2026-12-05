@@ -9,18 +9,19 @@ import (
 
 type robotTest struct {
 	pause   bool
+	duree   time.Duration
 	err     error
 	appels  int
 	etatTxt string
 }
 
 func (r *robotTest) Etat() string { return r.etatTxt }
-func (r *robotTest) MettreEnPause(p bool) (bool, error) {
+func (r *robotTest) MettreEnPause(p bool, d time.Duration) (bool, error) {
 	r.appels++
-	if r.pause == p {
+	if r.pause == p && d == 0 && r.duree == 0 {
 		return false, r.err
 	}
-	r.pause = p
+	r.pause, r.duree = p, d
 	return true, r.err
 }
 
@@ -34,7 +35,7 @@ func TestRepondreRefuseLesAutres(t *testing.T) {
 		{"moi", "ailleurs"}, // mauvais salon
 	} {
 		for _, cmd := range []string{CmdEtat, CmdPause, CmdReprise} {
-			txt, prive := Repondre(cfgTest, r, c.membre, c.salon, cmd)
+			txt, prive := Repondre(cfgTest, r, c.membre, c.salon, cmd, nil)
 			if !prive || txt == "ETAT" {
 				t.Fatalf("%+v /%s : refus attendu (privé), reçu %q prive=%v", c, cmd, txt, prive)
 			}
@@ -47,29 +48,29 @@ func TestRepondreRefuseLesAutres(t *testing.T) {
 
 func TestRepondreProprietaireDansLeSalon(t *testing.T) {
 	r := &robotTest{etatTxt: "ETAT"}
-	if txt, prive := Repondre(cfgTest, r, "moi", "salon1", CmdEtat); txt != "ETAT" || prive {
+	if txt, prive := Repondre(cfgTest, r, "moi", "salon1", CmdEtat, nil); txt != "ETAT" || prive {
 		t.Fatalf("/etat = %q %v", txt, prive)
 	}
-	if txt, _ := Repondre(cfgTest, r, "moi", "salon1", CmdPause); !r.pause || !strings.Contains(txt, "en pause") {
+	if txt, _ := Repondre(cfgTest, r, "moi", "salon1", CmdPause, nil); !r.pause || !strings.Contains(txt, "en pause") {
 		t.Fatalf("/pause : pause=%v %q", r.pause, txt)
 	}
-	if txt, _ := Repondre(cfgTest, r, "moi", "salon1", CmdPause); !strings.Contains(txt, "déjà") {
+	if txt, _ := Repondre(cfgTest, r, "moi", "salon1", CmdPause, nil); !strings.Contains(txt, "déjà") {
 		t.Fatalf("/pause répétée : %q", txt)
 	}
-	if txt, _ := Repondre(cfgTest, r, "moi", "salon1", CmdReprise); r.pause || !strings.Contains(txt, "relancé") {
+	if txt, _ := Repondre(cfgTest, r, "moi", "salon1", CmdReprise, nil); r.pause || !strings.Contains(txt, "relancé") {
 		t.Fatalf("/reprise : pause=%v %q", r.pause, txt)
 	}
-	if txt, _ := Repondre(cfgTest, r, "moi", "salon1", CmdReprise); !strings.Contains(txt, "pas en pause") {
+	if txt, _ := Repondre(cfgTest, r, "moi", "salon1", CmdReprise, nil); !strings.Contains(txt, "pas en pause") {
 		t.Fatalf("/reprise répétée : %q", txt)
 	}
-	if _, prive := Repondre(cfgTest, r, "moi", "salon1", "autre"); !prive {
+	if _, prive := Repondre(cfgTest, r, "moi", "salon1", "autre", nil); !prive {
 		t.Fatal("commande inconnue : réponse privée")
 	}
 }
 
 func TestRepondrePauseEnregistrementEchoue(t *testing.T) {
 	r := &robotTest{err: errors.New("disque plein")}
-	txt, _ := Repondre(cfgTest, r, "moi", "salon1", CmdPause)
+	txt, _ := Repondre(cfgTest, r, "moi", "salon1", CmdPause, nil)
 	if !r.pause || !strings.Contains(txt, "pas pu être enregistré") {
 		t.Fatalf("pause=%v %q", r.pause, txt)
 	}
@@ -101,14 +102,14 @@ func TestEtatTexte(t *testing.T) {
 	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
 	s := Sources{
 		Connecte:   func() bool { return true },
-		Pause:      func() (bool, time.Time) { return true, now.Add(-90 * time.Minute) },
+		Pause:      func() (bool, time.Time, time.Time) { return true, now.Add(-90 * time.Minute), now.Add(4 * time.Minute) },
 		Sommeil:    func() (bool, bool, string) { return true, true, "Endormi jusqu'à 07:00." },
 		Defense:    func() (bool, string, string, int, int) { return true, "tout est calme", "attaque de X", 2, 1 },
 		Journal:    func(n int) []string { return []string{"ligne 1", "avec ``` triple"} },
 		Maintenant: func() time.Time { return now },
 	}
 	txt := s.Texte()
-	for _, attendu := range []string{"Jeu : connecté", "Pause : **OUI** depuis 1 h 30 min", "**endormi**", "Endormi jusqu'à 07:00.",
+	for _, attendu := range []string{"Jeu : connecté", "Pause : **OUI** depuis 1 h 30 min, reprise automatique dans 4 min", "**endormi**", "Endormi jusqu'à 07:00.",
 		"2 attaque(s) vue(s)", "Alerte en cours : attaque de X", "ligne 1", "'''"} {
 		if !strings.Contains(txt, attendu) {
 			t.Errorf("manque %q dans :\n%s", attendu, txt)
@@ -122,7 +123,7 @@ func TestEtatTexte(t *testing.T) {
 func TestEtatTexteTachesEteintes(t *testing.T) {
 	s := Sources{
 		Connecte: func() bool { return false },
-		Pause:    func() (bool, time.Time) { return false, time.Time{} },
+		Pause:    func() (bool, time.Time, time.Time) { return false, time.Time{}, time.Time{} },
 		Sommeil:  func() (bool, bool, string) { return false, false, "" },
 		Defense:  func() (bool, string, string, int, int) { return false, "", "", 0, 0 },
 	}
@@ -162,5 +163,54 @@ func TestAlerterNeBloquePas(t *testing.T) {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("Alerter bloque quand la file est pleine")
+	}
+}
+
+func TestPauseAvecMinutes(t *testing.T) {
+	r := &robotTest{}
+	cinq := 5
+	txt, prive := Repondre(cfgTest, r, "moi", "salon1", CmdPause, &cinq)
+	if prive || !r.pause || r.duree != 5*time.Minute || !strings.Contains(txt, "5 min") {
+		t.Fatalf("/pause 5 : pause=%v duree=%v prive=%v %q", r.pause, r.duree, prive, txt)
+	}
+	// /pause sans durée remplace la pause avec durée par une pause sans fin.
+	if txt, _ := Repondre(cfgTest, r, "moi", "salon1", CmdPause, nil); r.duree != 0 || !r.pause || !strings.Contains(txt, "jusqu'à") && !strings.Contains(txt, "/reprise") {
+		t.Fatalf("/pause : duree=%v %q", r.duree, txt)
+	}
+	// /reprise ignore une durée.
+	if _, _ = Repondre(cfgTest, r, "moi", "salon1", CmdReprise, &cinq); r.pause {
+		t.Fatal("/reprise doit arrêter la pause")
+	}
+}
+
+func TestPauseMinutesInvalides(t *testing.T) {
+	for _, m := range []int{0, -3, MinutesMax + 1} {
+		r := &robotTest{}
+		m := m
+		txt, prive := Repondre(cfgTest, r, "moi", "salon1", CmdPause, &m)
+		if !prive || r.appels != 0 || r.pause || !strings.Contains(txt, "minutes") {
+			t.Fatalf("minutes=%d : refus privé attendu, reçu %q prive=%v appels=%d", m, txt, prive, r.appels)
+		}
+	}
+	max := MinutesMax
+	r := &robotTest{}
+	if _, prive := Repondre(cfgTest, r, "moi", "salon1", CmdPause, &max); prive || r.duree != 24*time.Hour {
+		t.Fatalf("1440 minutes doit passer : duree=%v", r.duree)
+	}
+}
+
+func TestPauseMinutesRefuseeAuxAutres(t *testing.T) {
+	r := &robotTest{}
+	cinq := 5
+	if _, prive := Repondre(cfgTest, r, "autre", "salon1", CmdPause, &cinq); !prive || r.appels != 0 {
+		t.Fatal("un autre membre ne peut pas mettre en pause")
+	}
+}
+
+func TestEtatPauseSansFin(t *testing.T) {
+	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+	s := Sources{Pause: func() (bool, time.Time, time.Time) { return true, now.Add(-time.Minute), time.Time{} }, Maintenant: func() time.Time { return now }}
+	if txt := s.Texte(); !strings.Contains(txt, "jusqu'à `/reprise`") {
+		t.Fatalf("pause sans fin mal décrite : %s", txt)
 	}
 }

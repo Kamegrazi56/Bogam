@@ -10,8 +10,8 @@ import (
 type Sources struct {
 	// Connecte dit si le robot est connecté au jeu.
 	Connecte func() bool
-	// Pause donne l'état de la pause.
-	Pause func() (enPause bool, depuis time.Time)
+	// Pause donne l'état de la pause. fin est zéro si la pause n'a pas de fin automatique.
+	Pause func() (enPause bool, depuis, fin time.Time)
 	// Sommeil donne l'état de la tâche Sommeil.
 	Sommeil func() (actif, endormi bool, message string)
 	// Defense donne l'état de la tâche Défense.
@@ -44,10 +44,15 @@ func (s Sources) Texte() string {
 		}
 	}
 	if s.Pause != nil {
-		if en, depuis := s.Pause(); en {
+		if en, depuis, fin := s.Pause(); en {
 			b.WriteString("Pause : **OUI**")
 			if !depuis.IsZero() {
 				b.WriteString(" depuis " + duree(now().Sub(depuis)))
+			}
+			if fin.IsZero() {
+				b.WriteString(", jusqu'à `/reprise`")
+			} else {
+				b.WriteString(", reprise automatique dans " + duree(fin.Sub(now())))
 			}
 			b.WriteString("\n")
 		} else {

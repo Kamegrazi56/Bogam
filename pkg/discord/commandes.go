@@ -2,7 +2,8 @@
 //
 // Trois commandes « / », réservées au propriétaire et au salon prévu :
 //   - /etat    : état du robot (jeu, pause, sommeil, défense, dernières lignes du journal) ;
-//   - /pause   : met le robot en pause (les tâches ne lancent plus rien de nouveau) ;
+//   - /pause   : met le robot en pause (les tâches ne lancent plus rien de nouveau) jusqu'à /reprise ;
+//     « /pause 5 » : pause de 5 minutes, puis le robot repart tout seul ;
 //   - /reprise : sort le robot de la pause.
 //
 // Le robot écrit aussi un message dans le salon quand la tâche Défense voit une attaque
@@ -15,8 +16,16 @@ package discord
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"strings"
+	"time"
+)
+
+// Durée d'une pause demandée avec « /pause <minutes> ».
+const (
+	MinutesMin = 1
+	MinutesMax = 1440 // 24 h
 )
 
 // Noms des commandes « / ».
@@ -65,14 +74,16 @@ func (c Config) Valider() error {
 type Robot interface {
 	// Etat donne le texte de la commande /etat.
 	Etat() string
-	// MettreEnPause allume (true) ou éteint (false) la pause. changed est faux si l'état était déjà
-	// celui demandé. Une erreur d'enregistrement n'annule pas le changement.
-	MettreEnPause(pause bool) (changed bool, err error)
+	// MettreEnPause allume (true) ou éteint (false) la pause. duree > 0 : la pause se termine toute
+	// seule ; 0 : jusqu'à la reprise. Une nouvelle pause remplace celle en cours. changed est faux si
+	// l'état était déjà celui demandé. Une erreur d'enregistrement n'annule pas le changement.
+	MettreEnPause(pause bool, duree time.Duration) (changed bool, err error)
 }
 
 // Repondre applique une commande et renvoie la réponse. prive = visible seulement par celui qui a
 // écrit la commande (refus). Aucune commande n'agit sans que le membre et le salon soient les bons.
-func Repondre(cfg Config, robot Robot, membreID, salonID, commande string) (texte string, prive bool) {
+// minutes est la durée donnée à /pause (nil : pas de durée).
+func Repondre(cfg Config, robot Robot, membreID, salonID, commande string, minutes *int) (texte string, prive bool) {
 	if membreID == "" || membreID != cfg.ProprietaireID {
 		return "Cette commande est réservée au propriétaire du robot.", true
 	}
@@ -84,9 +95,18 @@ func Repondre(cfg Config, robot Robot, membreID, salonID, commande string) (text
 		return robot.Etat(), false
 	case CmdPause, CmdReprise:
 		pause := commande == CmdPause
-		changed, err := robot.MettreEnPause(pause)
+		var duree time.Duration
+		if pause && minutes != nil {
+			if *minutes < MinutesMin || *minutes > MinutesMax {
+				return fmt.Sprintf("La durée doit être un nombre de minutes entre %d et %d. Sans durée, `/pause` dure jusqu'à `/reprise`.", MinutesMin, MinutesMax), true
+			}
+			duree = time.Duration(*minutes) * time.Minute
+		}
+		changed, err := robot.MettreEnPause(pause, duree)
 		var s string
 		switch {
+		case pause && changed && duree > 0:
+			s = fmt.Sprintf("⏸️ Robot en pause pendant %d min, puis il repart tout seul. La surveillance des attaques continue. `/reprise` pour relancer avant.", *minutes)
 		case pause && changed:
 			s = "⏸️ Robot en pause. Les tâches ne lancent plus rien de nouveau ; la surveillance des attaques continue. `/reprise` pour relancer."
 		case pause:

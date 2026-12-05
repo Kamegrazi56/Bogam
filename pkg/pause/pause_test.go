@@ -13,11 +13,11 @@ func TestPauseSauvegardeEtRelit(t *testing.T) {
 	if p.EnPause() {
 		t.Fatal("pas de pause au départ")
 	}
-	ch, err := p.Mettre(true, "moi")
+	ch, err := p.Mettre(true, "moi", 0)
 	if err != nil || !ch {
 		t.Fatalf("Mettre(true) = %v, %v", ch, err)
 	}
-	if ch, _ := p.Mettre(true, "moi"); ch {
+	if ch, _ := p.Mettre(true, "moi", 0); ch {
 		t.Fatal("déjà en pause : rien ne change")
 	}
 	q := New(dir)
@@ -28,7 +28,7 @@ func TestPauseSauvegardeEtRelit(t *testing.T) {
 	if !en || par != "moi" || depuis.IsZero() {
 		t.Fatalf("état relu = %v %v %q", en, depuis, par)
 	}
-	if ch, err := q.Mettre(false, "moi"); err != nil || !ch {
+	if ch, err := q.Mettre(false, "moi", 0); err != nil || !ch {
 		t.Fatalf("reprise = %v, %v", ch, err)
 	}
 	r := New(dir)
@@ -64,11 +64,88 @@ func TestOuDort(t *testing.T) {
 		t.Fatal("le sommeil compte")
 	}
 	dort = false
-	_, _ = p.Mettre(true, "x")
+	_, _ = p.Mettre(true, "x", 0)
 	if !f() {
 		t.Fatal("la pause compte")
 	}
 	if !p.OuDort(nil)() {
 		t.Fatal("dort nil accepté")
+	}
+}
+
+func horloge(p *Pause, t *time.Time) { p.now = func() time.Time { return *t } }
+
+func TestPauseAvecDuree(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+	p := New(dir)
+	horloge(p, &now)
+	if ch, err := p.Mettre(true, "moi", 5*time.Minute); err != nil || !ch {
+		t.Fatalf("Mettre = %v, %v", ch, err)
+	}
+	if !p.EnPause() || !p.Fin().Equal(now.Add(5*time.Minute)) {
+		t.Fatalf("pause=%v fin=%v", p.EnPause(), p.Fin())
+	}
+	// Relue après un redémarrage : la fin est conservée.
+	q := New(dir)
+	horloge(q, &now)
+	if err := q.Charger(); err != nil || !q.EnPause() || !q.Fin().Equal(now.Add(5*time.Minute)) {
+		t.Fatalf("relue : %v pause=%v fin=%v", err, q.EnPause(), q.Fin())
+	}
+	// Juste avant la fin : toujours en pause. À la fin : plus de pause, même sans Controler.
+	now = now.Add(5*time.Minute - time.Second)
+	if !p.EnPause() {
+		t.Fatal("encore en pause une seconde avant la fin")
+	}
+	now = now.Add(time.Second)
+	if p.EnPause() || !p.Fin().IsZero() {
+		t.Fatal("la pause doit être terminée à l'heure dite")
+	}
+	if en, _, _ := p.Etat(); en {
+		t.Fatal("Etat doit dire hors pause")
+	}
+	// Controler nettoie le fichier.
+	p.Controler()
+	r := New(dir)
+	horloge(r, &now)
+	if err := r.Charger(); err != nil || r.EnPause() {
+		t.Fatalf("après la fin : %v pause=%v", err, r.EnPause())
+	}
+}
+
+func TestPauseRemplaceLaPauseEnCours(t *testing.T) {
+	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+	p := New(t.TempDir())
+	horloge(p, &now)
+	_, _ = p.Mettre(true, "moi", 0)
+	if ch, _ := p.Mettre(true, "moi", 0); ch {
+		t.Fatal("pause sans fin déjà en place : rien ne change")
+	}
+	if ch, _ := p.Mettre(true, "moi", 5*time.Minute); !ch || p.Fin().IsZero() {
+		t.Fatalf("une durée limite la pause sans fin : changed=%v fin=%v", ch, p.Fin())
+	}
+	if ch, _ := p.Mettre(true, "moi", 10*time.Minute); !ch || !p.Fin().Equal(now.Add(10*time.Minute)) {
+		t.Fatalf("une nouvelle durée remplace l'ancienne : fin=%v", p.Fin())
+	}
+	if ch, _ := p.Mettre(true, "moi", 0); !ch || !p.Fin().IsZero() || !p.EnPause() {
+		t.Fatalf("sans durée : pause sans fin : fin=%v", p.Fin())
+	}
+	if ch, _ := p.Mettre(false, "moi", 5*time.Minute); !ch || p.EnPause() {
+		t.Fatal("la reprise arrête la pause, durée ignorée")
+	}
+}
+
+func TestOuDortSuitLaFinDeLaPause(t *testing.T) {
+	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+	p := New(t.TempDir())
+	horloge(p, &now)
+	f := p.OuDort(nil)
+	_, _ = p.Mettre(true, "moi", time.Minute)
+	if !f() {
+		t.Fatal("en pause")
+	}
+	now = now.Add(time.Minute)
+	if f() {
+		t.Fatal("les tâches repartent à la fin de la durée")
 	}
 }

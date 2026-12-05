@@ -352,6 +352,7 @@ func start(ctx context.Context, c *cli.Command) error {
 	if en, _, _ := pauseRobot.Etat(); en {
 		log.Println("Le robot est en pause (enregistrée avant le redémarrage) : /reprise sur Discord pour le relancer.")
 	}
+	go pauseRobot.Lancer(ctx.Done()) // termine les pauses avec durée
 	auRepos := pauseRobot.OuDort(gardien.Dort)
 	// Tâche Construction des bâtiments : éteinte tant que l'interrupteur de l'onglet Réglage
 	// n'est pas allumé ; ne construit rien pendant le sommeil du robot.

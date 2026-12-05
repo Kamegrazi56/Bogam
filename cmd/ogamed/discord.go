@@ -21,10 +21,12 @@ type robotDiscord struct {
 
 func (r robotDiscord) Etat() string { return r.sources.Texte() }
 
-func (r robotDiscord) MettreEnPause(en bool) (bool, error) {
-	changed, err := r.pause.Mettre(en, "Discord")
+func (r robotDiscord) MettreEnPause(en bool, duree time.Duration) (bool, error) {
+	changed, err := r.pause.Mettre(en, "Discord", duree)
 	if changed {
-		if en {
+		if en && duree > 0 {
+			log.Printf("Pause : le robot est mis en pause pour %s depuis Discord.", duree)
+		} else if en {
 			log.Println("Pause : le robot est mis en pause depuis Discord.")
 		} else {
 			log.Println("Pause : le robot est relancé depuis Discord.")
@@ -49,9 +51,9 @@ func demarrerDiscord(ctx context.Context, jrn *journal.Journal, comptes *compte.
 	}
 	robot := robotDiscord{pause: p, sources: bogamdiscord.Sources{
 		Connecte: func() bool { return comptes.Bot() != nil },
-		Pause: func() (bool, time.Time) {
+		Pause: func() (bool, time.Time, time.Time) {
 			en, depuis, _ := p.Etat()
-			return en, depuis
+			return en, depuis, p.Fin()
 		},
 		Sommeil: gardien.Resume,
 		Defense: def.Resume,
