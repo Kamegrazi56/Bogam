@@ -14,7 +14,7 @@
 //   - pas de section « Transports » de TBot (envoi de ressources vers une planète pour que les
 //     tâches de construction aient de quoi payer) : seule la remontée vers la cible est reprise ;
 //   - un seul rythme de contrôle pour la construction et le rapatriement (TBot en a deux) ;
-//   - la vitesse est toujours 100 % ;
+//   - la vitesse est toujours 100 %, sauf en mode « suivre la banque » (voir plus bas) ;
 //   - elle n'attend jamais dans un même passage (emplacements de flotte pleins) : elle reprend au
 //     passage suivant ;
 //   - la construction n'agit que si la file de production de la planète est vide et si le chantier
@@ -29,6 +29,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/alaingilbert/ogame/pkg/ogame"
 )
@@ -53,6 +54,8 @@ const (
 	CleSlotsLibres       = "slots_libres"
 	CleIntervalleMin     = "intervalle_min"
 	CleIntervalleMax     = "intervalle_max"
+	CleSuivreBanque      = "suivre_banque"
+	CleEcartBanque       = "ecart_banque"
 )
 
 // Cles liste toutes les clés de la section (hors « actif »).
@@ -60,6 +63,7 @@ var Cles = []string{
 	CleGrands, CleGarder, CleParPassage, CleLimiter, CleSansLunesBuild, CleCible, CleCibleLune,
 	CleRessourcesMin, CleDeutLaisser, CleDeutLunesSeules, CleSansLunesRapatr, CleHasard,
 	CleSauterSiTransport, CleExclure, CleSlotsLibres, CleIntervalleMin, CleIntervalleMax,
+	CleSuivreBanque, CleEcartBanque,
 }
 
 // ParserCible lit « 3:190:15 » : coordonnées de la cible du rapatriement. lune dit si la cible est la
@@ -207,4 +211,35 @@ func Plan(res ogame.Resources, laisser, minimum, dispo, capUnitaire int64, carbu
 		return Charge{}, false, "rien à charger après le carburant"
 	}
 	return Charge{Cargos: n, Ressources: envoi, Carburant: fuel}, true, ""
+}
+
+// MargeBanque : en mode « suivre la banque », les cargos doivent arriver au moins ce délai AVANT la
+// banque. La banque repart dès qu'elle est posée : ce qui arrive après son départ attend la suivante.
+const MargeBanque = 20 * time.Second
+
+// VitesseBanque choisit la vitesse des cargos (10 % à 100 %) pour qu'ils arrivent le plus près possible
+// de l'arrivée de la banque, mais avant elle.
+//
+//	restant  : temps qui reste avant l'arrivée de la banque
+//	duree    : durée du vol des cargos à une vitesse donnée (1 = 10 % … 10 = 100 %)
+//	ecartMax : écart maximum accepté entre l'arrivée des cargos et celle de la banque
+//
+// Il renvoie la vitesse, l'avance des cargos sur la banque, et ok=false si aucune vitesse ne convient
+// (les cargos arriveraient trop tard même à 100 %, ou trop tôt même à 10 %).
+func VitesseBanque(restant time.Duration, duree func(ogame.Speed) time.Duration, ecartMax time.Duration) (ogame.Speed, time.Duration, bool) {
+	var (
+		meilleure ogame.Speed
+		avance    time.Duration
+		trouve    bool
+	)
+	for v := ogame.TenPercent; v <= ogame.HundredPercent; v++ {
+		a := restant - duree(v)
+		if a < MargeBanque || a > ecartMax {
+			continue
+		}
+		if !trouve || a < avance {
+			meilleure, avance, trouve = v, a, true
+		}
+	}
+	return meilleure, avance, trouve
 }

@@ -21,10 +21,11 @@ func (p *param) Texte(_, cle string) string { return p.textes[cle] }
 func (p *param) Booleen(_, cle string) bool { return p.booleens[cle] }
 
 type envoi struct {
-	de     Cible
-	dest   ogame.Coordinate
-	n      int64
-	charge ogame.Resources
+	de      Cible
+	dest    ogame.Coordinate
+	n       int64
+	charge  ogame.Resources
+	vitesse ogame.Speed
 }
 
 type construction struct {
@@ -42,6 +43,7 @@ type jeuFaux struct {
 	carburant     int64
 	refuserEnvoi  bool
 	refuserBuild  bool
+	parSysteme    time.Duration
 	envois        []envoi
 	constructions []construction
 	lectures      int
@@ -53,9 +55,26 @@ func (j *jeuFaux) Inventaire(c Cible) (Inventaire, error) {
 	j.lectures++
 	return j.inv[c.ID], nil
 }
-func (j *jeuFaux) CapaciteCargo(bool) (int64, error)                      { return j.capUnit, nil }
-func (j *jeuFaux) PrixCargo(bool) (ogame.Resources, error)                { return j.prix, nil }
-func (j *jeuFaux) Carburant(_, _ ogame.Coordinate, _ bool, n int64) int64 { return j.carburant * n }
+func (j *jeuFaux) CapaciteCargo(bool) (int64, error)       { return j.capUnit, nil }
+func (j *jeuFaux) PrixCargo(bool) (ogame.Resources, error) { return j.prix, nil }
+func (j *jeuFaux) Carburant(_, _ ogame.Coordinate, _ bool, n int64, _ ogame.Speed) int64 {
+	return j.carburant * n
+}
+func (j *jeuFaux) Duree(a, b ogame.Coordinate, g bool, v ogame.Speed) time.Duration {
+	return j.duree(a, b, v)
+}
+func (j *jeuFaux) DureeExacte(a, b ogame.Coordinate, g bool, v ogame.Speed) time.Duration {
+	return j.duree(a, b, v)
+}
+func (j *jeuFaux) duree(a, b ogame.Coordinate, v ogame.Speed) time.Duration {
+	// À 100 % : parSysteme par système d'écart, plus une minute ; la durée est inversement
+	// proportionnelle à la vitesse (10 % = 10 fois plus long).
+	d := a.System - b.System
+	if d < 0 {
+		d = -d
+	}
+	return time.Duration(float64(j.parSysteme*time.Duration(d)+time.Minute) * 10 / float64(v))
+}
 func (j *jeuFaux) Distance(a, b ogame.Coordinate) int64 {
 	d := a.System - b.System
 	if d < 0 {
@@ -70,11 +89,11 @@ func (j *jeuFaux) Construire(c Cible, _ bool, n int64) error {
 	j.constructions = append(j.constructions, construction{c, n})
 	return nil
 }
-func (j *jeuFaux) Envoyer(c Cible, dest ogame.Coordinate, _ bool, n int64, charge ogame.Resources) error {
+func (j *jeuFaux) Envoyer(c Cible, dest ogame.Coordinate, _ bool, n int64, charge ogame.Resources, vitesse ogame.Speed) error {
 	if j.refuserEnvoi {
 		return errors.New("refusé")
 	}
-	j.envois = append(j.envois, envoi{c, dest, n, charge})
+	j.envois = append(j.envois, envoi{c, dest, n, charge, vitesse})
 	return nil
 }
 
@@ -367,5 +386,143 @@ func TestArretPendantLePassage(t *testing.T) {
 	tache.Controler()
 	if len(j.envois) > 1 {
 		t.Fatalf("la tâche a continué malgré le sommeil : %+v", j.envois)
+	}
+}
+
+// --- Mode « rapatrier vers la banque » ---------------------------------------------------------
+
+// nouveauBanque : lunes 1:10, 1:20, 1:30 (la banque en route vers la lune 1:10), planète 1:40 qui a
+// des cargos et des ressources. À 100 %, 1 système d'écart = 1 minute (+ 1 minute) ; 10 % = 10 fois plus.
+func nouveauBanque() (*Tache, *param, *jeuFaux) {
+	t, p, j := nouveau()
+	p.textes[CleCible] = "" // la cible fixe n'est pas utilisée
+	p.textes["lunes"] = "1:10:8 lune ; 1:20:8 lune"
+	p.booleens[CleSuivreBanque] = true
+	p.entiers[CleEcartBanque] = 30
+	j.parSysteme = time.Minute
+	j.cibles = []Cible{lune(1, 10), lune(2, 20), planete(3, 40)}
+	j.inv = map[ogame.CelestialID]Inventaire{
+		1: {GrandsCargos: 50, Ressources: ogame.Resources{Metal: 1000}},
+		2: {GrandsCargos: 50, Ressources: ogame.Resources{Metal: 9000}},
+		3: {GrandsCargos: 50, Ressources: ogame.Resources{Metal: 9000}},
+	}
+	// La banque arrive sur la lune 1:10 dans 6 h.
+	j.etat.Banques = []VolBanque{{Destination: lune(1, 10).Coord, Dans: 6 * time.Hour}}
+	return t, p, j
+}
+
+func TestVitesseBanque(t *testing.T) {
+	// Durée à 100 % : 1 h ; à v/10 de vitesse : 1 h * 10 / v.
+	duree := func(v ogame.Speed) time.Duration { return time.Duration(float64(time.Hour) * 10 / float64(v)) }
+	// La banque arrive dans 3 h : à 30 % (3 h 20) c'est trop tard, à 40 % (2 h 30) c'est 30 min avant.
+	v, avance, ok := VitesseBanque(3*time.Hour, duree, time.Hour)
+	if !ok || v != ogame.FourtyPercent || avance != 30*time.Minute {
+		t.Errorf("vitesse %v, avance %v, ok %v", v, avance, ok)
+	}
+	// Écart maximum de 10 minutes : aucune vitesse (40 % = 30 min d'avance, 50 % = 1 h) ne convient en dessous de 30.
+	if _, _, ok := VitesseBanque(3*time.Hour, duree, 10*time.Minute); ok {
+		t.Error("l'écart maximum n'est pas respecté")
+	}
+	// Les cargos ne peuvent pas arriver avant 1 h (100 %) : la banque arrive dans 30 min.
+	if _, _, ok := VitesseBanque(30*time.Minute, duree, time.Hour); ok {
+		t.Error("des cargos arriveraient après la banque")
+	}
+	// Moins de 20 secondes d'avance ne suffit pas.
+	if _, _, ok := VitesseBanque(time.Hour+10*time.Second, duree, time.Hour); ok {
+		t.Error("avance trop faible acceptée")
+	}
+	// Trop tôt même à 10 % : 10 h de vol, banque dans 12 h, écart maximum 30 min.
+	if _, _, ok := VitesseBanque(12*time.Hour, duree, 30*time.Minute); ok {
+		t.Error("trop tôt : aucune vitesse ne doit convenir")
+	}
+}
+
+func TestSuivreBanqueEnvoieVersLaLuneDeLaBanqueEtCaleLaVitesse(t *testing.T) {
+	tache, _, j := nouveauBanque()
+	// Planète 1:40 -> lune 1:10 : 30 systèmes = 31 min à 100 %, 5 h 10 à 10 %, 2 h 35 à 20 %.
+	// La banque arrive dans 5 h 30 : seule la vitesse de 10 % arrive avant elle, avec 20 min d'avance.
+	j.cibles = []Cible{lune(1, 10), planete(3, 40)}
+	j.etat.Banques[0].Dans = 5*time.Hour + 30*time.Minute
+	tache.Controler()
+	if len(j.envois) != 1 {
+		t.Fatalf("%d envoi(s) : %+v", len(j.envois), j.envois)
+	}
+	e := j.envois[0]
+	if e.dest != lune(1, 10).Coord {
+		t.Errorf("destination %v : doit être la lune où la banque arrive", e.dest)
+	}
+	if e.vitesse != ogame.TenPercent {
+		t.Errorf("vitesse %v : seule la plus lente fait arriver les cargos juste avant la banque", e.vitesse)
+	}
+}
+
+func TestSuivreBanqueChoisitLaVitesseLaPlusProcheDeLArrivee(t *testing.T) {
+	tache, _, j := nouveauBanque()
+	j.cibles = []Cible{lune(1, 10), planete(3, 40)}
+	// Planète 1:40 -> lune 1:10 : 31 min à 100 %, 62 min à 50 %, 155 min à 20 %.
+	j.etat.Banques[0].Dans = 70 * time.Minute // 62 min (50 %) arrive 8 min avant ; 100 % arriverait 39 min avant
+	tache.Controler()
+	if len(j.envois) != 1 || j.envois[0].vitesse != ogame.FiftyPercent {
+		t.Fatalf("envois = %+v", j.envois)
+	}
+}
+
+func TestSuivreBanqueSansBanqueEnVolNEnvoieRien(t *testing.T) {
+	tache, _, j := nouveauBanque()
+	j.etat.Banques = nil
+	tache.Controler()
+	if len(j.envois) != 0 || j.lectures != 0 {
+		t.Fatalf("aucune banque en vol : %d envoi(s), %d lecture(s)", len(j.envois), j.lectures)
+	}
+}
+
+func TestSuivreBanqueIgnoreUnVolVersUneLuneHorsDeLaListe(t *testing.T) {
+	tache, _, j := nouveauBanque()
+	j.etat.Banques = []VolBanque{{Destination: lune(1, 99).Coord, Dans: 6 * time.Hour}}
+	tache.Controler()
+	if len(j.envois) != 0 {
+		t.Fatal("un vol vers une lune qui n'est pas dans la tâche Banque n'est pas la banque")
+	}
+}
+
+func TestSuivreBanqueTropTardOuTropTotAttend(t *testing.T) {
+	tache, _, j := nouveauBanque()
+	j.cibles = []Cible{lune(1, 10), planete(3, 40)}
+	j.etat.Banques[0].Dans = 10 * time.Minute // 31 min à 100 % : trop tard
+	tache.Controler()
+	if len(j.envois) != 0 {
+		t.Fatal("des cargos seraient arrivés après la banque")
+	}
+	tache.prochaine = time.Time{}
+	j.etat.Banques[0].Dans = 40 * time.Hour // 5 h 10 min à 10 % : trop tôt de plus de 30 min
+	tache.Controler()
+	if len(j.envois) != 0 {
+		t.Fatal("des cargos seraient arrivés bien trop tôt")
+	}
+}
+
+func TestSuivreBanqueNeVideJamaisLaLuneOuArriveLaBanque(t *testing.T) {
+	tache, _, j := nouveauBanque()
+	j.etat.Banques[0].Dans = 2 * time.Hour
+	tache.Controler()
+	for _, e := range j.envois {
+		if e.de.ID == 1 {
+			t.Errorf("la lune où la banque arrive ne s'envoie rien à elle-même : %+v", e)
+		}
+	}
+}
+
+func TestSansSuivreBanqueLaCibleFixeResteSurCentPourCent(t *testing.T) {
+	tache, p, j := nouveau()
+	p.booleens[CleSuivreBanque] = false
+	j.etat.Banques = []VolBanque{{Destination: lune(1, 10).Coord, Dans: 6 * time.Hour}}
+	tache.Controler()
+	if len(j.envois) == 0 {
+		t.Fatal("rien envoyé")
+	}
+	for _, e := range j.envois {
+		if e.vitesse != ogame.HundredPercent {
+			t.Errorf("vitesse %v : 100 %% attendu hors mode banque", e.vitesse)
+		}
 	}
 }

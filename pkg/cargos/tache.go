@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/alaingilbert/ogame/pkg/banque"
 	"github.com/alaingilbert/ogame/pkg/batiments"
 	"github.com/alaingilbert/ogame/pkg/ogame"
 	"github.com/labstack/echo/v4"
@@ -48,10 +49,19 @@ type Inventaire struct {
 	ChantierEnTravaux bool // chantier spatial ou usine de nanites en cours d'amélioration
 }
 
-// Etat : emplacements de flotte et transports chargés en route (vol aller) vers chaque destination.
+// VolBanque est une banque en vol (flotte « Stationner » de lune à lune) : la lune où elle arrive et le
+// temps qui restait avant son arrivée au moment de la lecture.
+type VolBanque struct {
+	Destination ogame.Coordinate
+	Dans        time.Duration
+}
+
+// Etat : emplacements de flotte, transports chargés en route (vol aller) vers chaque destination et
+// banques en vol.
 type Etat struct {
 	Utilises, Total int64
 	Transports      []ogame.Coordinate
+	Banques         []VolBanque
 }
 
 // Jeu : ce que la tâche fait dans le jeu. Seuls Construire et Envoyer agissent.
@@ -63,13 +73,17 @@ type Jeu interface {
 	CapaciteCargo(grands bool) (int64, error)
 	// PrixCargo : prix d'un cargo.
 	PrixCargo(grands bool) (ogame.Resources, error)
-	// Carburant : deutérium consommé par un vol de n cargos à 100 % (aucune action dans le jeu).
-	Carburant(origine, dest ogame.Coordinate, grands bool, n int64) int64
+	// Carburant : deutérium consommé par un vol de n cargos à cette vitesse (aucune action dans le jeu).
+	Carburant(origine, dest ogame.Coordinate, grands bool, n int64, vitesse ogame.Speed) int64
+	// Duree : durée du vol des cargos à cette vitesse (calcul local, sans appel au jeu).
+	Duree(origine, dest ogame.Coordinate, grands bool, vitesse ogame.Speed) time.Duration
+	// DureeExacte : comme Duree, avec les systèmes que le jeu saute (un appel au jeu : à n'utiliser que pour vérifier).
+	DureeExacte(origine, dest ogame.Coordinate, grands bool, vitesse ogame.Speed) time.Duration
 	Distance(a, b ogame.Coordinate) int64
 	// Construire met n cargos en production : dépense de vraies ressources.
 	Construire(c Cible, grands bool, n int64) error
-	// Envoyer envoie n cargos chargés en transport vers dest.
-	Envoyer(c Cible, dest ogame.Coordinate, grands bool, n int64, charge ogame.Resources) error
+	// Envoyer envoie n cargos chargés en transport vers dest, à cette vitesse.
+	Envoyer(c Cible, dest ogame.Coordinate, grands bool, n int64, charge ogame.Resources, vitesse ogame.Speed) error
 }
 
 const (
@@ -154,7 +168,11 @@ func (t *Tache) Controler() {
 		return
 	}
 	garder := int64(t.param.Entier(Section, CleGarder))
-	if garder <= 0 && !okCible {
+	suivre := t.param.Booleen(Section, CleSuivreBanque)
+	if suivre {
+		okCible = false // la cible est la lune où arrive la banque : le réglage « cible » ne sert pas
+	}
+	if garder <= 0 && !okCible && !suivre {
 		t.dire("Rien à faire : choisir un nombre de cargos à avoir (construction) ou une cible (rapatriement) dans les réglages.")
 		return
 	}
@@ -166,7 +184,7 @@ func (t *Tache) Controler() {
 	if t.local().Before(t.prochaine) {
 		return
 	}
-	attente, msg := t.passe(jeu, exclus, cible, okCible, garder)
+	attente, msg := t.passe(jeu, exclus, cible, okCible, garder, suivre)
 	t.dire(msg)
 	t.prochaine = t.local().Add(attente)
 }
@@ -221,7 +239,7 @@ func versCible(e Etat, c Cible) bool {
 }
 
 // passe fait un passage. Elle renvoie le délai avant le prochain et un message.
-func (t *Tache) passe(jeu Jeu, exclus map[[3]int64]bool, cible ogame.Coordinate, okCible bool, garder int64) (time.Duration, string) {
+func (t *Tache) passe(jeu Jeu, exclus map[[3]int64]bool, cible ogame.Coordinate, okCible bool, garder int64, suivre bool) (time.Duration, string) {
 	cibles, err := jeu.Cibles()
 	if err != nil {
 		t.erreur("cibles", "Cargos : liste des planètes illisible ("+err.Error()+").")
@@ -238,7 +256,9 @@ func (t *Tache) passe(jeu Jeu, exclus map[[3]int64]bool, cible ogame.Coordinate,
 	grands := t.param.Booleen(Section, CleGrands)
 	var capUnit int64
 	var prix ogame.Resources
-	if garder > 0 || okCible {
+	lu := t.local() // moment où les flottes ont été lues : les « Dans » des banques partent de là
+	vols := t.volsBanque(etat, suivre)
+	if garder > 0 || okCible || len(vols) > 0 {
 		if capUnit, err = jeu.CapaciteCargo(grands); err != nil || capUnit <= 0 {
 			t.erreur("capacite", fmt.Sprintf("Cargos : capacité d'un cargo illisible (%v).", err))
 			return attenteErr, "Capacité d'un cargo illisible, nouvel essai dans quelques minutes."
@@ -252,7 +272,7 @@ func (t *Tache) passe(jeu Jeu, exclus map[[3]int64]bool, cible ogame.Coordinate,
 	}
 	if t.param.Booleen(Section, CleHasard) {
 		rand.Shuffle(len(cibles), func(i, j int) { cibles[i], cibles[j] = cibles[j], cibles[i] })
-	} else if okCible {
+	} else if okCible && !suivre {
 		sort.SliceStable(cibles, func(i, j int) bool {
 			return jeu.Distance(cibles[i].Coord, cible) < jeu.Distance(cibles[j].Coord, cible)
 		})
@@ -263,6 +283,7 @@ func (t *Tache) passe(jeu Jeu, exclus map[[3]int64]bool, cible ogame.Coordinate,
 		ressEnvoyees              ogame.Resources
 		visitees                  int
 		sansPlace                 bool
+		tropTot, tropTard         int
 	)
 	for _, c := range cibles {
 		if exclus[c.cle()] {
@@ -270,7 +291,7 @@ func (t *Tache) passe(jeu Jeu, exclus map[[3]int64]bool, cible ogame.Coordinate,
 		}
 		estCible := okCible && c.cle() == [3]int64{cible.Galaxy, cible.System, cible.Position} && c.Lune == (cible.Type == ogame.MoonType)
 		construire := garder > 0 && !(c.Lune && t.param.Booleen(Section, CleSansLunesBuild))
-		rapatrier := okCible && !estCible && !(c.Lune && t.param.Booleen(Section, CleSansLunesRapatr))
+		rapatrier := (okCible && !estCible || len(vols) > 0) && !(c.Lune && t.param.Booleen(Section, CleSansLunesRapatr))
 		if !construire && !rapatrier {
 			continue
 		}
@@ -317,17 +338,34 @@ func (t *Tache) passe(jeu Jeu, exclus map[[3]int64]bool, cible ogame.Coordinate,
 		if t.param.Booleen(Section, CleDeutLunesSeules) && !c.Lune {
 			laisser = 0
 		}
-		charge, ok, _ := Plan(inv.Ressources, laisser, int64(t.param.Entier(Section, CleRessourcesMin)), nbCargos(inv, grands), capUnit,
-			func(n int64) int64 { return jeu.Carburant(c.Coord, cible, grands, n) })
+		dest, vitesse := cible, ogame.HundredPercent
+		var charge Charge
+		var ok bool
+		if len(vols) > 0 {
+			// Mode « suivre la banque » : la cible est la lune où la banque arrive, à une vitesse qui fait
+			// arriver les cargos juste avant elle. Le calage dépend de la durée, pas du nombre de cargos.
+			var raison int
+			dest, vitesse, raison = t.calerSurBanque(jeu, c, grands, vols, lu)
+			if raison != calageOK {
+				if raison == calageTropTot {
+					tropTot++
+				} else {
+					tropTard++
+				}
+				continue
+			}
+		}
+		charge, ok, _ = Plan(inv.Ressources, laisser, int64(t.param.Entier(Section, CleRessourcesMin)), nbCargos(inv, grands), capUnit,
+			func(n int64) int64 { return jeu.Carburant(c.Coord, dest, grands, n, vitesse) })
 		if !ok {
 			continue
 		}
 		if t.arret() {
 			return attenteErr, "Arrêt demandé pendant le passage."
 		}
-		if err := jeu.Envoyer(c, cible, grands, charge.Cargos, charge.Ressources); err != nil {
+		if err := jeu.Envoyer(c, dest, grands, charge.Cargos, charge.Ressources, vitesse); err != nil {
 			refus++
-			t.erreur("envoi"+c.String(), fmt.Sprintf("Cargos : envoi depuis %s vers [%d:%d:%d] refusé (%v).", c, cible.Galaxy, cible.System, cible.Position, err))
+			t.erreur("envoi"+c.String(), fmt.Sprintf("Cargos : envoi depuis %s vers [%d:%d:%d] refusé (%v).", c, dest.Galaxy, dest.System, dest.Position, err))
 			if refus >= maxRefus {
 				break
 			}
@@ -336,7 +374,7 @@ func (t *Tache) passe(jeu Jeu, exclus map[[3]int64]bool, cible ogame.Coordinate,
 		places--
 		envois++
 		ressEnvoyees = ressEnvoyees.Add(charge.Ressources)
-		log.Printf("Cargos : %d %s envoyé(s) de %s vers [%d:%d:%d] avec %s.", charge.Cargos, nomCargo(grands), c, cible.Galaxy, cible.System, cible.Position, charge.Ressources)
+		log.Printf("Cargos : %d %s envoyé(s) de %s vers [%d:%d:%d] (vitesse %d %%) avec %s.", charge.Cargos, nomCargo(grands), c, dest.Galaxy, dest.System, dest.Position, int(vitesse)*10, charge.Ressources)
 	}
 	t.mu.Lock()
 	t.construits += construits
@@ -347,6 +385,15 @@ func (t *Tache) passe(jeu Jeu, exclus map[[3]int64]bool, cible ogame.Coordinate,
 	if sansPlace {
 		msg += " Plus d'emplacement de flotte libre pour le reste."
 	}
+	if suivre && len(vols) == 0 {
+		msg += " Mode banque : aucune banque en vol vers les lunes de la tâche Banque, aucun rapatriement."
+	}
+	if tropTot > 0 {
+		msg += fmt.Sprintf(" Banque : %d planète(s) ou lune(s) attendent (cargos trop en avance, même à 10 %%).", tropTot)
+	}
+	if tropTard > 0 {
+		msg += fmt.Sprintf(" Banque : %d planète(s) ou lune(s) ne peuvent pas arriver avant la banque.", tropTard)
+	}
 	if refus > 0 {
 		msg += fmt.Sprintf(" %d refus du jeu.", refus)
 	}
@@ -354,6 +401,73 @@ func (t *Tache) passe(jeu Jeu, exclus map[[3]int64]bool, cible ogame.Coordinate,
 		msg += " Trop de refus, arrêt jusqu'au prochain contrôle."
 	}
 	return t.intervalleAlea(), msg
+}
+
+// Raisons d'un calage sur la banque.
+const (
+	calageOK = iota
+	calageTropTot
+	calageTropTard
+)
+
+// volsBanque donne les banques en vol vers une lune de la tâche Banque (liste vide si le mode « suivre
+// la banque » est éteint ou si la liste des lunes est illisible).
+func (t *Tache) volsBanque(etat Etat, suivre bool) []VolBanque {
+	if !suivre {
+		return nil
+	}
+	lunes, err := banque.ParserLunes(t.param.Texte(banque.Section, banque.CleLunes))
+	if err != nil {
+		t.erreur("banque-lunes", "Cargos : lunes de la banque illisibles ("+err.Error()+"), aucun rapatriement vers la banque.")
+		return nil
+	}
+	var out []VolBanque
+	for _, v := range etat.Banques {
+		if banque.DansListe(lunes, v.Destination) {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// calerSurBanque choisit, parmi les banques en vol, celle dont les cargos de c peuvent arriver le plus
+// près de l'arrivée (mais avant), avec la vitesse qui convient. Il renvoie la lune d'arrivée de cette
+// banque, la vitesse, et calageOK ; sinon calageTropTot (il faudra attendre) ou calageTropTard.
+func (t *Tache) calerSurBanque(jeu Jeu, c Cible, grands bool, vols []VolBanque, lu time.Time) (ogame.Coordinate, ogame.Speed, int) {
+	ecartMax := time.Duration(t.param.Entier(Section, CleEcartBanque)) * time.Minute
+	var (
+		dest   ogame.Coordinate
+		vit    ogame.Speed
+		avance time.Duration
+		trouve bool
+		raison = calageTropTard
+	)
+	for _, v := range vols {
+		if c.Lune && c.cle() == [3]int64{v.Destination.Galaxy, v.Destination.System, v.Destination.Position} {
+			continue // la banque arrive ici : rien à faire venir de cette lune
+		}
+		restant := v.Dans - t.local().Sub(lu)
+		duree := func(s ogame.Speed) time.Duration { return jeu.Duree(c.Coord, v.Destination, grands, s) }
+		vitesse, a, ok := VitesseBanque(restant, duree, ecartMax)
+		if !ok {
+			// Trop tôt = les cargos arriveraient avant, même à 10 % : on attendra un prochain passage.
+			if restant-duree(ogame.TenPercent) > ecartMax {
+				raison = calageTropTot
+			}
+			continue
+		}
+		// Vérification avec la durée exacte du jeu, à la vitesse choisie.
+		if e := restant - jeu.DureeExacte(c.Coord, v.Destination, grands, vitesse); e < MargeBanque || e > ecartMax {
+			continue
+		}
+		if !trouve || a < avance {
+			dest, vit, avance, trouve = v.Destination, vitesse, a, true
+		}
+	}
+	if !trouve {
+		return ogame.Coordinate{}, 0, raison
+	}
+	return dest, vit, calageOK
 }
 
 func (t *Tache) erreur(cle, msg string) {

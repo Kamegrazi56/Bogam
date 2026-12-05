@@ -1,0 +1,79 @@
+package banque
+
+import (
+	"time"
+
+	"github.com/alaingilbert/ogame/pkg/ogame"
+	"github.com/alaingilbert/ogame/pkg/wrapper"
+)
+
+// JeuOgame branche la tâche sur le robot connecté au jeu.
+type JeuOgame struct{ Bot *wrapper.OGame }
+
+// Lunes liste les lunes connues du robot (sans appel au jeu).
+func (j JeuOgame) Lunes() ([]Cible, error) {
+	out := []Cible{}
+	for _, c := range j.Bot.GetCachedCelestials() {
+		if c.GetType() == ogame.MoonType {
+			co := c.GetCoordinate()
+			co.Type = ogame.MoonType
+			out = append(out, Cible{ID: c.GetID(), Coord: co})
+		}
+	}
+	return out, nil
+}
+
+// Etat lit les flottes en vol et les emplacements (lecture seule : la page Flotte). Une banque en vol
+// est une flotte « Stationner », à l'aller, qui part d'une lune et arrive sur une lune.
+func (j JeuOgame) Etat() (Etat, error) {
+	fleets, slots, err := j.Bot.GetFleets()
+	if err != nil {
+		return Etat{}, err
+	}
+	e := Etat{Utilises: slots.InUse, Total: slots.Total}
+	for _, f := range fleets {
+		if f.Mission == Mission && !f.ReturnFlight && f.Origin.Type == ogame.MoonType && f.Destination.Type == ogame.MoonType {
+			e.Vols = append(e.Vols, Vol{Origine: f.Origin, Destination: f.Destination, Dans: time.Duration(f.ArriveIn) * time.Second})
+		}
+	}
+	return e, nil
+}
+
+// Inventaire lit les vaisseaux d'une lune (lecture seule) : seuls ceux des types cochés sont gardés,
+// avec leur capacité de chargement et les ressources de la lune.
+func (j JeuOgame) Inventaire(c Cible, types []ogame.ID) (Inventaire, error) {
+	var inv Inventaire
+	ships, err := j.Bot.GetShips(c.ID)
+	if err != nil {
+		return inv, err
+	}
+	inv.Vaisseaux = Flotte(ships, types)
+	if inv.Ressources, err = j.Bot.GetResources(c.ID); err != nil {
+		return inv, err
+	}
+	if NombreVaisseaux(inv.Vaisseaux) == 0 {
+		return inv, nil
+	}
+	techs, err := j.Bot.GetResearch()
+	if err != nil {
+		return inv, err
+	}
+	bonuses, _ := j.Bot.GetCachedLfBonuses()
+	multiplier := float64(j.Bot.GetServerData().CargoHyperspaceTechMultiplier) / 100
+	probeRaids := j.Bot.GetServer().OGameSettings().ProbeRaidsEnabled()
+	inv.Capacite = inv.Vaisseaux.Cargo(techs, bonuses, j.Bot.CharacterClass(), multiplier, probeRaids)
+	return inv, nil
+}
+
+// Vol calcule la durée et le carburant du vol (aucune action dans le jeu).
+func (j JeuOgame) Vol(c Cible, dest ogame.Coordinate, ships ogame.ShipsInfos, vitesse ogame.Speed) (time.Duration, int64) {
+	secs, fuel := j.Bot.FlightTime(c.Coord, dest, vitesse, ships, Mission, 0)
+	return time.Duration(secs) * time.Second, fuel
+}
+
+// Envoyer envoie la flotte « Stationner » vers dest : c'est le seul appel qui agit dans le jeu.
+// EnsureFleet refuse l'envoi si les vaisseaux ne sont pas tous là.
+func (j JeuOgame) Envoyer(c Cible, dest ogame.Coordinate, ships ogame.ShipsInfos, vitesse ogame.Speed, charge ogame.Resources) error {
+	_, err := j.Bot.EnsureFleet(c.ID, ships, vitesse, dest, Mission, charge, 0, 0)
+	return err
+}

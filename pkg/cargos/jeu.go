@@ -2,6 +2,7 @@ package cargos
 
 import (
 	"errors"
+	"time"
 
 	"github.com/alaingilbert/ogame/pkg/ogame"
 	"github.com/alaingilbert/ogame/pkg/wrapper"
@@ -43,6 +44,10 @@ func (j JeuOgame) Etat() (Etat, error) {
 	for _, f := range fleets {
 		if f.Mission == ogame.Transport && !f.ReturnFlight && f.Resources.Total() > 0 {
 			e.Transports = append(e.Transports, f.Destination)
+		}
+		// Une banque en vol : flotte « Stationner » (aller) de lune à lune.
+		if f.Mission == ogame.Park && !f.ReturnFlight && f.Origin.Type == ogame.MoonType && f.Destination.Type == ogame.MoonType {
+			e.Banques = append(e.Banques, VolBanque{Destination: f.Destination, Dans: time.Duration(f.ArriveIn) * time.Second})
 		}
 	}
 	return e, nil
@@ -103,10 +108,23 @@ func (j JeuOgame) PrixCargo(grands bool) (ogame.Resources, error) {
 	return ship.GetPrice(1, bonuses), nil
 }
 
-// Carburant calcule le deutérium d'un vol à 100 % (aucune action dans le jeu).
-func (j JeuOgame) Carburant(origine, dest ogame.Coordinate, grands bool, n int64) int64 {
-	_, fuel := j.Bot.FlightTime(origine, dest, ogame.HundredPercent, cargosInfos(grands, n), ogame.Transport, 0)
+// Carburant calcule le deutérium d'un vol à cette vitesse (aucune action dans le jeu).
+func (j JeuOgame) Carburant(origine, dest ogame.Coordinate, grands bool, n int64, vitesse ogame.Speed) int64 {
+	_, fuel := j.Bot.FlightTime(origine, dest, vitesse, cargosInfos(grands, n), ogame.Transport, 0)
 	return fuel
+}
+
+// Duree calcule la durée d'un vol à cette vitesse sans interroger le jeu.
+func (j JeuOgame) Duree(origine, dest ogame.Coordinate, grands bool, vitesse ogame.Speed) time.Duration {
+	secs, _ := j.Bot.FastFlightTime(origine, dest, vitesse, cargosInfos(grands, 1), ogame.Transport, 0)
+	return time.Duration(secs) * time.Second
+}
+
+// DureeExacte calcule la durée comme le jeu (il saute les systèmes vides ou inactifs si le serveur le
+// demande) : un appel au jeu, pour vérifier la vitesse choisie.
+func (j JeuOgame) DureeExacte(origine, dest ogame.Coordinate, grands bool, vitesse ogame.Speed) time.Duration {
+	secs, _ := j.Bot.FlightTime(origine, dest, vitesse, cargosInfos(grands, 1), ogame.Transport, 0)
+	return time.Duration(secs) * time.Second
 }
 
 // Distance : distance de vol entre deux positions (sert seulement à ordonner les planètes).
@@ -122,7 +140,7 @@ func (j JeuOgame) Construire(c Cible, grands bool, n int64) error {
 
 // Envoyer envoie des cargos chargés en transport : l'autre appel qui agit dans le jeu. EnsureFleet
 // refuse l'envoi si les cargos ne sont pas tous là (il n'envoie jamais un autre vaisseau).
-func (j JeuOgame) Envoyer(c Cible, dest ogame.Coordinate, grands bool, n int64, charge ogame.Resources) error {
-	_, err := j.Bot.EnsureFleet(c.ID, cargosInfos(grands, n), ogame.HundredPercent, dest, ogame.Transport, charge, 0, 0)
+func (j JeuOgame) Envoyer(c Cible, dest ogame.Coordinate, grands bool, n int64, charge ogame.Resources, vitesse ogame.Speed) error {
+	_, err := j.Bot.EnsureFleet(c.ID, cargosInfos(grands, n), vitesse, dest, ogame.Transport, charge, 0, 0)
 	return err
 }

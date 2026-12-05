@@ -1,0 +1,319 @@
+package banque
+
+import (
+	"fmt"
+	"log"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/alaingilbert/ogame/pkg/ogame"
+	"github.com/labstack/echo/v4"
+)
+
+// Parametres : ce que la tâche lit dans les réglages (satisfait par *reglage.Reglages).
+type Parametres interface {
+	Actif(section string) bool
+	Entier(section, cle string) int
+	Texte(section, cle string) string
+	Booleen(section, cle string) bool
+}
+
+// Cible est une lune du joueur.
+type Cible struct {
+	ID    ogame.CelestialID
+	Coord ogame.Coordinate
+}
+
+func (c Cible) String() string { return texteLune(c.Coord) }
+
+// Inventaire est ce que le jeu dit d'une lune : les vaisseaux des types cochés qui y sont posés, leur
+// capacité de chargement et les ressources de la lune.
+type Inventaire struct {
+	Vaisseaux  ogame.ShipsInfos
+	Capacite   int64
+	Ressources ogame.Resources
+}
+
+// Vol est une banque en vol (flotte « Stationner » de lune à lune).
+type Vol struct {
+	Origine, Destination ogame.Coordinate
+	Dans                 time.Duration // temps restant avant l'arrivée, au moment de la lecture
+}
+
+// Etat : emplacements de flotte et banques en vol.
+type Etat struct {
+	Utilises, Total int64
+	Vols            []Vol
+}
+
+// Jeu : ce que la tâche fait dans le jeu. Seul Envoyer agit (une flotte part).
+type Jeu interface {
+	Lunes() ([]Cible, error)
+	Etat() (Etat, error)
+	Inventaire(c Cible, types []ogame.ID) (Inventaire, error)
+	// Vol : durée et carburant du vol (aucune action dans le jeu).
+	Vol(c Cible, dest ogame.Coordinate, ships ogame.ShipsInfos, vitesse ogame.Speed) (time.Duration, int64)
+	// Envoyer envoie la flotte « Stationner » vers dest, avec la charge donnée.
+	Envoyer(c Cible, dest ogame.Coordinate, ships ogame.ShipsInfos, vitesse ogame.Speed, charge ogame.Resources) error
+}
+
+const (
+	intervalle   = 15 * time.Second // lecture des réglages (locale, sans appel au jeu)
+	delaiErreurs = 5 * time.Minute  // un même message d'erreur n'est répété qu'après ce délai
+	attenteErr   = 30 * time.Second // nouvel essai après une erreur (une banque posée est visible : on ne traîne pas)
+	maxRefus     = 3                // refus du jeu avant d'arrêter le passage
+	margeArrivee = 3                // secondes d'attente de plus après l'arrivée prévue (plus un tirage jusqu'à 5 s)
+	attenteMax   = 15 * time.Minute // on relit les flottes au moins aussi souvent
+)
+
+// Tache renvoie la banque de lune en lune. Elle se lance avec Lancer.
+type Tache struct {
+	param   Parametres
+	jeu     func() Jeu // nil tant que le jeu n'est pas connecté
+	dort    func() bool
+	enPause func() bool
+	local   func() time.Time
+	tirer   func(int) int
+
+	// Utilisés seulement par la goroutine de Controler (pas de verrou) :
+	prochaine   time.Time
+	derniereErr map[string]time.Time
+	venue       map[ogame.Coordinate]ogame.Coordinate // lune où la banque est posée -> lune d'où elle vient (mémoire)
+	etaitActif  bool
+
+	// Lu aussi par la route /banque/api : protégé par mu (jamais tenu pendant un appel au jeu).
+	mu      sync.Mutex
+	message string
+	envois  int
+}
+
+func (t *Tache) dire(msg string) { t.mu.Lock(); t.message = msg; t.mu.Unlock() }
+
+// Resume donne l'état de la tâche (lecture seule) : allumée ou non, dernier message, envois faits.
+func (t *Tache) Resume() (actif bool, message string, envois int) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.param.Actif(Section), t.message, t.envois
+}
+
+// New crée la tâche. dort dit si le robot dort (tâche Sommeil) et enPause s'il est en pause
+// (commande /pause) ; l'un et l'autre peuvent être nil.
+func New(param Parametres, jeu func() Jeu, dort, enPause func() bool) *Tache {
+	if dort == nil {
+		dort = func() bool { return false }
+	}
+	if enPause == nil {
+		enPause = func() bool { return false }
+	}
+	return &Tache{param: param, jeu: jeu, dort: dort, enPause: enPause, local: time.Now, tirer: hasard,
+		derniereErr: map[string]time.Time{}, venue: map[ogame.Coordinate]ogame.Coordinate{}}
+}
+
+// Lancer surveille jusqu'à l'arrêt de done.
+func (t *Tache) Lancer(done <-chan struct{}) {
+	tick := time.NewTicker(intervalle)
+	defer tick.Stop()
+	for {
+		t.Controler()
+		select {
+		case <-done:
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+// Controler fait un tour : un passage si l'heure du prochain contrôle est arrivée.
+func (t *Tache) Controler() {
+	if !t.param.Actif(Section) {
+		t.dire("Tâche éteinte.")
+		t.etaitActif = false
+		t.prochaine = time.Time{}
+		return
+	}
+	if !t.etaitActif {
+		t.etaitActif = true
+		t.prochaine = time.Time{}
+		log.Println("Banque : tâche allumée.")
+	}
+	lunes, err := ParserLunes(t.param.Texte(Section, CleLunes))
+	if err != nil {
+		t.erreur("lunes", "Banque : "+err.Error()+". La tâche ne fait rien.")
+		t.dire("Réglage invalide : " + err.Error())
+		return
+	}
+	types := Types(func(cle string) bool { return t.param.Booleen(Section, cle) })
+	if len(lunes) < MinLunes || len(types) == 0 {
+		t.dire("Rien à faire : choisir au moins deux lunes et au moins un type de vaisseau (la flotte de la banque) dans les réglages.")
+		return
+	}
+	if t.enPause() {
+		t.dire("Le robot est en pause (commande /pause) : la banque ne bouge pas.")
+		return
+	}
+	if t.dort() && !t.param.Booleen(Section, CleSommeil) {
+		t.dire("Le robot dort : la banque ne bouge pas pendant le sommeil (réglage).")
+		return
+	}
+	jeu := t.jeu()
+	if jeu == nil {
+		t.dire("En attente de la connexion au jeu.")
+		return
+	}
+	if t.local().Before(t.prochaine) {
+		return
+	}
+	attente, msg := t.passe(jeu, lunes, types)
+	t.dire(msg)
+	t.prochaine = t.local().Add(attente)
+}
+
+func (t *Tache) controle() time.Duration {
+	return Attente(t.param.Entier(Section, CleControleMin), t.param.Entier(Section, CleControleMax), t.tirer)
+}
+
+// passe fait un passage. Elle renvoie le délai avant le prochain et un message.
+func (t *Tache) passe(jeu Jeu, lunes []ogame.Coordinate, types []ogame.ID) (time.Duration, string) {
+	connues, err := jeu.Lunes()
+	if err != nil {
+		t.erreur("lunes-jeu", "Banque : liste des lunes illisible ("+err.Error()+").")
+		return attenteErr, "Liste des lunes illisible, nouvel essai dans un instant."
+	}
+	var cibles []Cible // les lunes choisies que le robot connaît
+	var coords []ogame.Coordinate
+	for _, c := range connues {
+		if DansListe(lunes, c.Coord) {
+			cibles = append(cibles, c)
+			coords = append(coords, c.Coord)
+		}
+	}
+	if len(cibles) < MinLunes {
+		t.erreur("inconnues", fmt.Sprintf("Banque : %d lune(s) choisie(s) sur %d connue(s) du robot ; il en faut au moins %d (relancer le scan des planètes ?).", len(cibles), len(lunes), MinLunes))
+		return t.controle(), fmt.Sprintf("Seulement %d lune(s) choisie(s) connue(s) du robot : il en faut au moins %d.", len(cibles), MinLunes)
+	}
+	etat, err := jeu.Etat()
+	if err != nil {
+		t.erreur("etat", "Banque : flottes illisibles ("+err.Error()+").")
+		return attenteErr, "Flottes illisibles, nouvel essai dans un instant."
+	}
+	lu := t.local()
+	// Une banque en vol vers une des lunes choisies : on attend son arrivée, sans regarder les lunes.
+	var restant time.Duration = -1
+	enVol := 0
+	for _, v := range etat.Vols {
+		if !DansListe(coords, v.Destination) {
+			continue
+		}
+		enVol++
+		if r := v.Dans - t.local().Sub(lu); restant < 0 || r < restant {
+			restant = r
+		}
+	}
+	if enVol > 0 {
+		if restant < 0 {
+			restant = 0
+		}
+		attente := restant + time.Duration(margeArrivee+t.tirer(6))*time.Second
+		if attente > attenteMax {
+			attente = attenteMax
+		}
+		return attente, fmt.Sprintf("Banque en vol (%d flotte(s)), arrivée dans %s.", enVol, arrondi(restant))
+	}
+	// Aucune banque en vol : on cherche une flotte posée sur une des lunes.
+	places := etat.Total - etat.Utilises
+	var envois, refus int
+	var vue int
+	for _, c := range cibles {
+		if t.arret() {
+			return attenteErr, "Arrêt demandé pendant le passage."
+		}
+		inv, err := jeu.Inventaire(c, types)
+		if err != nil {
+			t.erreur("inventaire"+c.String(), "Banque : "+c.String()+" illisible ("+err.Error()+").")
+			continue
+		}
+		flotte := inv.Vaisseaux
+		if NombreVaisseaux(flotte) == 0 {
+			continue
+		}
+		vue++
+		if places <= 0 {
+			t.erreur("slots", "Banque : la flotte est posée sur "+c.String()+" mais aucun emplacement de flotte n'est libre.")
+			continue
+		}
+		var venue *ogame.Coordinate
+		if v, ok := t.venue[c.Coord]; ok {
+			venue = &v
+		}
+		dest, ok := ChoisirDestination(coords, c.Coord, venue, t.tirer)
+		if !ok {
+			continue
+		}
+		vitesse := ChoisirVitesse(t.param.Entier(Section, CleVitesseMin), t.param.Entier(Section, CleVitesseMax), t.tirer)
+		duree, carburant := jeu.Vol(c, dest, flotte, vitesse)
+		charge, ok, raison := Charge(inv.Ressources, inv.Capacite, carburant)
+		if !ok {
+			t.erreur("charge"+c.String(), "Banque : envoi depuis "+c.String()+" impossible : "+raison+".")
+			continue
+		}
+		if err := jeu.Envoyer(c, dest, flotte, vitesse, charge); err != nil {
+			refus++
+			t.erreur("envoi"+c.String(), fmt.Sprintf("Banque : envoi depuis %s vers [%d:%d:%d] refusé (%v).", c, dest.Galaxy, dest.System, dest.Position, err))
+			if refus >= maxRefus {
+				break
+			}
+			continue
+		}
+		places--
+		envois++
+		t.venue[dest] = c.Coord
+		log.Printf("Banque : %d vaisseau(x) envoyé(s) de %s vers %s (Stationner, vitesse %d %%, durée %s) avec %s.",
+			NombreVaisseaux(flotte), c, texteLune(dest), int(vitesse)*10, arrondi(duree), charge)
+	}
+	t.mu.Lock()
+	t.envois += envois
+	t.mu.Unlock()
+	if envois > 0 || refus > 0 {
+		msg := fmt.Sprintf("%d envoi(s) de la banque à ce passage.", envois)
+		if refus > 0 {
+			msg += fmt.Sprintf(" %d refus du jeu.", refus)
+			return attenteErr, msg
+		}
+		return t.controle(), msg
+	}
+	if vue > 0 {
+		return attenteErr, "La banque est posée sur une lune mais n'a pas pu repartir (voir le journal)."
+	}
+	return t.controle(), "Aucune banque en vol ni posée sur les lunes choisies."
+}
+
+func (t *Tache) arret() bool {
+	return t.enPause() || !t.param.Actif(Section) || (t.dort() && !t.param.Booleen(Section, CleSommeil))
+}
+
+func (t *Tache) erreur(cle, msg string) {
+	if d, ok := t.derniereErr[cle]; ok && t.local().Sub(d) < delaiErreurs {
+		return
+	}
+	t.derniereErr[cle] = t.local()
+	log.Println(msg)
+}
+
+// arrondi : durée lisible à la seconde (« 1h02m03s »).
+func arrondi(d time.Duration) string { return d.Round(time.Second).String() }
+
+type etatJSON struct {
+	Actif   bool   `json:"actif"`
+	Message string `json:"message"`
+	Envois  int    `json:"envois"`
+}
+
+// Routes ajoute GET /banque/api : l'état de la tâche (lecture seule).
+func (t *Tache) Routes(e *echo.Echo) {
+	e.GET("/banque/api", func(c echo.Context) error {
+		c.Response().Header().Set("Cache-Control", "no-store")
+		actif, msg, envois := t.Resume()
+		return c.JSON(http.StatusOK, etatJSON{Actif: actif, Message: msg, Envois: envois})
+	})
+}

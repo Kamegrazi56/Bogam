@@ -28,14 +28,14 @@ func catalogueTest() []Section {
 
 func TestToutesLesTachesDuCatalogueSontDesactiveesParDefaut(t *testing.T) {
 	r := New(t.TempDir())
-	if len(r.catalogue) != 13 {
+	if len(r.catalogue) != 14 {
 		t.Fatalf("%d sections", len(r.catalogue))
 	}
 	for _, s := range Catalogue() {
 		if r.Actif(s.Cle) {
 			t.Errorf("%s actif par défaut", s.Cle)
 		}
-		if s.Disponible && s.Cle != "sommeil" && s.Cle != "batiments" && s.Cle != "centre_controle" && s.Cle != "recherches" && s.Cle != "formes_de_vie" && s.Cle != "decouverte" && s.Cle != "colonisation" && s.Cle != "farm" && s.Cle != "debris" && s.Cle != "cargos" && s.Cle != "ferraillage" && s.Cle != "expeditions" && s.Cle != "defense" {
+		if s.Disponible && s.Cle != "sommeil" && s.Cle != "batiments" && s.Cle != "centre_controle" && s.Cle != "recherches" && s.Cle != "formes_de_vie" && s.Cle != "decouverte" && s.Cle != "colonisation" && s.Cle != "farm" && s.Cle != "debris" && s.Cle != "cargos" && s.Cle != "ferraillage" && s.Cle != "expeditions" && s.Cle != "defense" && s.Cle != "banque" {
 			t.Errorf("%s annoncée disponible alors que rien n'est branché", s.Cle)
 		}
 	}
@@ -370,6 +370,7 @@ func TestChampsPositionDuCatalogue(t *testing.T) {
 		"farm/exclure":            PosListePlanetes,
 		"colonisation/origine":    PosPlanete,
 		"defense/destination":     PosCelesteSuffixe,
+		"banque/lunes":            PosListeCelestes,
 		"batiments/exclure":       PosListePlanetes,
 		"formes_de_vie/exclure":   PosListePlanetes,
 		"centre_controle/exclure": PosListePlanetes,

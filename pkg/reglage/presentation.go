@@ -42,7 +42,7 @@ func presentationPage() presentation {
 			{Titre: "Rythme", Cles: []string{"sommeil"}},
 			{Titre: "Développement", Cles: []string{"batiments", "centre_controle", "recherches", "formes_de_vie"}},
 			{Titre: "Flotte et ressources", Cles: []string{"expeditions", "cargos", "ferraillage", "debris", "farm"}},
-			{Titre: "Protection et exploration", Cles: []string{"defense", "colonisation", "decouverte"}},
+			{Titre: "Protection et exploration", Cles: []string{"banque", "defense", "colonisation", "decouverte"}},
 		},
 		Rubriques: map[string]rubrique{
 			"sommeil": {
@@ -121,6 +121,7 @@ func presentationPage() presentation {
 				Groupes: []groupe{
 					{Titre: "Construction des cargos", Cles: []string{"grands_cargos", "cargos_a_garder", "cargos_par_passage", "limiter_capacite", "sans_lunes_construction"}},
 					{Titre: "Cible du rapatriement", Cles: []string{"cible", "cible_lune", "ressources_min", "sauter_si_transport", "sans_lunes_rapatriement"}},
+					{Titre: "Rapatrier vers la banque", Note: "Allumé, la cible ci-dessus n'est plus utilisée : les ressources partent vers la lune où la banque arrive (tâche Banque), et arrivent juste avant elle.", Cles: []string{"suivre_banque", "ecart_banque"}},
 					{Titre: "Deutérium à laisser", Cles: []string{"deut_a_laisser", "deut_lunes_seulement"}},
 					{Titre: "Parcours et exclusions", Cles: []string{"ordre_hasard", "exclure"}},
 					{Titre: "Rythme et emplacements", Cles: []string{"slots_libres", "intervalle_min", "intervalle_max"}},
@@ -156,6 +157,17 @@ func presentationPage() presentation {
 					{Titre: "Choix des cibles", Cles: []string{"ressources_min", "rang_max", "duree_vol_max"}},
 					{Titre: "Flotte d'attaque", Cles: []string{"vitesse", "grands_cargos", "cargos_garder", "cargos_min", "surplus"}},
 					{Titre: "Rythme et emplacements", Cles: []string{"max_slots", "slots_libres", "intervalle_min", "intervalle_max"}},
+				},
+			},
+			"banque": {
+				Intro:        "Choisissez les lunes du trajet et les vaisseaux de la banque.",
+				Risque:       "Vrais vaisseaux et ressources envoyés, carburant consommé.",
+				Consequences: "La flotte cochée est envoyée en mission Stationner d'une lune à une autre, avec toutes les ressources de la lune, à chaque fois qu'elle se pose sur une lune du trajet. Cela consomme du carburant. Rien ne part tant que deux lunes et un type de vaisseau ne sont pas choisis. Les types non cochés ne bougent jamais. La commande /pause arrête la banque ; le sommeil l'arrête seulement si « Continuer pendant le sommeil » est éteint.",
+				Groupes: []groupe{
+					{Titre: "Lunes du trajet", Note: "La banque vole de lune en lune, jamais vers une planète.", Cles: []string{"lunes"}},
+					{Titre: "Vaisseaux de la banque", Note: "Cochez les types de vaisseaux qui forment la banque : tous ceux posés sur une lune du trajet partent.", Cles: []string{"vaisseau_202", "vaisseau_203", "vaisseau_204", "vaisseau_205", "vaisseau_206", "vaisseau_207", "vaisseau_208", "vaisseau_209", "vaisseau_210", "vaisseau_211", "vaisseau_213", "vaisseau_214", "vaisseau_215", "vaisseau_218", "vaisseau_219"}},
+					{Titre: "Vitesse des vols", Cles: []string{"vitesse_min", "vitesse_max"}},
+					{Titre: "Rythme et sommeil", Cles: []string{"controle_min", "controle_max", "agir_sommeil"}},
 				},
 			},
 			"defense": {

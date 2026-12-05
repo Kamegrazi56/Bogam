@@ -18,6 +18,7 @@ func Catalogue() []Section {
 		{Cle: "batiments", Titre: "Construction des bâtiments", Description: "Mines et bâtiments, montés un par un jusqu'aux niveaux maximum choisis. Dépense de vraies ressources. Mettre 0 pour ne pas construire un bâtiment.", Disponible: true, Champs: batiments()},
 		{Cle: "centre_controle", Titre: "Centre de contrôle (Scanner d'IA)", Description: "Les 7 bâtiments de l'onglet « Centre de contrôle » de la page Scanner d'IA, développés planète par planète jusqu'aux niveaux maximum choisis (le moins cher d'abord, un seul lancement à la fois par planète). Dépense de vraies ressources. Mettre 0 pour ne pas développer un bâtiment.", Disponible: true, Champs: centreControle()},
 		{Cle: "recherches", Titre: "Recherches", Description: "Recherches lancées une par une jusqu'aux niveaux maximum choisis, sur la planète choisie (sinon celle au plus gros laboratoire). Dépense de vraies ressources. Mettre 0 pour ne pas lancer une recherche.", Disponible: true, Champs: recherches()},
+		{Cle: "banque", Titre: "Banque (flotte de lune en lune)", Description: "La « banque » est votre flotte qui vole de lune en lune en mission Stationner : en vol entre deux lunes, un autre joueur ne peut pas la trouver. Quand elle se pose sur une lune, le robot la renvoie aussitôt vers une autre de vos lunes, avec toutes les ressources de la lune. Dépense du carburant à chaque vol. Rien ne part tant que deux lunes et un type de vaisseau ne sont pas choisis. Pour que les rapatriements arrivent avec la banque, allumez « Rapatrier vers la banque » dans la tâche Cargos.", Disponible: true, Champs: banque(), Verifier: verifierBanque},
 		{Cle: "defense", Titre: "Défense contre les attaques", Description: "Surveille les attaques qui arrivent (liste des événements du jeu, lecture seule) et écrit une alerte dans le journal. Si une planète ou lune de repli est choisie, envoie aussi la flotte de la planète ou lune visée « Stationner » vers ce repli, avec ou sans ressources : dépense du carburant. Pas de son d'alarme, pas d'espionnage ni de message à l'attaquant, pas de missiles d'interception. Rien ne part tant que la destination de repli n'est pas choisie.", Disponible: true, Champs: defense()},
 		{Cle: "expeditions", Titre: "Expéditions", Description: "Envoie des expéditions vers la position 16 (espace lointain) du système de chaque départ choisi, avec la flotte que vous écrivez : une case par type de vaisseau, le nombre voulu dans chaque expédition (case vide = 0). Dépense du carburant et de vrais vaisseaux (ils peuvent être perdus en expédition). Rien ne part tant qu'aucun départ n'est choisi. Pendant le sommeil du robot, rien ne part ; un planning de la semaine peut aussi limiter les heures d'expédition.", Disponible: true, Champs: expeditions()},
 		{Cle: "cargos", Titre: "Cargos et rapatriement", Description: "Construit des cargos sur vos planètes (si un nombre à avoir est choisi) et envoie leurs ressources vers une planète ou lune cible (si une cible est choisie). Dépense de vraies ressources et de vrais vaisseaux. Rien n'est construit tant que le nombre de cargos à avoir est 0, et rien ne part tant que la cible n'est pas choisie. Les heures de sommeil sont respectées.", Disponible: true, Champs: cargos()},
@@ -119,6 +120,42 @@ func defense() []Champ {
 		{Cle: "destination", Libelle: "Planète ou lune de repli", Aide: "Où envoyer la flotte attaquée (mission Stationner) : une de vos planètes ou lunes, par exemple 3:190:15 pour une planète, 3:190:15 lune pour une lune. Vide = aucune flotte n'est envoyée (alerte seulement). Choisir un endroit qui n'est pas attaqué.", Type: Texte, Defaut: "", LongMax: 20, Position: PosCelesteSuffixe},
 		{Cle: "ressources", Libelle: "Emporter aussi les ressources", Aide: "Oui : la flotte emporte les ressources de la planète ou lune (deutérium, cristal, métal) dans la limite de sa capacité.", Type: Booleen, Defaut: true},
 	}
+}
+
+// banque : réglages de la tâche « Banque ». Les clés doivent rester les mêmes que celles de
+// pkg/banque (un test le vérifie). Une case à cocher par type de vaisseau : « vaisseau_<identifiant> ».
+func banque() []Champ {
+	dix, cent, une, heure := 10, 100, 1, 3600
+	champs := []Champ{
+		{Cle: "lunes", Libelle: "Lunes du trajet", Aide: "Cochez au moins deux de vos lunes : la banque vole de l'une à l'autre (jamais vers une planète). La liste vient du scan de vos planètes ; sans scan, écrivez G:S:P lune séparés par « ; ». Vide = rien ne part.", Type: Texte, Defaut: "", LongMax: 500, Position: PosListeCelestes},
+	}
+	for _, v := range naviresExpeditions() {
+		champs = append(champs, Champ{Cle: v.Cle, Libelle: v.Libelle, Aide: "Coché : tous les " + v.Libelle + " posés sur une lune du trajet partent avec la banque. Non coché : ils restent sur place.", Type: Booleen, Defaut: false})
+	}
+	return append(champs, []Champ{
+		{Cle: "vitesse_min", Libelle: "Vitesse au plus bas (%)", Aide: "10 à 100, par pas de 10. La vitesse de chaque vol est tirée au hasard entre le plus bas et le plus haut : plus c'est lent, plus le vol est long et moins il consomme.", Type: Entier, Defaut: 10, Min: &dix, Max: &cent},
+		{Cle: "vitesse_max", Libelle: "Vitesse au plus haut (%)", Aide: "10 à 100, par pas de 10.", Type: Entier, Defaut: 100, Min: &dix, Max: &cent},
+		{Cle: "controle_min", Libelle: "Contrôle au plus tôt (secondes)", Aide: "Délai minimum entre deux regards sur les lunes quand aucune banque n'est en vol. Quand la banque vole, le robot attend simplement son arrivée.", Type: Entier, Defaut: 30, Min: &une, Max: &heure},
+		{Cle: "controle_max", Libelle: "Contrôle au plus tard (secondes)", Aide: "Délai maximum : le délai exact est tiré au hasard entre les deux.", Type: Entier, Defaut: 90, Min: &une, Max: &heure},
+		{Cle: "agir_sommeil", Libelle: "Continuer pendant le sommeil du robot", Aide: "Oui : la banque est renvoyée même pendant les heures de sommeil (c'est là qu'une flotte posée est la plus exposée). Non : elle reste posée tant que le robot dort. La commande /pause arrête toujours la banque.", Type: Booleen, Defaut: true},
+	}...)
+}
+
+func verifierBanque(v map[string]any) error {
+	mn, _ := v["vitesse_min"].(int)
+	mx, _ := v["vitesse_max"].(int)
+	if mn%10 != 0 || mx%10 != 0 {
+		return fmt.Errorf("« Vitesse au plus bas (%%) » et « Vitesse au plus haut (%%) » : un multiple de 10 (10, 20 … 100)")
+	}
+	if mn > mx {
+		return fmt.Errorf("« Vitesse au plus bas (%%) » : ne peut pas dépasser « Vitesse au plus haut (%%) » (%d)", mx)
+	}
+	cmn, _ := v["controle_min"].(int)
+	cmx, _ := v["controle_max"].(int)
+	if cmn > cmx {
+		return fmt.Errorf("« Contrôle au plus tôt (secondes) » : ne peut pas dépasser « Contrôle au plus tard (secondes) » (%d)", cmx)
+	}
+	return nil
 }
 
 // niveauMax : réglage « niveau maximum » d'un bâtiment (0 = ne pas le construire).
@@ -247,6 +284,8 @@ func cargos() []Champ {
 		{Cle: "ordre_hasard", Libelle: "Parcourir les planètes dans un ordre aléatoire", Aide: "Non : de la plus proche à la plus lointaine de la cible.", Type: Booleen, Defaut: true},
 		{Cle: "sauter_si_transport", Libelle: "Ignorer une planète qui reçoit déjà un transport", Aide: "Oui : si un transport chargé est en route vers la planète, elle est laissée de côté ce passage.", Type: Booleen, Defaut: true},
 		{Cle: "exclure", Libelle: "Planètes à ne pas toucher", Aide: "Coordonnées G:S:P séparées par des virgules, par exemple 3:333:15. S'applique aussi à la lune de cette planète.", Type: Texte, Defaut: "", LongMax: 300, Position: PosListePlanetes},
+		{Cle: "suivre_banque", Libelle: "Rapatrier vers la banque", Aide: "Oui : au lieu de la cible ci-dessus, les ressources partent vers la lune où la banque (voir la tâche Banque) est en train d'arriver, à une vitesse qui les fait arriver juste avant elle (la banque repart dès qu'elle est posée). Rien ne part tant qu'aucune banque n'est en vol vers une lune choisie dans la tâche Banque. Non : la cible ci-dessus est utilisée.", Type: Booleen, Defaut: false},
+		{Cle: "ecart_banque", Libelle: "Avance maximum sur la banque (minutes)", Aide: "Les cargos arrivent au plus tôt ce nombre de minutes avant la banque (et toujours au moins 20 secondes avant elle). Si, même à 10 % de vitesse, ils arriveraient plus tôt, ils attendent un prochain passage.", Type: Entier, Defaut: 30, Min: &un, Max: &jour},
 		{Cle: "slots_libres", Libelle: "Emplacements de flotte à laisser libres", Aide: "Le robot ne prend jamais ces emplacements, pour garder de la place aux autres flottes.", Type: Entier, Defaut: 1, Min: &zero, Max: &vingt},
 		{Cle: "intervalle_min", Libelle: "Contrôle au plus tôt (minutes)", Aide: "Délai minimum entre deux passages.", Type: Entier, Defaut: 30, Min: &un, Max: &jour},
 		{Cle: "intervalle_max", Libelle: "Contrôle au plus tard (minutes)", Aide: "Délai maximum entre deux passages : le délai exact est tiré au hasard entre les deux.", Type: Entier, Defaut: 60, Min: &un, Max: &jour},

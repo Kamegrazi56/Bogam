@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/subtle"
+	"github.com/alaingilbert/ogame/pkg/banque"
 	"github.com/alaingilbert/ogame/pkg/batiments"
 	"github.com/alaingilbert/ogame/pkg/cargos"
 	"github.com/alaingilbert/ogame/pkg/centrecontrole"
@@ -445,6 +446,17 @@ func start(ctx context.Context, c *cli.Command) error {
 	}, auRepos)
 	cargosTache.Routes(e)
 	go cargosTache.Lancer(ctx.Done())
+	// Tâche Banque : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas allumé ; ne fait rien
+	// tant que deux lunes et un type de vaisseau ne sont pas choisis. Elle respecte la pause (/pause) ;
+	// elle continue pendant le sommeil sauf si le réglage dit non.
+	banqueTache := banque.New(reglages, func() banque.Jeu {
+		if b := comptes.Bot(); b != nil {
+			return banque.JeuOgame{Bot: b}
+		}
+		return nil
+	}, gardien.Dort, pauseRobot.EnPause)
+	banqueTache.Routes(e)
+	go banqueTache.Lancer(ctx.Done())
 	// Tâche Ferraillage automatique : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas
 	// allumé ; ne ferraille rien tant qu'aucune planète n'est choisie, ne touche jamais un type de
 	// vaisseau dont la case « à garder » est vide, ne fait rien pendant le sommeil.
