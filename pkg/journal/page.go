@@ -49,7 +49,7 @@ function visible(l){
 function ligne(l){
   const d = document.createElement('span'); d.className = 'l ' + niveau(l.texte);
   const h = document.createElement('span'); h.className = 'h';
-  h.textContent = new Date(l.heure).toLocaleTimeString('fr-FR');
+  h.textContent = new Date(l.heure).toLocaleTimeString('fr-FR', {timeZone:'Europe/Paris'});
   d.append(h, l.texte); return d;
 }
 function tout(){
