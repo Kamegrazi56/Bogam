@@ -5,6 +5,7 @@ import (
 	"log"
 	"math/rand"
 	"net/http"
+	"sort"
 	"sync"
 	"time"
 
@@ -162,14 +163,9 @@ func (t *Rapatriement) Controler() {
 		t.dire("Rien à faire : choisir les lunes du trajet de la banque (le rapatriement suit la banque).")
 		return
 	}
-	seuils, err := ParserSeuils(t.param.Texte(Section, CleRapatSeuils))
-	if err != nil {
-		t.erreur("seuils", "Banque (rapatriement) : "+err.Error()+". La tâche ne fait rien.")
-		t.dire("Réglage invalide : " + err.Error())
-		return
-	}
-	if len(seuils) == 0 {
-		t.dire("Rien à faire : écrire un seuil (métal, cristal ou deutérium) pour au moins une planète.")
+	seuils := t.seuils()
+	if seuils.Vide() {
+		t.dire("Rien à faire : écrire un seuil (métal, cristal ou deutérium) dans les réglages.")
 		return
 	}
 	if t.enPause() {
@@ -191,6 +187,31 @@ func (t *Rapatriement) Controler() {
 	attente, msg := t.passe(jeu, lunes, seuils)
 	t.dire(msg)
 	t.prochaine = t.local().Add(attente)
+}
+
+// seuils lit les trois seuils des réglages : les mêmes pour toutes les planètes (0 = cette ressource
+// ne déclenche rien).
+func (t *Rapatriement) seuils() Seuils {
+	return Seuils{
+		Metal:     int64(t.param.Entier(Section, CleRapatSeuilMetal)),
+		Crystal:   int64(t.param.Entier(Section, CleRapatSeuilCristal)),
+		Deuterium: int64(t.param.Entier(Section, CleRapatSeuilDeuterium)),
+	}
+}
+
+// planetesTriees : les planètes dans l'ordre (galaxie, système, position), pour un parcours stable.
+func planetesTriees(l []Planete) []Planete {
+	out := append([]Planete{}, l...)
+	sort.Slice(out, func(i, j int) bool {
+		a, b := Position(out[i].Coord), Position(out[j].Coord)
+		for k := 0; k < 3; k++ {
+			if a[k] != b[k] {
+				return a[k] < b[k]
+			}
+		}
+		return false
+	})
+	return out
 }
 
 func (t *Rapatriement) controle() time.Duration {
@@ -218,7 +239,7 @@ func absDuree(d time.Duration) time.Duration {
 }
 
 // passe fait un passage. Elle renvoie le délai avant le prochain et un message.
-func (t *Rapatriement) passe(jeu JeuRapat, lunes []ogame.Coordinate, seuils map[Pos3]Seuils) (time.Duration, string) {
+func (t *Rapatriement) passe(jeu JeuRapat, lunes []ogame.Coordinate, seuils Seuils) (time.Duration, string) {
 	etat, err := jeu.Etat()
 	if err != nil {
 		t.erreur("etat", "Banque (rapatriement) : flottes illisibles ("+err.Error()+").")
@@ -288,13 +309,9 @@ func (t *Rapatriement) passe(jeu JeuRapat, lunes []ogame.Coordinate, seuils map[
 
 	// --- Étape 1 : chaque planète au-dessus d'un seuil envoie tout vers la planète liée ---------------
 	var tropTot, sansPlace, refus, lues int
-	for _, pos := range Positions(seuils) {
+	for _, x := range planetesTriees(planetes) {
+		pos := Position(x.Coord)
 		if pos == posLiee || c.etape1[pos] || c.verifie[pos] || enVol[pos] {
-			continue
-		}
-		x, ok := connue[pos]
-		if !ok {
-			t.erreur("inconnue"+pos.String(), fmt.Sprintf("Banque (rapatriement) : la planète %s (seuils) n'est pas connue du robot (relancer le scan des planètes ?).", pos))
 			continue
 		}
 		restant := debut.Sub(t.local())
@@ -331,7 +348,7 @@ func (t *Rapatriement) passe(jeu JeuRapat, lunes []ogame.Coordinate, seuils map[
 			t.erreur("stock"+pos.String(), "Banque (rapatriement) : "+x.String()+" illisible ("+err.Error()+").")
 			continue
 		}
-		if !seuils[pos].Depasse(st.Ressources) {
+		if !seuils.Depasse(st.Ressources) {
 			c.verifie[pos] = true
 			continue
 		}
@@ -364,24 +381,23 @@ func (t *Rapatriement) passe(jeu JeuRapat, lunes []ogame.Coordinate, seuils map[
 
 	// --- Étape 2 : à partir du début de la fenêtre, la planète liée envoie ses ressources vers la lune ---
 	maintenant := t.local()
-	_, aSeuilsP := seuils[posLiee]
 	pret := c.declenche || len(enVol) > 0
 	var msgTransfert string
 	switch {
 	case c.fini:
 	case maintenant.Before(debut):
-		if pret || (aSeuilsP && !c.pVerifiee) {
+		if pret || !c.pVerifiee {
 			attendre(debut.Sub(maintenant))
 		}
 	default:
-		if !pret && aSeuilsP && !c.pVerifiee {
+		if !pret && !c.pVerifiee {
 			st, err := jeu.Stock(*liee)
 			if err != nil {
 				t.erreur("stock"+posLiee.String(), "Banque (rapatriement) : "+liee.String()+" illisible ("+err.Error()+").")
 				attendre(attentePlein)
 			} else {
 				c.pVerifiee = true
-				if seuils[posLiee].Depasse(st.Ressources) {
+				if seuils.Depasse(st.Ressources) {
 					c.declenche, pret = true, true
 				}
 			}

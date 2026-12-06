@@ -255,7 +255,7 @@ function entete(id, c, lab){
 
 // ---------- champs ----------
 function champ(s, c, v){
-  if ((c.position === 'grille_vaisseaux' || c.position === 'grille_seuils') && c.type === 'texte') return grille(s, c, v);
+  if (c.position === 'grille_vaisseaux' && c.type === 'texte') return grille(s, c, v);
   if (c.position === 'grille_semaine' && c.type === 'texte') return semaine(s, c, v);
   if (c.position === 'cases_departs' && c.type === 'texte') return departs(s, c, v);
   if (c.position === 'cases_lunes' && c.type === 'texte') return lunes(s, c, v);
@@ -284,9 +284,7 @@ function grille(s, c, v){
   const id = idc(s, c), w = el('div', 'champ grille'); w.id = 'w_' + id;
   const h = el('input'); h.type = 'hidden'; h.id = id; h.value = v;
   const E = entete(id, c, el('div', 'lab-titre', c.libelle));
-  const seuils = c.position === 'grille_seuils';
-  const types = seuils ? [{id: 'metal', nom: 'Métal'}, {id: 'crystal', nom: 'Cristal'}, {id: 'deuterium', nom: 'Deutérium'}]
-    : s.champs.filter(x => x.cle.indexOf('garder_') === 0).map(x => ({id: x.cle.slice(7), nom: x.libelle.replace(/ à garder$/, '')}));
+  const types = s.champs.filter(x => x.cle.indexOf('garder_') === 0).map(x => ({id: x.cle.slice(7), nom: x.libelle.replace(/ à garder$/, '')}));
   let etat = {};
   try {
     const j = JSON.parse(v || '{}');
@@ -309,21 +307,21 @@ function grille(s, c, v){
   function rendu(){
     liste.textContent = '';
     const ks = Object.keys(etat).sort(ordre);
-    if (!ks.length) liste.append(el('div', 'grille-vide', seuils ? 'Aucune planète choisie : rien ne sera rapatrié.' : 'Aucune planète choisie : rien ne sera ferraillé.'));
+    if (!ks.length) liste.append(el('div', 'grille-vide', 'Aucune planète choisie : rien ne sera ferraillé.'));
     ks.forEach(coord => {
       const carte = el('div', 'grille-planete'), tete = el('div', 'grille-entete');
       tete.append(el('b', '', nomDe(coord) + ' — ' + coord));
       const act = el('div'); act.style.display = 'flex'; act.style.gap = '8px'; act.style.flexWrap = 'wrap';
-      const cp = el('button', 'sec', seuils ? 'Copier ces seuils sur toutes les planètes choisies' : 'Copier ces cases sur toutes les planètes choisies'); cp.type = 'button';
+      const cp = el('button', 'sec', 'Copier ces cases sur toutes les planètes choisies'); cp.type = 'button';
       cp.addEventListener('click', () => { Object.keys(etat).forEach(k => { if (k !== coord) etat[k] = Object.assign({}, etat[coord]); }); rendu(); ecrire(); });
       const rt = el('button', 'sec', 'Retirer'); rt.type = 'button'; rt.setAttribute('aria-label', 'Retirer la planète ' + coord);
       rt.addEventListener('click', () => { delete etat[coord]; rendu(); ecrire(); });
       act.append(cp, rt); tete.append(act); carte.append(tete);
       const cases = el('div', 'grille-cases');
       types.forEach(t => {
-        const d = el('div'), l = el('label', '', seuils ? 'Seuil de ' + t.nom.toLowerCase() : t.nom + ' à garder'), i = el('input');
+        const d = el('div'), l = el('label', '', t.nom + ' à garder'), i = el('input');
         const iid = id + '_' + coord.replace(/:/g, '_') + '_' + t.id; i.id = iid; l.htmlFor = iid;
-        i.type = 'text'; i.inputMode = 'numeric'; i.maxLength = 12; i.placeholder = seuils ? 'vide = ne déclenche rien' : 'vide = jamais touché';
+        i.type = 'text'; i.inputMode = 'numeric'; i.maxLength = 12; i.placeholder = 'vide = jamais touché';
         i.value = etat[coord][t.id] || '';
         i.addEventListener('input', () => { etat[coord][t.id] = i.value; ecrire(); });
         d.append(l, i); cases.append(d);
@@ -650,8 +648,8 @@ function majGrilles(){
 }
 
 // ---------- choix dans le scan des planètes ----------
-function sansLune(c){ return c.position === 'planete' || c.position === 'liste_planetes' || c.position === 'grille_vaisseaux' || c.position === 'grille_seuils'; }
-function estListe(c){ return c.position === 'liste_planetes' || c.position === 'liste_celestes' || c.position === 'grille_vaisseaux' || c.position === 'grille_seuils'; }
+function sansLune(c){ return c.position === 'planete' || c.position === 'liste_planetes' || c.position === 'grille_vaisseaux'; }
+function estListe(c){ return c.position === 'liste_planetes' || c.position === 'liste_celestes' || c.position === 'grille_vaisseaux'; }
 function etiquette(x){ return (x.lune ? x.nom + ' (lune)' : x.nom) + ' — ' + x.coord; }
 function texteChoix(c, x){ return c.position === 'celeste_suffixe' || c.position === 'liste_celestes' ? x.coord + (x.lune ? ' lune' : '') : x.coord; }
 function choixScan(s, c, champ){
@@ -803,7 +801,7 @@ function resumeGroupe(s, G){
     if (c === mn || c === mx) { if (c === mn && mx) parts.push('Contrôle toutes les ' + fmtNb(val(mn)) + ' à ' + fmtNb(val(mx)) + ' min'); return; }
     const v = val(c);
     if (c.type === 'booleen') { nbBool++; if (v) nbOui++; return; }
-    if (c.position === 'grille_vaisseaux' || c.position === 'grille_seuils') {
+    if (c.position === 'grille_vaisseaux') {
       let n = 0; try { n = Object.keys(JSON.parse(v || '{}') || {}).length; } catch (_) {}
       parts.push(n ? pluriel(n, 'planète choisie', 'planètes choisies') : 'Aucune planète choisie'); return;
     }

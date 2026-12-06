@@ -4,8 +4,8 @@ package banque
 //
 // Fonctionnement décidé avec le joueur (voir l'issue GRAZI-185) :
 //
-//   - Pour chaque planète, le joueur écrit un seuil de métal, de cristal et de deutérium (vide ou 0 = cette
-//     ressource ne déclenche rien). Si au moins une ressource d'au moins une planète dépasse son seuil,
+//   - Le joueur écrit un seuil de métal, de cristal et de deutérium, IDENTIQUES pour toutes les planètes
+//     (0 = cette ressource ne déclenche rien). Si au moins une ressource d'une planète dépasse son seuil,
 //     la planète envoie ses ressources vers la banque.
 //   - Étape 1 : la planète envoie tout ce qui tient dans ses grands transporteurs (mission Transporter,
 //     les cargos rentrent chez eux) vers la PLANÈTE liée à la lune où la banque arrive, à la vitesse qui
@@ -19,11 +19,7 @@ package banque
 //     de la tâche Cargos.
 
 import (
-	"encoding/json"
 	"fmt"
-	"sort"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/alaingilbert/ogame/pkg/ogame"
@@ -31,29 +27,25 @@ import (
 
 // Clés des réglages du rapatriement (section « banque », voir pkg/reglage/catalogue.go).
 const (
-	CleRapatActif     = "rapat_actif"
-	CleRapatSeuils    = "rapat_seuils"
-	CleRapatFenetre   = "rapat_fenetre_min"
-	CleRapatMarge     = "rapat_arrivee_marge_s"
-	CleRapatAvanceMax = "rapat_avance_max_min"
-	CleRapatMargePose = "rapat_pose_marge_s"
-	CleRapatLaisser   = "rapat_laisser"
-	CleRapatSlots     = "rapat_slots_libres"
+	CleRapatActif          = "rapat_actif"
+	CleRapatSeuilMetal     = "rapat_seuil_metal"
+	CleRapatSeuilCristal   = "rapat_seuil_cristal"
+	CleRapatSeuilDeuterium = "rapat_seuil_deuterium"
+	CleRapatFenetre        = "rapat_fenetre_min"
+	CleRapatMarge          = "rapat_arrivee_marge_s"
+	CleRapatAvanceMax      = "rapat_avance_max_min"
+	CleRapatMargePose      = "rapat_pose_marge_s"
+	CleRapatLaisser        = "rapat_laisser"
+	CleRapatSlots          = "rapat_slots_libres"
 )
 
 // ClesRapat liste les clés du rapatriement.
 func ClesRapat() []string {
-	return []string{CleRapatActif, CleRapatSeuils, CleRapatFenetre, CleRapatMarge, CleRapatAvanceMax, CleRapatMargePose, CleRapatLaisser, CleRapatSlots}
+	return []string{CleRapatActif, CleRapatSeuilMetal, CleRapatSeuilCristal, CleRapatSeuilDeuterium, CleRapatFenetre, CleRapatMarge, CleRapatAvanceMax, CleRapatMargePose, CleRapatLaisser, CleRapatSlots}
 }
 
-// Colonnes de la grille des seuils (clés du JSON enregistré par la page).
-const (
-	ColMetal     = "metal"
-	ColCristal   = "crystal"
-	ColDeuterium = "deuterium"
-)
-
-// Seuils d'une planète : au-delà d'un seuil, la planète rapatrie ses ressources. 0 = ne déclenche rien.
+// Seuils : les mêmes pour toutes les planètes ; au-delà d'un seuil, la planète rapatrie ses ressources.
+// 0 = cette ressource ne déclenche rien.
 type Seuils struct{ Metal, Crystal, Deuterium int64 }
 
 // Depasse dit si au moins une ressource est strictement au-dessus de son seuil.
@@ -73,109 +65,6 @@ type Pos3 [3]int64
 func Position(c ogame.Coordinate) Pos3 { return Pos3{c.Galaxy, c.System, c.Position} }
 
 func (p Pos3) String() string { return fmt.Sprintf("%d:%d:%d", p[0], p[1], p[2]) }
-
-// ParserSeuils lit la grille des seuils : {"3:190:15": {"metal": "5000000", "crystal": "", "deuterium": "200000"}}.
-// Un texte vide donne une carte vide. Les planètes sans aucun seuil sont ignorées.
-func ParserSeuils(texte string) (map[Pos3]Seuils, error) {
-	out := map[Pos3]Seuils{}
-	texte = strings.TrimSpace(texte)
-	if texte == "" {
-		return out, nil
-	}
-	var brut map[string]map[string]any
-	if err := json.Unmarshal([]byte(texte), &brut); err != nil {
-		return nil, fmt.Errorf("seuils illisibles (%v)", err)
-	}
-	for cle, cols := range brut {
-		p, err := parserPosition(cle)
-		if err != nil {
-			return nil, err
-		}
-		var s Seuils
-		for col, dest := range map[string]*int64{ColMetal: &s.Metal, ColCristal: &s.Crystal, ColDeuterium: &s.Deuterium} {
-			n, err := nombreSeuil(cols[col])
-			if err != nil {
-				return nil, fmt.Errorf("planète %s, %s : %w", p, nomColonne(col), err)
-			}
-			*dest = n
-		}
-		if !s.Vide() {
-			out[p] = s
-		}
-	}
-	return out, nil
-}
-
-func nomColonne(col string) string {
-	switch col {
-	case ColMetal:
-		return "métal"
-	case ColCristal:
-		return "cristal"
-	}
-	return "deutérium"
-}
-
-func nombreSeuil(v any) (int64, error) {
-	var s string
-	switch x := v.(type) {
-	case nil:
-		return 0, nil
-	case string:
-		s = x
-	case float64:
-		s = strconv.FormatFloat(x, 'f', -1, 64)
-	default:
-		return 0, fmt.Errorf("nombre attendu")
-	}
-	s = strings.NewReplacer(" ", "", " ", "", " ", "").Replace(s)
-	if s == "" {
-		return 0, nil
-	}
-	n, err := strconv.ParseInt(s, 10, 64)
-	if err != nil || n < 0 {
-		return 0, fmt.Errorf("nombre entier positif attendu (« %s »)", s)
-	}
-	return n, nil
-}
-
-func parserPosition(s string) (Pos3, error) {
-	s = strings.TrimSpace(strings.Trim(strings.TrimSpace(s), "[]"))
-	p := strings.Split(s, ":")
-	mauvais := fmt.Errorf("planète invalide : %q (attendu G:S:P, par exemple 3:190:15)", s)
-	if len(p) != 3 {
-		return Pos3{}, mauvais
-	}
-	var n Pos3
-	for i := range p {
-		v, err := strconv.ParseInt(strings.TrimSpace(p[i]), 10, 64)
-		if err != nil || v < 1 {
-			return Pos3{}, mauvais
-		}
-		n[i] = v
-	}
-	if n[2] > 16 {
-		return Pos3{}, mauvais
-	}
-	return n, nil
-}
-
-// Positions donne les positions des seuils, dans l'ordre (galaxie, système, position).
-func Positions(m map[Pos3]Seuils) []Pos3 {
-	out := make([]Pos3, 0, len(m))
-	for p := range m {
-		out = append(out, p)
-	}
-	sort.Slice(out, func(i, j int) bool {
-		for k := 0; k < 3; k++ {
-			if out[i][k] != out[j][k] {
-				return out[i][k] < out[j][k]
-			}
-		}
-		return false
-	})
-	return out
-}
 
 // Raisons d'un calage de l'étape 1 sur la banque.
 const (

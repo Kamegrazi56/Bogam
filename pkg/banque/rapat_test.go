@@ -11,28 +11,6 @@ import (
 
 // --- calculs ---------------------------------------------------------------------------------------
 
-func TestParserSeuils(t *testing.T) {
-	m, err := ParserSeuils(`{"3:190:15":{"metal":"5 000 000","crystal":"","deuterium":"200000"},"2:98:4":{"metal":"","crystal":"0"}}`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(m) != 1 {
-		t.Fatalf("une planète sans seuil est ignorée : %v", m)
-	}
-	s := m[Pos3{3, 190, 15}]
-	if s.Metal != 5_000_000 || s.Crystal != 0 || s.Deuterium != 200_000 {
-		t.Fatalf("seuils : %+v", s)
-	}
-	if m, err := ParserSeuils(""); err != nil || len(m) != 0 {
-		t.Fatalf("texte vide : %v %v", m, err)
-	}
-	for _, mauvais := range []string{`pas du json`, `{"3:190":{"metal":"1"}}`, `{"3:190:17":{"metal":"1"}}`, `{"3:190:15":{"metal":"beaucoup"}}`, `{"3:190:15":{"metal":"-5"}}`} {
-		if _, err := ParserSeuils(mauvais); err == nil {
-			t.Errorf("%q aurait dû être refusé", mauvais)
-		}
-	}
-}
-
 func TestSeuilsDepasse(t *testing.T) {
 	s := Seuils{Metal: 100, Deuterium: 50}
 	if s.Depasse(ogame.Resources{Metal: 100, Crystal: 9999, Deuterium: 50}) {
@@ -180,10 +158,9 @@ const capaciteCargo = 1_000_000
 // de 2 min (100 %) à 20 min (10 %) ; planète <-> lune du même emplacement : 1 minute à 100 %, jamais plus.
 func nouveauRapat() (*Rapatriement, *param, *jeuRapatFaux) {
 	p := &param{actif: true,
-		entiers: map[string]int{CleRapatFenetre: 5, CleRapatMarge: 30, CleRapatAvanceMax: 30, CleRapatMargePose: 20, CleRapatLaisser: 1_000_000, CleRapatSlots: 1},
+		entiers: map[string]int{CleRapatSeuilMetal: 5_000_000, CleRapatFenetre: 5, CleRapatMarge: 30, CleRapatAvanceMax: 30, CleRapatMargePose: 20, CleRapatLaisser: 1_000_000, CleRapatSlots: 1},
 		textes: map[string]string{
-			CleLunes:       "3:100:8 lune ; 3:200:8 lune ; 3:300:8 lune",
-			CleRapatSeuils: `{"3:200:8":{"metal":"5000000","crystal":"","deuterium":""}}`,
+			CleLunes: "3:100:8 lune ; 3:200:8 lune ; 3:300:8 lune",
 		},
 		booleens: map[string]bool{CleRapatActif: true, CleSommeil: true}}
 	j := &jeuRapatFaux{
@@ -223,8 +200,7 @@ func TestRapatEteintNeFaitRien(t *testing.T) {
 		"banque éteinte":      func(p *param) { p.actif = false },
 		"rapatriement éteint": func(p *param) { p.booleens[CleRapatActif] = false },
 		"aucune lune":         func(p *param) { p.textes[CleLunes] = "" },
-		"aucun seuil":         func(p *param) { p.textes[CleRapatSeuils] = "" },
-		"seuils illisibles":   func(p *param) { p.textes[CleRapatSeuils] = "n'importe quoi" },
+		"aucun seuil":         func(p *param) { p.entiers[CleRapatSeuilMetal] = 0 },
 	} {
 		tache, p, j := nouveauRapat()
 		regler(p)
@@ -311,14 +287,14 @@ func TestRapatEtape1SousLeSeuilNeFaitRien(t *testing.T) {
 	if len(j.transports) != 0 {
 		t.Fatal("au seuil (et le cristal n'a pas de seuil) : rien ne part")
 	}
-	if j.lectures != 1 {
-		t.Errorf("la planète est lue une fois : %d", j.lectures)
+	if j.lectures != 2 {
+		t.Errorf("les deux autres planètes sont lues une fois chacune : %d", j.lectures)
 	}
 	// Une planète regardée sous son seuil n'est pas relue pour la même banque.
 	avancerRapat(tache, j, time.Minute)
 	tache.prochaine = time.Time{}
 	tache.Controler()
-	if j.lectures != 1 {
+	if j.lectures != 2 {
 		t.Errorf("planète relue pour la même banque : %d lectures", j.lectures)
 	}
 }
@@ -357,7 +333,7 @@ func TestRapatRefusDuJeu(t *testing.T) {
 
 func TestRapatLesLunesNEnvoientJamais(t *testing.T) {
 	tache, p, j := nouveauRapat()
-	p.textes[CleRapatSeuils] = `{"3:100:8":{"metal":"1"}}`
+	p.entiers[CleRapatSeuilMetal] = 1
 	// La planète 3:100 est celle d'une lune du trajet : on ne regarde que des planètes.
 	j.planetes = []Planete{planete(1, 100), planete(3, 300)}
 	j.stocks[1] = Stock{Cargos: 10, Capacite: capaciteCargo, Ressources: ogame.Resources{Metal: 9_000_000}}
@@ -375,7 +351,7 @@ func TestRapatLesLunesNEnvoientJamais(t *testing.T) {
 // un seuil qu'elle dépasse (aucun envoi de l'étape 1).
 func TestRapatEtape2AllersRetoursJusquAMoinsDUnMillion(t *testing.T) {
 	tache, p, j := nouveauRapat()
-	p.textes[CleRapatSeuils] = `{"3:300:8":{"metal":"2000000"}}`
+	p.entiers[CleRapatSeuilMetal] = 2_000_000
 	p.entiers[CleRapatFenetre] = 40
 	j.stocks[3] = Stock{Cargos: 2, Capacite: capaciteCargo, Ressources: ogame.Resources{Metal: 2_900_000, Crystal: 500_000, Deuterium: 200_000}}
 	// Pose dans 35 min : le transfert (40 min avant la pose) a commencé.
@@ -421,7 +397,7 @@ func TestRapatEtape2AllersRetoursJusquAMoinsDUnMillion(t *testing.T) {
 // La planète liée sous son propre seuil, et rien venu d'ailleurs : elle n'envoie rien vers la lune.
 func TestRapatEtape2PlaneteLieeSousSonSeuil(t *testing.T) {
 	tache, p, j := nouveauRapat()
-	p.textes[CleRapatSeuils] = `{"3:300:8":{"metal":"5000000"}}`
+	p.entiers[CleRapatSeuilMetal] = 5_000_000
 	p.entiers[CleRapatFenetre] = 40
 	j.stocks[3] = Stock{Cargos: 1, Capacite: capaciteCargo, Ressources: ogame.Resources{Metal: 2_900_000, Deuterium: 200_000}}
 	avancerRapat(tache, j, 25*time.Minute)
@@ -434,7 +410,7 @@ func TestRapatEtape2PlaneteLieeSousSonSeuil(t *testing.T) {
 // Le dernier aller n'est lancé que s'il arrive avant la pose de la banque.
 func TestRapatEtape2PasUnAllerQuiArriveApresLaPose(t *testing.T) {
 	tache, p, j := nouveauRapat()
-	p.textes[CleRapatSeuils] = `{"3:300:8":{"metal":"1"}}`
+	p.entiers[CleRapatSeuilMetal] = 1
 	j.stocks[3] = Stock{Cargos: 5, Capacite: capaciteCargo, Ressources: ogame.Resources{Metal: 4_000_000, Deuterium: 5_000}}
 	avancerRapat(tache, j, 59*time.Minute+50*time.Second) // pose dans 10 s : l'aller (1 min) n'arrive pas avant
 	tache.Controler()
@@ -476,5 +452,25 @@ func TestClesRapatDansCles(t *testing.T) {
 		if !dans[k] {
 			t.Errorf("clé %q absente de Cles()", k)
 		}
+	}
+}
+
+// Le seuil est le même pour toutes les planètes : chaque planète au-dessus envoie, celle en dessous non.
+func TestRapatSeuilIdentiquePourToutesLesPlanetes(t *testing.T) {
+	tache, p, j := nouveauRapat()
+	p.entiers[CleRapatSeuilMetal] = 0
+	p.entiers[CleRapatSeuilCristal] = 2_000_000 // seul le cristal déclenche
+	j.planetes = append(j.planetes, planete(4, 400))
+	j.stocks[1] = Stock{Cargos: 10, Capacite: capaciteCargo, Ressources: ogame.Resources{Metal: 90_000_000, Crystal: 2_500_000, Deuterium: 50_000}}
+	j.stocks[2] = Stock{Cargos: 10, Capacite: capaciteCargo, Ressources: ogame.Resources{Metal: 90_000_000, Crystal: 3_000_000, Deuterium: 50_000}}
+	j.stocks[4] = Stock{Cargos: 10, Capacite: capaciteCargo, Ressources: ogame.Resources{Metal: 90_000_000, Crystal: 1_999_999, Deuterium: 50_000}}
+	avancerRapat(tache, j, 10*time.Minute)
+	tache.Controler()
+	var de []int
+	for _, e := range j.transports {
+		de = append(de, int(e.de.ID))
+	}
+	if len(de) != 2 || de[0] != 1 || de[1] != 2 {
+		t.Fatalf("les planètes 1 et 2 dépassent le seuil de cristal, pas la 4 : envois depuis %v (%s)", de, tache.message)
 	}
 }

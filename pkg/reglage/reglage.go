@@ -76,10 +76,6 @@ const (
 	// PosCasesLunes : lunes à cocher (banque). La page affiche une ligne par lune du scan, avec une case ;
 	// le texte enregistré est celui de PosListeCelestes, avec seulement des lunes (« 3:190:15 lune ; 3:281:14 lune »).
 	PosCasesLunes = "cases_lunes"
-	// PosGrilleSeuils : planètes choisies et, pour chacune, un seuil de métal, de cristal et de deutérium
-	// (rapatriement de la banque). Le texte est du JSON {"3:190:15": {"metal": "5000000", "deuterium": "200000"}} ;
-	// la page l'affiche comme une grille à trois colonnes fixes (voir la fonction grille de la page).
-	PosGrilleSeuils = "grille_seuils"
 )
 
 // Section décrit une tâche du robot et ses réglages.
