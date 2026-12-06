@@ -103,6 +103,14 @@ func TestPlanCargosPrioriteDeuteriumCristalMetal(t *testing.T) {
 	if _, _, ok, _ := PlanCargos(res, 0, cap, fuel); ok {
 		t.Error("aucun cargo")
 	}
+	// Le jeu ne propose Transporter qu'à partir de 2 grands transporteurs : 2 au minimum, même pour peu de ressources.
+	n, ch, ok, _ = PlanCargos(ogame.Resources{Metal: 300, Deuterium: 1500}, 10, cap, fuel)
+	if !ok || n != MinCargos || ch.Metal != 300 || ch.Deuterium != 1400 {
+		t.Errorf("minimum de cargos : %d %v %v", n, ch, ok)
+	}
+	if _, _, ok, raison := PlanCargos(ogame.Resources{Metal: 300, Deuterium: 1500}, 1, cap, fuel); ok || !strings.Contains(raison, "au moins 2") {
+		t.Errorf("un seul cargo sur place : ok=%v raison=%q", ok, raison)
+	}
 }
 
 func TestResteAEnvoyer(t *testing.T) {
@@ -369,7 +377,7 @@ func TestRapatEtape2AllersRetoursJusquAMoinsDUnMillion(t *testing.T) {
 	tache, p, j := nouveauRapat()
 	p.textes[CleRapatSeuils] = `{"3:300:8":{"metal":"2000000"}}`
 	p.entiers[CleRapatFenetre] = 40
-	j.stocks[3] = Stock{Cargos: 1, Capacite: capaciteCargo, Ressources: ogame.Resources{Metal: 2_900_000, Crystal: 500_000, Deuterium: 200_000}}
+	j.stocks[3] = Stock{Cargos: 2, Capacite: capaciteCargo, Ressources: ogame.Resources{Metal: 2_900_000, Crystal: 500_000, Deuterium: 200_000}}
 	// Pose dans 35 min : le transfert (40 min avant la pose) a commencé.
 	avancerRapat(tache, j, 25*time.Minute)
 	tache.Controler()
@@ -380,8 +388,8 @@ func TestRapatEtape2AllersRetoursJusquAMoinsDUnMillion(t *testing.T) {
 	if e.de.ID != 3 || !MemeLune(e.vers, lune(3, 300, 8)) || e.vers.Type != ogame.MoonType || e.vitesse != ogame.HundredPercent {
 		t.Errorf("aller : %+v", e)
 	}
-	// 1 cargo = 1 M de place - 1000 de carburant : deutérium 199 000, cristal 500 000, métal 300 000 (le reste de la soute).
-	if e.charge.Deuterium != 199_000 || e.charge.Crystal != 500_000 || e.charge.Metal != 300_000 {
+	// 2 cargos = 2 M de place - 1000 de carburant : deutérium 199 000, cristal 500 000, métal 1 300 000 (le reste de la soute).
+	if e.charge.Deuterium != 199_000 || e.charge.Crystal != 500_000 || e.charge.Metal != 1_300_000 {
 		t.Errorf("charge : %v", e.charge)
 	}
 	// Les cargos ne sont pas de retour (aller 1 min, retour 2 min en tout) : pas de nouvel aller.
@@ -394,7 +402,7 @@ func TestRapatEtape2AllersRetoursJusquAMoinsDUnMillion(t *testing.T) {
 	}
 	// De retour : second aller avec ce qui reste (plus d'un million de métal).
 	avancerRapat(tache, j, 3*time.Minute)
-	j.stocks[3] = Stock{Cargos: 1, Capacite: capaciteCargo, Ressources: ogame.Resources{Metal: 2_600_000, Deuterium: 5_000}}
+	j.stocks[3] = Stock{Cargos: 2, Capacite: capaciteCargo, Ressources: ogame.Resources{Metal: 2_600_000, Deuterium: 5_000}}
 	tache.prochaine = time.Time{}
 	tache.Controler()
 	if len(j.transports) != 2 {
@@ -402,7 +410,7 @@ func TestRapatEtape2AllersRetoursJusquAMoinsDUnMillion(t *testing.T) {
 	}
 	// Il reste moins d'un million de chaque ressource : on s'arrête.
 	avancerRapat(tache, j, 3*time.Minute)
-	j.stocks[3] = Stock{Cargos: 1, Capacite: capaciteCargo, Ressources: ogame.Resources{Metal: 999_000, Crystal: 400_000, Deuterium: 5_000}}
+	j.stocks[3] = Stock{Cargos: 2, Capacite: capaciteCargo, Ressources: ogame.Resources{Metal: 999_000, Crystal: 400_000, Deuterium: 5_000}}
 	tache.prochaine = time.Time{}
 	tache.Controler()
 	if len(j.transports) != 2 || !tache.cycle.fini {

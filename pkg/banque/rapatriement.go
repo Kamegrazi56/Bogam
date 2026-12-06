@@ -222,6 +222,11 @@ func VitesseEtape1(restant time.Duration, duree func(ogame.Speed) time.Duration,
 	return 0, 0, attente, CalageTropTot
 }
 
+// MinCargos : nombre minimum de grands transporteurs d'un envoi. Observé dans le jeu (GRAZI-185) : avec 1
+// seul grand transporteur la mission Transporter n'est pas proposée (seulement Stationner) ; dès 2, elle
+// l'est, y compris d'une planète vers sa propre lune.
+const MinCargos = 2
+
 // PlanCargos calcule un envoi de grands transporteurs : le nombre de cargos et ce qu'ils portent. Le
 // robot envoie TOUT ce qui tient, dans l'ordre deutérium, cristal, métal. Le carburant est retiré du
 // deutérium et occupe de la place dans la soute (même règle que la banque et les cargos).
@@ -242,8 +247,14 @@ func PlanCargos(res ogame.Resources, dispo, capUnit int64, carburant func(n int6
 		return 0, ogame.Resources{}, false, "aucune ressource"
 	}
 	n = (total + capUnit - 1) / capUnit
+	if n < MinCargos {
+		n = MinCargos // observé : avec un seul grand transporteur, le jeu ne propose pas la mission Transporter
+	}
 	if n > dispo {
 		n = dispo
+	}
+	if n < MinCargos {
+		return 0, ogame.Resources{}, false, fmt.Sprintf("il faut au moins %d grands transporteurs pour la mission Transporter (observé dans le jeu), %d sur place", MinCargos, dispo)
 	}
 	fuel := carburant(n)
 	if res.Deuterium < fuel {
