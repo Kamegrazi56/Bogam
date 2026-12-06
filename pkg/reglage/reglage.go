@@ -73,6 +73,9 @@ const (
 	// PosCasesDeparts : départs à cocher. La page affiche une ligne par planète du scan, avec les cases
 	// « Planète » et « Lune » ; le texte enregistré est celui de PosListeCelestes (« 5:63:8 ; 5:64:8 lune »).
 	PosCasesDeparts = "cases_departs"
+	// PosCasesLunes : lunes à cocher (banque). La page affiche une ligne par lune du scan, avec une case ;
+	// le texte enregistré est celui de PosListeCelestes, avec seulement des lunes (« 3:190:15 lune ; 3:281:14 lune »).
+	PosCasesLunes = "cases_lunes"
 )
 
 // Section décrit une tâche du robot et ses réglages.

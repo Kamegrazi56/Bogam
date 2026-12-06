@@ -126,7 +126,7 @@ func defense() []Champ {
 // pkg/banque (un test le vérifie). Une case à cocher par type de vaisseau : « vaisseau_<identifiant> ».
 func banque() []Champ {
 	champs := []Champ{
-		{Cle: "lunes", Libelle: "Lunes du trajet", Aide: "Cochez au moins deux de vos lunes : la banque vole de l'une à l'autre (jamais vers une planète). La liste vient du scan de vos planètes ; sans scan, écrivez G:S:P lune séparés par « ; ». Vide = rien ne part.", Type: Texte, Defaut: "", LongMax: 500, Position: PosListeCelestes},
+		{Cle: "lunes", Libelle: "Lunes du trajet", Aide: "Cochez au moins deux de vos lunes : la banque vole de l'une à l'autre (jamais vers une planète). La liste vient du scan de vos planètes (bouton « Scanner mes planètes » en haut de la page) ; sans scan, écrivez les coordonnées G:S:P de la lune. Rien de coché = rien ne part.", Type: Texte, Defaut: "", LongMax: 500, Position: PosCasesLunes},
 	}
 	for _, v := range naviresExpeditions() {
 		champs = append(champs, Champ{Cle: v.Cle, Libelle: v.Libelle, Aide: "Coché : tous les " + v.Libelle + " posés sur une lune du trajet partent avec la banque. Non coché : ils restent sur place.", Type: Booleen, Defaut: false})

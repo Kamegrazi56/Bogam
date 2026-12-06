@@ -234,6 +234,7 @@ function champ(s, c, v){
   if (c.position === 'grille_vaisseaux' && c.type === 'texte') return grille(s, c, v);
   if (c.position === 'grille_semaine' && c.type === 'texte') return semaine(s, c, v);
   if (c.position === 'cases_departs' && c.type === 'texte') return departs(s, c, v);
+  if (c.position === 'cases_lunes' && c.type === 'texte') return lunes(s, c, v);
   const id = idc(s, c), w = el('div', 'champ' + (c.type === 'booleen' ? ' bool' : ''));
   w.id = 'w_' + id;
   const i = el('input'); i.id = id;
@@ -389,6 +390,62 @@ function departs(s, c, v){
     if (!m || Number(m[1]) < 1 || Number(m[2]) < 1 || Number(m[3]) < 1 || Number(m[3]) > 16) { etatTxt.textContent = 'Coordonnées invalides : attendu G:S:P, par exemple 5:63:8.'; return; }
     etatTxt.textContent = ''; const k = normal(m[1] + ':' + m[2] + ':' + m[3]);
     if (!choisis[k]) choisis[k] = {p: true, l: false};
+    saisie.value = ''; rendu(); ecrire();
+  });
+  barre.append(saisie, ok);
+  const corps = el('div', 'departs-corps'); corps.append(liste, barre, etatTxt);
+  const err = el('div', 'err'); err.id = id + '_err'; err.hidden = true;
+  w.rendre = rendu; rendu(); w.append(h, E.ligne); if (E.aide) w.append(E.aide); w.append(corps, err);
+  return w;
+}
+// ---------- lunes à cocher : une ligne par lune du scan (banque) ----------
+// Le texte enregistré reste « 3:190:15 lune ; 3:281:14 lune » (jamais de planète).
+function lunes(s, c, v){
+  const id = idc(s, c), w = el('div', 'champ departs'); w.id = 'w_' + id;
+  const h = el('input'); h.type = 'hidden'; h.id = id; h.value = v;
+  const E = entete(id, c, el('div', 'lab-titre', c.libelle));
+  const choisies = {}; // « G:S:P » -> true
+  const normal = t => t.split(':').map(n => String(Number(n))).join(':');
+  String(v || '').split(/[;\n]/).forEach(part => {
+    const m = /^\s*\[?(\d+):(\d+):(\d+)\]?\s*(lune|l)?\s*$/i.exec(part);
+    if (m) choisies[normal(m[1] + ':' + m[2] + ':' + m[3])] = true;
+  });
+  const liste = el('div', 'departs-liste'), etatTxt = el('div', 'grille-etat'); etatTxt.setAttribute('role', 'status');
+  function ordre(a, b){ const x = a.split(':').map(Number), y = b.split(':').map(Number); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] - y[i]; return 0; }
+  function ecrire(){
+    h.value = Object.keys(choisies).sort(ordre).map(k => k + ' lune').join(' ; ');
+    h.dispatchEvent(new Event('input', {bubbles: true}));
+  }
+  function rendu(){
+    liste.textContent = '';
+    const lignes = {}; // « G:S:P » -> nom de la planète du même emplacement ; connue = vue par le scan
+    const noms = {};
+    scan.celestes.forEach(x => { if (!x.lune) noms[x.coord] = x.nom; });
+    scan.celestes.forEach(x => { if (x.lune) lignes[x.coord] = {connue: true, nom: noms[x.coord] || ''}; });
+    Object.keys(choisies).forEach(k => { if (!lignes[k]) lignes[k] = {connue: false, nom: noms[k] || ''}; });
+    const ks = Object.keys(lignes).sort(ordre);
+    if (!ks.length) { liste.append(el('div', 'departs-vide', scan.fait ? "Aucune lune trouvée par le scan : écrivez des coordonnées G:S:P ci-dessous." : "Aucune lune : cliquez sur « Scanner mes planètes » en haut de la page, ou écrivez des coordonnées G:S:P ci-dessous.")); return; }
+    ks.forEach(k => {
+      const l = lignes[k], ligne = el('div', 'departs-ligne');
+      ligne.append(el('b', '', 'Lune de ' + (l.nom || 'la planète') + ' — ' + k));
+      const lb = el('label', l.connue || !scan.fait ? '' : 'absente'), i = el('input');
+      i.type = 'checkbox'; i.id = id + '_' + k.replace(/:/g, '_'); i.checked = !!choisies[k];
+      i.setAttribute('aria-label', 'Lune ' + k + (l.nom ? ' (' + l.nom + ')' : '') + ' dans le trajet de la banque');
+      i.addEventListener('change', () => {
+        if (i.checked) choisies[k] = true; else delete choisies[k];
+        ecrire(); if (!l.connue) rendu();
+      });
+      lb.append(i, document.createTextNode(l.connue || !scan.fait ? 'Dans le trajet' : 'Dans le trajet (absente du scan)')); ligne.append(lb);
+      liste.append(ligne);
+    });
+  }
+  const barre = el('div', 'grille-barre');
+  const saisie = el('input'); saisie.type = 'text'; saisie.placeholder = 'ou G:S:P de la lune à la main'; saisie.maxLength = 12; saisie.setAttribute('aria-label', 'Ajouter une lune à la main (G:S:P)');
+  const ok = el('button', 'sec', 'Ajouter'); ok.type = 'button';
+  ok.addEventListener('click', () => {
+    const m = /^\s*\[?(\d+):(\d+):(\d+)\]?\s*$/.exec(saisie.value);
+    if (!m || Number(m[1]) < 1 || Number(m[2]) < 1 || Number(m[3]) < 1 || Number(m[3]) > 16) { etatTxt.textContent = 'Coordonnées invalides : attendu G:S:P, par exemple 3:190:15.'; return; }
+    etatTxt.textContent = ''; choisies[normal(m[1] + ':' + m[2] + ':' + m[3])] = true;
     saisie.value = ''; rendu(); ecrire();
   });
   barre.append(saisie, ok);
@@ -727,6 +784,10 @@ function resumeGroupe(s, G){
     if (c.position === 'cases_departs') {
       const n = String(v || '').split(/[;\n]/).filter(x => x.trim()).length;
       parts.push(n ? pluriel(n, 'départ choisi', 'départs choisis') : 'Aucun départ choisi'); return;
+    }
+    if (c.position === 'cases_lunes') {
+      const n = String(v || '').split(/[;\n]/).filter(x => x.trim()).length;
+      parts.push(n ? pluriel(n, 'lune choisie', 'lunes choisies') : 'Aucune lune choisie'); return;
     }
     if (c.type === 'texte') {
       const t = String(v || '').trim();

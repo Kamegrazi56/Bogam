@@ -370,7 +370,7 @@ func TestChampsPositionDuCatalogue(t *testing.T) {
 		"farm/exclure":            PosListePlanetes,
 		"colonisation/origine":    PosPlanete,
 		"defense/destination":     PosCelesteSuffixe,
-		"banque/lunes":            PosListeCelestes,
+		"banque/lunes":            PosCasesLunes,
 		"batiments/exclure":       PosListePlanetes,
 		"formes_de_vie/exclure":   PosListePlanetes,
 		"centre_controle/exclure": PosListePlanetes,
