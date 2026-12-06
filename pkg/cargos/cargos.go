@@ -214,7 +214,8 @@ func Plan(res ogame.Resources, laisser, minimum, dispo, capUnitaire int64, carbu
 }
 
 // MargeBanque : en mode « suivre la banque », les cargos doivent arriver au moins ce délai AVANT la
-// banque. La banque repart dès qu'elle est posée : ce qui arrive après son départ attend la suivante.
+// banque. La banque repart dès qu'elle est posée (elle n'attend que les rapatriements déjà en route
+// vers sa lune) : ce qui arrive après son départ attend la suivante.
 const MargeBanque = 20 * time.Second
 
 // VitesseBanque choisit la vitesse des cargos (10 % à 100 %) pour qu'ils arrivent le plus près possible

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/alaingilbert/ogame/pkg/ogame"
+	"github.com/alaingilbert/ogame/pkg/semaine"
 	"github.com/labstack/echo/v4"
 )
 
@@ -41,10 +42,13 @@ type Vol struct {
 	Dans                 time.Duration // temps restant avant l'arrivée, au moment de la lecture
 }
 
-// Etat : emplacements de flotte et banques en vol.
+// Etat : emplacements de flotte, banques en vol et rapatriements de ressources en route.
 type Etat struct {
 	Utilises, Total int64
 	Vols            []Vol
+	// Rapatriements : flottes de transport chargées de ressources (aller) vers une lune ; Destination est
+	// la lune qui les attend, Dans le temps restant avant leur arrivée.
+	Rapatriements []Vol
 }
 
 // Jeu : ce que la tâche fait dans le jeu. Seul Envoyer agit (une flotte part).
@@ -52,6 +56,8 @@ type Jeu interface {
 	Lunes() ([]Cible, error)
 	Etat() (Etat, error)
 	Inventaire(c Cible, types []ogame.ID) (Inventaire, error)
+	// HeureServeur donne l'heure du serveur de jeu (lecture seule) : le planning s'y règle.
+	HeureServeur() (time.Time, error)
 	// Vol : durée et carburant du vol (aucune action dans le jeu).
 	Vol(c Cible, dest ogame.Coordinate, ships ogame.ShipsInfos, vitesse ogame.Speed) (time.Duration, int64)
 	// Envoyer envoie la flotte « Stationner » vers dest, avec la charge donnée.
@@ -62,6 +68,9 @@ const (
 	intervalle   = 15 * time.Second // lecture des réglages (locale, sans appel au jeu)
 	delaiErreurs = 5 * time.Minute  // un même message d'erreur n'est répété qu'après ce délai
 	attenteErr   = 30 * time.Second // nouvel essai après une erreur (une banque posée est visible : on ne traîne pas)
+	controleMin  = 30               // secondes : délai entre deux regards sur les lunes quand rien n'est en vol
+	controleMax  = 90
+	resynchro    = 30 * time.Minute // relecture de l'heure du serveur
 	maxRefus     = 3                // refus du jeu avant d'arrêter le passage
 	margeArrivee = 3                // secondes d'attente de plus après l'arrivée prévue (plus un tirage jusqu'à 5 s)
 	attenteMax   = 15 * time.Minute // on relit les flottes au moins aussi souvent
@@ -81,6 +90,9 @@ type Tache struct {
 	derniereErr map[string]time.Time
 	venue       map[ogame.Coordinate]ogame.Coordinate // lune où la banque est posée -> lune d'où elle vient (mémoire)
 	etaitActif  bool
+	decalage    time.Duration // heure serveur - heure locale
+	lieu        *time.Location
+	synchroLe   time.Time
 
 	// Lu aussi par la route /banque/api : protégé par mu (jamais tenu pendant un appel au jeu).
 	mu      sync.Mutex
@@ -148,6 +160,16 @@ func (t *Tache) Controler() {
 		t.dire("Rien à faire : choisir au moins deux lunes et au moins un type de vaisseau (la flotte de la banque) dans les réglages.")
 		return
 	}
+	sem, err := semaine.Lire(t.param.Texte(Section, CleSemaine))
+	if err != nil {
+		t.erreur("planning", "Banque : planning illisible ("+err.Error()+"). La tâche ne fait rien.")
+		t.dire("Planning invalide : " + err.Error())
+		return
+	}
+	if sem.Vide() {
+		t.dire("Rien à faire : aucune heure autorisée dans le planning (allumer les heures où la flotte peut être à quai).")
+		return
+	}
 	if t.enPause() {
 		t.dire("Le robot est en pause (commande /pause) : la banque ne bouge pas.")
 		return
@@ -164,17 +186,33 @@ func (t *Tache) Controler() {
 	if t.local().Before(t.prochaine) {
 		return
 	}
-	attente, msg := t.passe(jeu, lunes, types)
+	attente, msg := t.passe(jeu, lunes, types, sem)
 	t.dire(msg)
 	t.prochaine = t.local().Add(attente)
 }
 
-func (t *Tache) controle() time.Duration {
-	return Attente(t.param.Entier(Section, CleControleMin), t.param.Entier(Section, CleControleMax), t.tirer)
+func (t *Tache) controle() time.Duration { return Attente(controleMin, controleMax, t.tirer) }
+
+// heureServeur donne l'heure du serveur, relue de temps en temps (une lecture = une page du jeu).
+func (t *Tache) heureServeur(jeu Jeu) (time.Time, bool) {
+	loc := t.local()
+	if t.lieu == nil || loc.Sub(t.synchroLe) > resynchro {
+		h, err := jeu.HeureServeur()
+		if err != nil {
+			t.erreur("heure", "Banque : heure du serveur illisible ("+err.Error()+"). Rien n'est envoyé.")
+			if t.lieu == nil {
+				return time.Time{}, false
+			}
+			t.synchroLe = loc.Add(-resynchro + time.Minute) // nouvel essai dans une minute
+		} else {
+			t.decalage, t.lieu, t.synchroLe = h.Sub(loc), h.Location(), loc
+		}
+	}
+	return loc.Add(t.decalage).In(t.lieu), true
 }
 
 // passe fait un passage. Elle renvoie le délai avant le prochain et un message.
-func (t *Tache) passe(jeu Jeu, lunes []ogame.Coordinate, types []ogame.ID) (time.Duration, string) {
+func (t *Tache) passe(jeu Jeu, lunes []ogame.Coordinate, types []ogame.ID, sem semaine.Semaine) (time.Duration, string) {
 	connues, err := jeu.Lunes()
 	if err != nil {
 		t.erreur("lunes-jeu", "Banque : liste des lunes illisible ("+err.Error()+").")
@@ -221,9 +259,21 @@ func (t *Tache) passe(jeu Jeu, lunes []ogame.Coordinate, types []ogame.ID) (time
 		return attente, fmt.Sprintf("Banque en vol (%d flotte(s)), arrivée dans %s.", enVol, arrondi(restant))
 	}
 	// Aucune banque en vol : on cherche une flotte posée sur une des lunes.
+	maintenant, ok := t.heureServeur(jeu)
+	if !ok {
+		return attenteErr, "Heure du serveur illisible : rien n'est envoyé."
+	}
 	places := etat.Total - etat.Utilises
 	var envois, refus int
 	var vue int
+	var prochain time.Duration // attente la plus courte avant un départ possible (planning ou rapatriement)
+	var msgAttente string
+	var enAttente bool
+	attendre := func(d time.Duration, msg string) {
+		if !enAttente || d < prochain {
+			prochain, msgAttente, enAttente = d, msg, true
+		}
+	}
 	for _, c := range cibles {
 		if t.arret() {
 			return attenteErr, "Arrêt demandé pendant le passage."
@@ -242,21 +292,37 @@ func (t *Tache) passe(jeu Jeu, lunes []ogame.Coordinate, types []ogame.ID) (time
 			t.erreur("slots", "Banque : la flotte est posée sur "+c.String()+" mais aucun emplacement de flotte n'est libre.")
 			continue
 		}
+		// Des cargos ont lancé un rapatriement vers cette lune : on attend que toutes les ressources soient là.
+		if reste, n := rapatriement(etat, c.Coord); n > 0 {
+			attendre(reste+time.Duration(margeArrivee+t.tirer(6))*time.Second,
+				fmt.Sprintf("La banque attend %d rapatriement(s) de ressources vers %s (arrivée dans %s).", n, c, arrondi(reste)))
+			continue
+		}
 		var venue *ogame.Coordinate
 		if v, ok := t.venue[c.Coord]; ok {
 			venue = &v
 		}
-		dest, ok := ChoisirDestination(coords, c.Coord, venue, t.tirer)
-		if !ok {
-			continue
-		}
-		vitesse := ChoisirVitesse(t.param.Entier(Section, CleVitesseMin), t.param.Entier(Section, CleVitesseMax), t.tirer)
-		duree, carburant := jeu.Vol(c, dest, flotte, vitesse)
-		charge, ok, raison := Charge(inv.Ressources, inv.Capacite, carburant)
-		if !ok {
+		options, charges, raison := t.options(jeu, c, coords, flotte, inv)
+		if len(options) == 0 {
 			t.erreur("charge"+c.String(), "Banque : envoi depuis "+c.String()+" impossible : "+raison+".")
 			continue
 		}
+		choix, ok := ChoisirVol(options, maintenant, sem, venue, t.tirer)
+		if !ok {
+			// Aucune durée ne tombe dans une heure autorisée : on cherche le prochain créneau.
+			depart, o, arrivee, trouve := ProchainDepart(options, maintenant, sem)
+			if !trouve {
+				t.erreur("creneau"+c.String(), "Banque : aucun créneau du planning dans les 8 jours pour la flotte posée sur "+c.String()+".")
+				continue
+			}
+			attente := depart.Sub(maintenant) + time.Duration(t.tirer(6))*time.Second
+			msg := fmt.Sprintf("Aucun vol depuis %s n'arrive dans une heure autorisée maintenant : prochain départ possible à %s (vers %s, vitesse %d %%, arrivée à %s, heure du serveur).",
+				c, depart.Format("15:04"), texteLune(o.Destination), int(o.Vitesse)*10, arrivee.Format("15:04"))
+			t.erreur("creneau"+c.String(), "Banque : "+msg)
+			attendre(attente, msg)
+			continue
+		}
+		dest, vitesse, duree, charge := choix.Destination, choix.Vitesse, choix.Duree, charges[choix]
 		if err := jeu.Envoyer(c, dest, flotte, vitesse, charge); err != nil {
 			refus++
 			t.erreur("envoi"+c.String(), fmt.Sprintf("Banque : envoi depuis %s vers [%d:%d:%d] refusé (%v).", c, dest.Galaxy, dest.System, dest.Position, err))
@@ -268,8 +334,8 @@ func (t *Tache) passe(jeu Jeu, lunes []ogame.Coordinate, types []ogame.ID) (time
 		places--
 		envois++
 		t.venue[dest] = c.Coord
-		log.Printf("Banque : %d vaisseau(x) envoyé(s) de %s vers %s (Stationner, vitesse %d %%, durée %s) avec %s.",
-			NombreVaisseaux(flotte), c, texteLune(dest), int(vitesse)*10, arrondi(duree), charge)
+		log.Printf("Banque : %d vaisseau(x) envoyé(s) de %s vers %s (Stationner, vitesse %d %%, durée %s, arrivée à %s heure du serveur) avec %s.",
+			NombreVaisseaux(flotte), c, texteLune(dest), int(vitesse)*10, arrondi(duree), maintenant.Add(duree).Format("15:04"), charge)
 	}
 	t.mu.Lock()
 	t.envois += envois
@@ -282,10 +348,57 @@ func (t *Tache) passe(jeu Jeu, lunes []ogame.Coordinate, types []ogame.ID) (time
 		}
 		return t.controle(), msg
 	}
+	if enAttente {
+		if prochain > attenteMax {
+			prochain = attenteMax
+		}
+		return prochain, msgAttente
+	}
 	if vue > 0 {
 		return attenteErr, "La banque est posée sur une lune mais n'a pas pu repartir (voir le journal)."
 	}
 	return t.controle(), "Aucune banque en vol ni posée sur les lunes choisies."
+}
+
+// options calcule, pour chaque autre lune du trajet et chaque vitesse, la durée du vol, le carburant et
+// la charge emportée (aucune action dans le jeu). Les vols impossibles (pas assez de deutérium pour le
+// carburant) sont écartés ; raison dit pourquoi quand il n'en reste aucun.
+func (t *Tache) options(jeu Jeu, c Cible, coords []ogame.Coordinate, flotte ogame.ShipsInfos, inv Inventaire) ([]Option, map[Option]ogame.Resources, string) {
+	var options []Option
+	charges := map[Option]ogame.Resources{}
+	raison := "aucune autre lune dans le trajet"
+	for _, dest := range coords {
+		if MemeLune(dest, c.Coord) {
+			continue
+		}
+		for _, v := range Vitesses() {
+			duree, carburant := jeu.Vol(c, dest, flotte, v)
+			charge, ok, r := Charge(inv.Ressources, inv.Capacite, carburant)
+			if !ok {
+				raison = r
+				continue
+			}
+			o := Option{Destination: dest, Vitesse: v, Duree: duree, Carburant: carburant}
+			options = append(options, o)
+			charges[o] = charge
+		}
+	}
+	return options, charges, raison
+}
+
+// rapatriement donne, parmi les transports de ressources en route vers la lune, le temps avant l'arrivée
+// du dernier et leur nombre.
+func rapatriement(etat Etat, lune ogame.Coordinate) (reste time.Duration, n int) {
+	for _, v := range etat.Rapatriements {
+		if !MemeLune(v.Destination, lune) {
+			continue
+		}
+		n++
+		if v.Dans > reste {
+			reste = v.Dans
+		}
+	}
+	return
 }
 
 func (t *Tache) arret() bool {

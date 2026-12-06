@@ -35,6 +35,10 @@ func (j JeuOgame) Etat() (Etat, error) {
 		if f.Mission == Mission && !f.ReturnFlight && f.Origin.Type == ogame.MoonType && f.Destination.Type == ogame.MoonType {
 			e.Vols = append(e.Vols, Vol{Origine: f.Origin, Destination: f.Destination, Dans: time.Duration(f.ArriveIn) * time.Second})
 		}
+		// Un rapatriement : transport (aller) chargé de ressources vers une lune.
+		if f.Mission == ogame.Transport && !f.ReturnFlight && f.Resources.Total() > 0 && f.Destination.Type == ogame.MoonType {
+			e.Rapatriements = append(e.Rapatriements, Vol{Origine: f.Origin, Destination: f.Destination, Dans: time.Duration(f.ArriveIn) * time.Second})
+		}
 	}
 	return e, nil
 }
@@ -77,3 +81,6 @@ func (j JeuOgame) Envoyer(c Cible, dest ogame.Coordinate, ships ogame.ShipsInfos
 	_, err := j.Bot.EnsureFleet(c.ID, ships, vitesse, dest, Mission, charge, 0, 0)
 	return err
 }
+
+// HeureServeur donne l'heure du serveur de jeu (lecture seule) : le planning de la banque s'y règle.
+func (j JeuOgame) HeureServeur() (time.Time, error) { return j.Bot.ServerTime() }

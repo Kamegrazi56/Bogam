@@ -381,6 +381,7 @@ func TestChampsPositionDuCatalogue(t *testing.T) {
 		"recherches/planete":      PosPlanete,
 		"sommeil/semaine":         PosSemaine,
 		"expeditions/semaine":     PosSemaine,
+		"banque/semaine":          PosSemaine,
 	}
 	vus := 0
 	for _, s := range Catalogue() {
@@ -498,5 +499,32 @@ func TestPlanningExpeditionsDansLeSommeil(t *testing.T) {
 	// Planning éteint : plus de contrôle.
 	if err := r.Enregistrer(Valeurs{"expeditions": {"planning_actif": false, "semaine": hors}}); err != nil {
 		t.Fatalf("planning éteint : %v", err)
+	}
+}
+
+// Le planning de la banque reste dans les heures d'éveil du Sommeil (quand la tâche Sommeil est allumée).
+func TestPlanningBanqueDansLeSommeil(t *testing.T) {
+	r := New(t.TempDir())
+	somme := `{"lun":[{"start":"08:00","end":"20:00"}]}`
+	dans := `{"lun":[{"start":"09:00","end":"12:00"}]}`
+	hors := `{"lun":[{"start":"07:00","end":"09:00"}]}`
+	// Sommeil éteint : aucune limite.
+	if err := r.Enregistrer(Valeurs{"sommeil": {"semaine": somme}, "banque": {"semaine": hors}}); err != nil {
+		t.Fatalf("Sommeil éteint : %v", err)
+	}
+	// Sommeil allumé : la plage hors éveil est refusée, avec le champ cité, sans rien changer.
+	err := r.Enregistrer(Valeurs{"sommeil": {"actif": true}})
+	if err == nil || !strings.Contains(err.Error(), "Banque") || !strings.Contains(err.Error(), "lundi à 07:00") {
+		t.Fatalf("Sommeil allumé avec un planning hors éveil : %v", err)
+	}
+	if r.Actif("sommeil") {
+		t.Fatal("un refus ne doit rien changer")
+	}
+	if err := r.Enregistrer(Valeurs{"sommeil": {"actif": true}, "banque": {"semaine": dans}}); err != nil {
+		t.Fatalf("planning dans l'éveil : %v", err)
+	}
+	// Une grille illisible est refusée.
+	if err := r.Enregistrer(Valeurs{"banque": {"semaine": "pas du json"}}); err == nil {
+		t.Error("planning illisible accepté")
 	}
 }

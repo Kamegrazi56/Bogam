@@ -2,6 +2,7 @@ package banque
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -34,6 +35,9 @@ type jeuFaux struct {
 	etat      Etat
 	inv       map[ogame.CelestialID]Inventaire
 	carburant int64
+	duree     func(dest ogame.Coordinate, v ogame.Speed) time.Duration // durée du vol (2 h par défaut)
+	heure     time.Time                                                // heure du serveur
+	heureErr  error
 	refuser   bool
 	envois    []envoi
 	lectures  int // lectures de lunes (Inventaire)
@@ -48,9 +52,13 @@ func (j *jeuFaux) Inventaire(c Cible, types []ogame.ID) (Inventaire, error) {
 	inv.Vaisseaux = Flotte(inv.Vaisseaux, types) // comme le vrai jeu : seuls les types cochés
 	return inv, nil
 }
-func (j *jeuFaux) Vol(Cible, ogame.Coordinate, ogame.ShipsInfos, ogame.Speed) (time.Duration, int64) {
+func (j *jeuFaux) Vol(_ Cible, dest ogame.Coordinate, _ ogame.ShipsInfos, v ogame.Speed) (time.Duration, int64) {
+	if j.duree != nil {
+		return j.duree(dest, v), j.carburant
+	}
 	return 2 * time.Hour, j.carburant
 }
+func (j *jeuFaux) HeureServeur() (time.Time, error) { return j.heure, j.heureErr }
 func (j *jeuFaux) Envoyer(c Cible, dest ogame.Coordinate, f ogame.ShipsInfos, v ogame.Speed, charge ogame.Resources) error {
 	if j.refuser {
 		return errors.New("refusé")
@@ -67,17 +75,34 @@ func flotte(grands int64) ogame.ShipsInfos {
 	return f
 }
 
+// Lundi 7 décembre 2026, 10 h 00, heure du serveur (UTC+1).
+var lundi10h = time.Date(2026, 12, 7, 10, 0, 0, 0, time.FixedZone("serveur", 3600))
+
+// planningJour : toutes les journées ont la même plage d'heures autorisées.
+func planningJour(debut, fin string) string {
+	plage := `[{"start":"` + debut + `","end":"` + fin + `"}]`
+	return `{"lun":` + plage + `,"mar":` + plage + `,"mer":` + plage + `,"jeu":` + plage + `,"ven":` + plage + `,"sam":` + plage + `,"dim":` + plage + `}`
+}
+
+// avancer fait passer le temps (horloge du robot et heure du serveur).
+func avancer(t *Tache, j *jeuFaux, d time.Duration) {
+	h := t.local().Add(d)
+	t.local = func() time.Time { return h }
+	j.heure = h
+}
+
 // nouveau : tâche allumée, trois lunes (3:100, 3:200, 3:300), grands transporteurs cochés, la banque
 // est posée sur la première lune avec des ressources.
 func nouveau() (*Tache, *param, *jeuFaux) {
 	p := &param{actif: true,
-		entiers:  map[string]int{CleVitesseMin: 10, CleVitesseMax: 100, CleControleMin: 30, CleControleMax: 90},
-		textes:   map[string]string{CleLunes: "3:100:8 lune ; 3:200:8 lune ; 3:300:8 lune"},
+		entiers:  map[string]int{},
+		textes:   map[string]string{CleLunes: "3:100:8 lune ; 3:200:8 lune ; 3:300:8 lune", CleSemaine: planningJour("08:00", "22:00")},
 		booleens: map[string]bool{CleVaisseau(ogame.LargeCargoID): true, CleSommeil: true}}
 	j := &jeuFaux{
 		lunes:     []Cible{cible(1, 100), cible(2, 200), cible(3, 300)},
 		etat:      Etat{Utilises: 2, Total: 10},
 		carburant: 1000,
+		heure:     lundi10h,
 		inv: map[ogame.CelestialID]Inventaire{
 			1: {Vaisseaux: flotte(1_000_000), Capacite: 5_000_000_000, Ressources: ogame.Resources{Metal: 4_000_000, Crystal: 2_000_000, Deuterium: 1_000_000}},
 			2: {},
@@ -86,6 +111,7 @@ func nouveau() (*Tache, *param, *jeuFaux) {
 	}
 	t := New(p, func() Jeu { return j }, nil, nil)
 	t.tirer = func(int) int { return 0 }
+	t.local = func() time.Time { return lundi10h }
 	return t, p, j
 }
 
@@ -115,6 +141,132 @@ func TestSansLunesOuSansVaisseauNeFaitRien(t *testing.T) {
 		if tache.message == "" {
 			t.Errorf("%s : pas de message", nom)
 		}
+	}
+}
+
+func TestPlanningVideOuIllisibleNeFaitRien(t *testing.T) {
+	for nom, planning := range map[string]string{"vide": "", "aucune plage": `{"lun":[]}`, "illisible": "pas du json", "jour inconnu": `{"xxx":[]}`} {
+		tache, p, j := nouveau()
+		p.textes[CleSemaine] = planning
+		tache.Controler()
+		if j.lectures != 0 || j.etats != 0 || len(j.envois) != 0 {
+			t.Errorf("%s : la tâche a agi", nom)
+		}
+		if tache.message == "" {
+			t.Errorf("%s : pas de message", nom)
+		}
+	}
+}
+
+func TestHeureDuServeurIllisibleRienNePart(t *testing.T) {
+	tache, _, j := nouveau()
+	j.heureErr = errors.New("page illisible")
+	tache.Controler()
+	if len(j.envois) != 0 {
+		t.Fatal("envoi sans connaître l'heure du serveur")
+	}
+}
+
+// Seule une vitesse fait arriver la flotte dans la plage 12 h - 13 h : le robot la trouve.
+func TestChoisitLaVitesseQuiArriveDansLaPlage(t *testing.T) {
+	tache, p, j := nouveau()
+	p.textes[CleSemaine] = planningJour("12:00", "13:00")
+	// 10 % = 10 h, 20 % = 9 h … 100 % = 1 h : à 10 h 00, seule la durée de 2 h (90 %) arrive à 12 h 00.
+	j.duree = func(_ ogame.Coordinate, v ogame.Speed) time.Duration { return time.Duration(11-int(v)) * time.Hour }
+	tache.Controler()
+	if len(j.envois) != 1 || j.envois[0].vitesse != ogame.NinetyPercent {
+		t.Fatalf("envois : %+v", j.envois)
+	}
+}
+
+// La destination influe aussi : seule la lune 3:300 est assez loin pour arriver dans la plage.
+func TestChoisitLaLuneQuiArriveDansLaPlage(t *testing.T) {
+	tache, p, j := nouveau()
+	p.textes[CleSemaine] = planningJour("14:00", "15:00")
+	j.duree = func(d ogame.Coordinate, _ ogame.Speed) time.Duration {
+		if d.System == 300 {
+			return 4*time.Hour + 30*time.Minute // arrivée à 14 h 30
+		}
+		return 2 * time.Hour // arrivée à 12 h 00 : hors plage
+	}
+	tache.Controler()
+	if len(j.envois) != 1 || !MemeLune(j.envois[0].dest, lune(3, 300, 8)) {
+		t.Fatalf("envois : %+v", j.envois)
+	}
+}
+
+// Aucune durée ne convient : la flotte reste posée, le robot cherche le prochain créneau, puis part
+// à l'heure où l'arrivée tombe dans la plage.
+func TestAucuneDureeNeConvientOnChercheLeProchainCreneau(t *testing.T) {
+	tache, p, j := nouveau()
+	p.textes[CleSemaine] = planningJour("18:00", "20:00")
+	tache.Controler() // vol de 2 h : arriverait à 12 h, hors plage
+	if len(j.envois) != 0 {
+		t.Fatalf("envoi hors des heures autorisées : %+v", j.envois)
+	}
+	if !strings.Contains(tache.message, "16:00") || !strings.Contains(tache.message, "18:00") {
+		t.Errorf("le message doit annoncer le départ de 16 h et l'arrivée de 18 h : %q", tache.message)
+	}
+	if a := tache.prochaine.Sub(tache.local()); a > attenteMax {
+		t.Errorf("attente %v : plafonnée à %v pour relire les flottes", a, attenteMax)
+	}
+	avancer(tache, j, 5*time.Hour+59*time.Minute) // 15 h 59 : trop tôt
+	tache.prochaine = time.Time{}
+	tache.Controler()
+	if len(j.envois) != 0 {
+		t.Fatalf("envoi à 15 h 59 : %+v", j.envois)
+	}
+	avancer(tache, j, 2*time.Minute) // 16 h 01 : l'arrivée tombe à 18 h 01
+	tache.prochaine = time.Time{}
+	tache.Controler()
+	if len(j.envois) != 1 {
+		t.Fatalf("la flotte devait partir à 16 h : %+v", j.envois)
+	}
+}
+
+// La plage est trop loin pour tous les vols : le départ prévu est celui du plus proche créneau.
+func TestProchainDepartLeJourSuivant(t *testing.T) {
+	tache, p, j := nouveau()
+	p.textes[CleSemaine] = `{"mar":[{"start":"08:00","end":"09:00"}]}` // mardi seulement
+	tache.Controler()
+	if len(j.envois) != 0 || !strings.Contains(tache.message, "06:00") {
+		t.Fatalf("départ attendu mardi à 06 h : %q %+v", tache.message, j.envois)
+	}
+}
+
+// Des cargos ont lancé un rapatriement vers la lune : la flotte attend que les ressources arrivent.
+func TestAttendLesRessourcesDuRapatriement(t *testing.T) {
+	tache, _, j := nouveau()
+	j.etat.Rapatriements = []Vol{
+		{Origine: lune(3, 200, 8), Destination: lune(3, 100, 8), Dans: 10 * time.Minute},
+		{Origine: lune(3, 300, 8), Destination: lune(3, 100, 8), Dans: 25 * time.Minute},
+	}
+	tache.Controler()
+	if len(j.envois) != 0 {
+		t.Fatal("la flotte est partie avant l'arrivée des ressources")
+	}
+	if a := tache.prochaine.Sub(tache.local()); a != attenteMax { // 25 min d'attente, relues au plus tard toutes les 15 min
+		t.Errorf("attente %v : plafonnée à %v", a, attenteMax)
+	}
+	if !strings.Contains(tache.message, "2 rapatriement") {
+		t.Errorf("message : %q", tache.message)
+	}
+	// Tout est arrivé : la flotte repart tout de suite.
+	j.etat.Rapatriements = nil
+	tache.prochaine = time.Time{}
+	tache.Controler()
+	if len(j.envois) != 1 {
+		t.Fatalf("la flotte devait repartir : %+v", j.envois)
+	}
+}
+
+// Un rapatriement vers une autre lune que celle où la flotte est posée ne la retient pas.
+func TestRapatriementVersUneAutreLuneNeRetientPas(t *testing.T) {
+	tache, _, j := nouveau()
+	j.etat.Rapatriements = []Vol{{Origine: lune(3, 100, 8), Destination: lune(3, 300, 8), Dans: time.Hour}}
+	tache.Controler()
+	if len(j.envois) != 1 {
+		t.Fatalf("envois : %+v", j.envois)
 	}
 }
 

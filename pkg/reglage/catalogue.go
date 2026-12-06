@@ -18,7 +18,7 @@ func Catalogue() []Section {
 		{Cle: "batiments", Titre: "Construction des bâtiments", Description: "Mines et bâtiments, montés un par un jusqu'aux niveaux maximum choisis. Dépense de vraies ressources. Mettre 0 pour ne pas construire un bâtiment.", Disponible: true, Champs: batiments()},
 		{Cle: "centre_controle", Titre: "Centre de contrôle (Scanner d'IA)", Description: "Les 7 bâtiments de l'onglet « Centre de contrôle » de la page Scanner d'IA, développés planète par planète jusqu'aux niveaux maximum choisis (le moins cher d'abord, un seul lancement à la fois par planète). Dépense de vraies ressources. Mettre 0 pour ne pas développer un bâtiment.", Disponible: true, Champs: centreControle()},
 		{Cle: "recherches", Titre: "Recherches", Description: "Recherches lancées une par une jusqu'aux niveaux maximum choisis, sur la planète choisie (sinon celle au plus gros laboratoire). Dépense de vraies ressources. Mettre 0 pour ne pas lancer une recherche.", Disponible: true, Champs: recherches()},
-		{Cle: "banque", Titre: "Banque (flotte de lune en lune)", Description: "La « banque » est votre flotte qui vole de lune en lune en mission Stationner : en vol entre deux lunes, un autre joueur ne peut pas la trouver. Quand elle se pose sur une lune, le robot la renvoie aussitôt vers une autre de vos lunes, avec toutes les ressources de la lune. Dépense du carburant à chaque vol. Rien ne part tant que deux lunes et un type de vaisseau ne sont pas choisis. Pour que les rapatriements arrivent avec la banque, allumez « Rapatrier vers la banque » dans la tâche Cargos.", Disponible: true, Champs: banque(), Verifier: verifierBanque},
+		{Cle: "banque", Titre: "Banque (flotte de lune en lune)", Description: "La « banque » est votre flotte qui vole de lune en lune en mission Stationner : en vol entre deux lunes, un autre joueur ne peut pas la trouver. Quand elle se pose sur une lune, le robot la renvoie aussitôt vers une autre de vos lunes, avec toutes les ressources de la lune, sauf si des cargos lui rapatrient des ressources : elle les attend. Un planning jour par jour dit à quelles heures la flotte a le droit d'être posée ; le robot choisit des vols qui arrivent dans ces heures. Dépense du carburant à chaque vol. Rien ne part tant que deux lunes, un type de vaisseau et une heure du planning ne sont pas choisis. Pour que les rapatriements arrivent avec la banque, allumez « Rapatrier vers la banque » dans la tâche Cargos.", Disponible: true, Champs: banque()},
 		{Cle: "defense", Titre: "Défense contre les attaques", Description: "Surveille les attaques qui arrivent (liste des événements du jeu, lecture seule) et écrit une alerte dans le journal. Si une planète ou lune de repli est choisie, envoie aussi la flotte de la planète ou lune visée « Stationner » vers ce repli, avec ou sans ressources : dépense du carburant. Pas de son d'alarme, pas d'espionnage ni de message à l'attaquant, pas de missiles d'interception. Rien ne part tant que la destination de repli n'est pas choisie.", Disponible: true, Champs: defense()},
 		{Cle: "expeditions", Titre: "Expéditions", Description: "Envoie des expéditions vers la position 16 (espace lointain) du système de chaque départ choisi, avec la flotte que vous écrivez : une case par type de vaisseau, le nombre voulu dans chaque expédition (case vide = 0). Dépense du carburant et de vrais vaisseaux (ils peuvent être perdus en expédition). Rien ne part tant qu'aucun départ n'est choisi. Pendant le sommeil du robot, rien ne part ; un planning de la semaine peut aussi limiter les heures d'expédition.", Disponible: true, Champs: expeditions()},
 		{Cle: "cargos", Titre: "Cargos et rapatriement", Description: "Construit des cargos sur vos planètes (si un nombre à avoir est choisi) et envoie leurs ressources vers une planète ou lune cible (si une cible est choisie). Dépense de vraies ressources et de vrais vaisseaux. Rien n'est construit tant que le nombre de cargos à avoir est 0, et rien ne part tant que la cible n'est pas choisie. Les heures de sommeil sont respectées.", Disponible: true, Champs: cargos()},
@@ -125,7 +125,6 @@ func defense() []Champ {
 // banque : réglages de la tâche « Banque ». Les clés doivent rester les mêmes que celles de
 // pkg/banque (un test le vérifie). Une case à cocher par type de vaisseau : « vaisseau_<identifiant> ».
 func banque() []Champ {
-	dix, cent, une, heure := 10, 100, 1, 3600
 	champs := []Champ{
 		{Cle: "lunes", Libelle: "Lunes du trajet", Aide: "Cochez au moins deux de vos lunes : la banque vole de l'une à l'autre (jamais vers une planète). La liste vient du scan de vos planètes ; sans scan, écrivez G:S:P lune séparés par « ; ». Vide = rien ne part.", Type: Texte, Defaut: "", LongMax: 500, Position: PosListeCelestes},
 	}
@@ -133,29 +132,9 @@ func banque() []Champ {
 		champs = append(champs, Champ{Cle: v.Cle, Libelle: v.Libelle, Aide: "Coché : tous les " + v.Libelle + " posés sur une lune du trajet partent avec la banque. Non coché : ils restent sur place.", Type: Booleen, Defaut: false})
 	}
 	return append(champs, []Champ{
-		{Cle: "vitesse_min", Libelle: "Vitesse au plus bas (%)", Aide: "10 à 100, par pas de 10. La vitesse de chaque vol est tirée au hasard entre le plus bas et le plus haut : plus c'est lent, plus le vol est long et moins il consomme.", Type: Entier, Defaut: 10, Min: &dix, Max: &cent},
-		{Cle: "vitesse_max", Libelle: "Vitesse au plus haut (%)", Aide: "10 à 100, par pas de 10.", Type: Entier, Defaut: 100, Min: &dix, Max: &cent},
-		{Cle: "controle_min", Libelle: "Contrôle au plus tôt (secondes)", Aide: "Délai minimum entre deux regards sur les lunes quand aucune banque n'est en vol. Quand la banque vole, le robot attend simplement son arrivée.", Type: Entier, Defaut: 30, Min: &une, Max: &heure},
-		{Cle: "controle_max", Libelle: "Contrôle au plus tard (secondes)", Aide: "Délai maximum : le délai exact est tiré au hasard entre les deux.", Type: Entier, Defaut: 90, Min: &une, Max: &heure},
+		{Cle: "semaine", Libelle: "Heures où la flotte peut être à quai", Aide: "Cliquez-glissez pour allumer ou éteindre des heures (au quart d'heure), ou tapez les plages à droite de chaque jour. Les cases allumées sont les heures où la flotte a le droit d'être posée sur une lune (donc visible) ; le reste du temps elle doit être en vol. Le robot choisit la lune d'arrivée et la vitesse pour que le vol se termine dans une heure allumée ; si aucun vol ne convient, il attend le prochain créneau. Seules les heures d'éveil du planning Sommeil peuvent être allumées (les autres sont grisées ; si la tâche Sommeil est éteinte, toutes les heures sont modifiables). Aucune heure allumée : rien ne part. Heure du serveur de jeu.", Type: Texte, Defaut: "", LongMax: 4000, Position: PosSemaine},
 		{Cle: "agir_sommeil", Libelle: "Continuer pendant le sommeil du robot", Aide: "Oui : la banque est renvoyée même pendant les heures de sommeil (c'est là qu'une flotte posée est la plus exposée). Non : elle reste posée tant que le robot dort. La commande /pause arrête toujours la banque.", Type: Booleen, Defaut: true},
 	}...)
-}
-
-func verifierBanque(v map[string]any) error {
-	mn, _ := v["vitesse_min"].(int)
-	mx, _ := v["vitesse_max"].(int)
-	if mn%10 != 0 || mx%10 != 0 {
-		return fmt.Errorf("« Vitesse au plus bas (%%) » et « Vitesse au plus haut (%%) » : un multiple de 10 (10, 20 … 100)")
-	}
-	if mn > mx {
-		return fmt.Errorf("« Vitesse au plus bas (%%) » : ne peut pas dépasser « Vitesse au plus haut (%%) » (%d)", mx)
-	}
-	cmn, _ := v["controle_min"].(int)
-	cmx, _ := v["controle_max"].(int)
-	if cmn > cmx {
-		return fmt.Errorf("« Contrôle au plus tôt (secondes) » : ne peut pas dépasser « Contrôle au plus tard (secondes) » (%d)", cmx)
-	}
-	return nil
 }
 
 // niveauMax : réglage « niveau maximum » d'un bâtiment (0 = ne pas le construire).
@@ -405,24 +384,29 @@ func sommeil() []Champ {
 	}
 }
 
-// verifierPlanningExpeditions : le planning des expéditions se règle seulement dans les heures d'éveil
-// du Sommeil. Contrôle fait sur l'ensemble des valeurs (une modification du Sommeil seul compte aussi),
-// seulement quand la tâche Sommeil est allumée (sinon le robot ne dort jamais) et que le planning des
-// expéditions est allumé (sinon la grille n'est pas utilisée).
+// verifierPlanningExpeditions : les plannings de la semaine des tâches Expéditions (si son planning est
+// allumé) et Banque se règlent seulement dans les heures d'éveil du Sommeil. Contrôle fait sur
+// l'ensemble des valeurs (une modification du Sommeil seul compte aussi), seulement quand la tâche
+// Sommeil est allumée (sinon le robot ne dort jamais).
 func verifierPlanningExpeditions(v Valeurs) error {
 	if on, _ := v["sommeil"][CleActif].(bool); !on {
 		return nil
 	}
-	if on, _ := v["expeditions"]["planning_actif"].(bool); !on {
-		return nil
-	}
-	exp, err1 := semaine.Lire(fmt.Sprint(v["expeditions"]["semaine"]))
-	som, err2 := semaine.Lire(fmt.Sprint(v["sommeil"]["semaine"]))
-	if err1 != nil || err2 != nil {
+	som, err := semaine.Lire(fmt.Sprint(v["sommeil"]["semaine"]))
+	if err != nil {
 		return nil // une grille illisible est déjà refusée champ par champ
 	}
-	if j, m, hors := exp.HorsDe(som); hors {
-		return fmt.Errorf("Expéditions : « Heures d'expéditions de la semaine » : %s à %02d:%02d est en dehors des heures d'éveil du Sommeil. Les expéditions se règlent seulement dans les heures d'éveil (retirez cette plage ou changez le planning Sommeil)", semaine.NomJour(j), m/60, m%60)
+	if on, _ := v["expeditions"]["planning_actif"].(bool); on {
+		if exp, err := semaine.Lire(fmt.Sprint(v["expeditions"]["semaine"])); err == nil {
+			if j, m, hors := exp.HorsDe(som); hors {
+				return fmt.Errorf("Expéditions : « Heures d'expéditions de la semaine » : %s à %02d:%02d est en dehors des heures d'éveil du Sommeil. Les expéditions se règlent seulement dans les heures d'éveil (retirez cette plage ou changez le planning Sommeil)", semaine.NomJour(j), m/60, m%60)
+			}
+		}
+	}
+	if ban, err := semaine.Lire(fmt.Sprint(v["banque"]["semaine"])); err == nil {
+		if j, m, hors := ban.HorsDe(som); hors {
+			return fmt.Errorf("Banque : « Heures où la flotte peut être à quai » : %s à %02d:%02d est en dehors des heures d'éveil du Sommeil. Ce planning se règle seulement dans les heures d'éveil (retirez cette plage ou changez le planning Sommeil)", semaine.NomJour(j), m/60, m%60)
+		}
 	}
 	return nil
 }

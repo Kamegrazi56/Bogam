@@ -471,7 +471,7 @@ function semaine(s, c, v){
     for (let i = 0; i < SEM_PAR_JOUR; i++) {
       const k = el('div', 'sem-case' + (i % 4 === 0 ? ' sem-heure' : '')); k.dataset.d = n; k.dataset.i = i; bande.append(k); cellules[n * SEM_PAR_JOUR + i] = k;
     }
-    const saisie = el('input'); saisie.type = 'text'; saisie.className = 'sem-texte'; saisie.placeholder = s.cle === 'sommeil' ? 'dort toute la journée' : 'aucune expédition'; saisie.setAttribute('aria-label', c.libelle + ', ' + d[2]); saisie.spellcheck = false;
+    const saisie = el('input'); saisie.type = 'text'; saisie.className = 'sem-texte'; saisie.placeholder = s.cle === 'sommeil' ? 'dort toute la journée' : s.cle === 'banque' ? 'jamais à quai' : 'aucune expédition'; saisie.setAttribute('aria-label', c.libelle + ', ' + d[2]); saisie.spellcheck = false;
     saisie.addEventListener('change', () => {
       try {
         jours[d[0]] = semLire(saisie.value); const retire = restreindre();
@@ -487,12 +487,12 @@ function semaine(s, c, v){
     return SEM_JOURS.map(d => notes[d[0]].textContent ? SEM_JOURS.find(x => x[0] === d[0])[2] + ' : ' + notes[d[0]].textContent : (jours[d[0]].length > SEM_MAX ? d[2] + ' : ' + SEM_MAX + ' plages au plus' : '')).filter(Boolean);
   }
   h.erreurs = erreurs;
-  // Planning des expéditions : seulement dans les heures d'éveil du Sommeil (quand la tâche Sommeil et
-  // le planning des expéditions sont allumés). null = pas de limite.
+  // Planning des expéditions (quand son interrupteur est allumé) et de la banque (toujours) : seulement
+  // dans les heures d'éveil du Sommeil, quand la tâche Sommeil est allumée. null = pas de limite.
   function autorise(){
-    if (s.cle !== 'expeditions') return null;
-    const som = $('c_sommeil_actif'), pl = $('c_expeditions_planning_actif'), sg = $('c_sommeil_semaine');
-    if (!som || !pl || !sg || !som.checked || !pl.checked) return null;
+    if (s.cle !== 'expeditions' && s.cle !== 'banque') return null;
+    const som = $('c_sommeil_actif'), pl = s.cle === 'expeditions' ? $('c_expeditions_planning_actif') : null, sg = $('c_sommeil_semaine');
+    if (!som || !sg || !som.checked || (s.cle === 'expeditions' && (!pl || !pl.checked))) return null;
     try { return semCases(JSON.parse(sg.value || '{}')); } catch (_) { return null; }
   }
   function restreindre(){
@@ -547,8 +547,8 @@ function semaine(s, c, v){
   }
   grille.addEventListener('pointerup', () => finir(true));
   grille.addEventListener('pointercancel', () => finir(false));
-  const legende = el('div', 'aide'); legende.append(el('span', 'sem-cle on'), document.createTextNode(s.cle === 'sommeil' ? ' éveillé  ' : ' expéditions possibles  '), el('span', 'sem-cle'), document.createTextNode((s.cle === 'sommeil' ? ' endormi' : ' aucune expédition') + ' — heure du serveur de jeu'));
-  if (s.cle === 'expeditions') legende.append(document.createTextNode('  '), el('span', 'sem-cle hors'), document.createTextNode(' hors des heures d\'éveil du Sommeil (non modifiable)'));
+  const legende = el('div', 'aide'); legende.append(el('span', 'sem-cle on'), document.createTextNode(s.cle === 'sommeil' ? ' éveillé  ' : s.cle === 'banque' ? ' flotte autorisée à quai  ' : ' expéditions possibles  '), el('span', 'sem-cle'), document.createTextNode((s.cle === 'sommeil' ? ' endormi' : s.cle === 'banque' ? ' flotte en vol' : ' aucune expédition') + ' — heure du serveur de jeu'));
+  if (s.cle === 'expeditions' || s.cle === 'banque') legende.append(document.createTextNode('  '), el('span', 'sem-cle hors'), document.createTextNode(' hors des heures d\'éveil du Sommeil (non modifiable)'));
   corps.append(grille, legende);
   const err = el('div', 'err'); err.id = id + '_err'; err.hidden = true;
   rafraichir(); w.append(h, E.ligne); if (E.aide) w.append(E.aide); w.append(corps, err);
@@ -682,14 +682,16 @@ function courtLib(c){ const t = c.libelle.replace(/\s*\([^)]*\)/g, '').replace(/
 function uniteDe(c){ const m = /\(([^)]*)\)/.exec(c.libelle), u = m ? m[1].split(',')[0].trim() : ''; return u === 'minutes' ? ' min' : u === 'secondes' ? ' s' : u === 'heures' ? ' h' : u === '%' ? ' %' : u === '°C' ? ' °C' : ''; }
 const RESUME_CLE = {slots_libres: v => pluriel(Number(v), 'place libre', 'places libres'), duree: v => fmtNb(v) + ' h', carburant: v => fmtNb(v) + ' deutérium'};
 function valeurDe(s, c){ const i = $(idc(s, c)); return !i ? null : c.type === 'booleen' ? i.checked : i.value; }
-function resumeSemaine(txt, sommeil){
+function resumeSemaine(txt, cle){
   let j = {}; try { j = JSON.parse(txt || '{}') || {}; } catch (_) {}
   const jours = semVide();
   SEM_JOURS.forEach(d => { if (Array.isArray(j[d[0]])) jours[d[0]] = j[d[0]].filter(p => p && /^\d\d:\d\d$/.test(p.start) && /^\d\d:\d\d$/.test(p.end)); });
   const cases = semCases(jours); let n = 0; cases.forEach(x => { n += x; });
   const min = n * SEM_PAS, h = Math.floor(min / 60), m = min % 60;
   const duree = h + ' h' + (m ? ' ' + semPad(m) : '') + ' par semaine';
-  return sommeil ? (n ? 'Éveillé ' + duree : 'Jamais éveillé') : (n ? 'Expéditions ' + duree : 'Aucune plage : aucune expédition');
+  if (cle === 'sommeil') return n ? 'Éveillé ' + duree : 'Jamais éveillé';
+  if (cle === 'banque') return n ? 'Flotte à quai ' + duree : 'Aucune plage : rien ne part';
+  return n ? 'Expéditions ' + duree : 'Aucune plage : aucune expédition';
 }
 function resumeGroupe(s, G){
   const champs = G.cles.map(k => s.champs.find(c => c.cle === k)).filter(Boolean);
@@ -698,7 +700,7 @@ function resumeGroupe(s, G){
   if (sem) {
     const sw = champs.find(c => c.cle === 'planning_actif');
     if (sw && !val(sw)) return 'Pas de limite (interrupteur éteint)';
-    return resumeSemaine(val(sem), s.cle === 'sommeil');
+    return resumeSemaine(val(sem), s.cle);
   }
   if (champs.length && champs.every(c => c.cle.indexOf('vaisseau_') === 0)) {
     const n = champs.filter(c => plein(c) && String(val(c)).trim() !== '0').length;

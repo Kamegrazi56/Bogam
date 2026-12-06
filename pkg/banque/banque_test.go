@@ -6,6 +6,7 @@ import (
 
 	"github.com/alaingilbert/ogame/pkg/ogame"
 	"github.com/alaingilbert/ogame/pkg/reglage"
+	"github.com/alaingilbert/ogame/pkg/semaine"
 )
 
 func lune(g, s, p int64) ogame.Coordinate {
@@ -69,17 +70,82 @@ func TestChoisirDestination(t *testing.T) {
 	}
 }
 
-func TestChoisirVitesse(t *testing.T) {
-	zero := func(int) int { return 0 }
-	haut := func(n int) int { return n - 1 }
-	if ChoisirVitesse(10, 100, zero) != ogame.TenPercent || ChoisirVitesse(10, 100, haut) != ogame.HundredPercent {
-		t.Error("bornes 10 % et 100 % non respectées")
+func TestArriveeAutorisee(t *testing.T) {
+	sem, _ := semaine.Lire(`{"lun":[{"start":"12:00","end":"13:00"}]}`)
+	lundi := func(h, m int) time.Time { return time.Date(2026, 12, 7, h, m, 0, 0, time.UTC) }
+	for _, c := range []struct {
+		h, m int
+		ok   bool
+	}{{11, 59, false}, {12, 0, true}, {12, 58, true}, {12, 59, false}, {13, 0, false}} {
+		if got := ArriveeAutorisee(sem, lundi(c.h, c.m)); got != c.ok {
+			t.Errorf("%02d:%02d : %v, attendu %v", c.h, c.m, got, c.ok)
+		}
 	}
-	if ChoisirVitesse(40, 60, zero) != ogame.FourtyPercent || ChoisirVitesse(40, 60, haut) != ogame.SixtyPercent {
-		t.Error("intervalle 40 à 60 non respecté")
+}
+
+func options(durees ...time.Duration) []Option {
+	var out []Option
+	for i, d := range durees {
+		out = append(out, Option{Destination: lune(1, int64(i+1), 1), Vitesse: ogame.Speed(i + 1), Duree: d})
 	}
-	if ChoisirVitesse(50, 50, haut) != ogame.FiftyPercent {
-		t.Error("une seule vitesse")
+	return out
+}
+
+func TestChoisirVol(t *testing.T) {
+	sem, _ := semaine.Lire(`{"lun":[{"start":"12:00","end":"14:00"}]}`)
+	now := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	premier := func(int) int { return 0 }
+	dernier := func(n int) int { return n - 1 }
+	// Durées 1 h (arrivée 11 h : non), 2 h (12 h : oui), 3 h (13 h : oui), 5 h (15 h : non).
+	opts := options(time.Hour, 2*time.Hour, 3*time.Hour, 5*time.Hour)
+	if o, ok := ChoisirVol(opts, now, sem, nil, premier); !ok || o.Duree != 2*time.Hour {
+		t.Errorf("premier : %+v %v", o, ok)
+	}
+	if o, ok := ChoisirVol(opts, now, sem, nil, dernier); !ok || o.Duree != 3*time.Hour {
+		t.Errorf("dernier : %+v %v", o, ok)
+	}
+	// Pas la lune d'où l'on vient quand il y a le choix ; sinon elle reste possible.
+	venue := opts[1].Destination
+	if o, _ := ChoisirVol(opts, now, sem, &venue, premier); o.Duree != 3*time.Hour {
+		t.Errorf("devait éviter la lune d'origine : %+v", o)
+	}
+	seule := options(time.Hour, 2*time.Hour)
+	venue = seule[1].Destination
+	if o, ok := ChoisirVol(seule, now, sem, &venue, premier); !ok || o.Duree != 2*time.Hour {
+		t.Errorf("seul choix : %+v %v", o, ok)
+	}
+	// Rien n'arrive dans la plage.
+	if _, ok := ChoisirVol(options(time.Hour, 5*time.Hour), now, sem, nil, premier); ok {
+		t.Error("aucune option ne convient")
+	}
+	if _, ok := ChoisirVol(nil, now, sem, nil, premier); ok {
+		t.Error("aucune option")
+	}
+}
+
+func TestProchainDepart(t *testing.T) {
+	sem, _ := semaine.Lire(`{"lun":[{"start":"18:00","end":"20:00"}],"mar":[{"start":"06:00","end":"07:00"}]}`)
+	now := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	// 2 h : arrivée possible à 18 h, départ à 16 h. 12 h : arrivée à 22 h, hors plage, le mardi à 06 h : départ à 18 h.
+	d, o, a, ok := ProchainDepart(options(12*time.Hour, 2*time.Hour), now, sem)
+	if !ok || o.Duree != 2*time.Hour || !d.Equal(now.Add(6*time.Hour)) || !a.Equal(now.Add(8*time.Hour)) {
+		t.Errorf("départ %v, option %+v, arrivée %v, ok %v", d, o, a, ok)
+	}
+	// Une durée qui tombe déjà dans la plage : départ tout de suite.
+	d, _, _, ok = ProchainDepart(options(9*time.Hour), now, sem)
+	if !ok || !d.Equal(now) {
+		t.Errorf("départ %v", d)
+	}
+	// Planning vide.
+	if _, _, _, ok := ProchainDepart(options(time.Hour), now, semaine.Semaine{}); ok {
+		t.Error("planning vide : aucun créneau")
+	}
+}
+
+func TestVitesses(t *testing.T) {
+	v := Vitesses()
+	if len(v) != 10 || v[0] != ogame.TenPercent || v[9] != ogame.HundredPercent {
+		t.Errorf("vitesses = %v", v)
 	}
 }
 

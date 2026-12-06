@@ -6,6 +6,13 @@
 // lune choisie, toujours en mission Stationner, avec toutes les ressources qui se trouvent sur la
 // lune (celles que les cargos viennent d'y rapatrier).
 //
+// Le planning : une grille de la semaine (jour par jour, comme celle des expéditions, réglée dans les
+// heures d'éveil du Sommeil) donne les heures où la flotte a le droit d'être À QUAI. Le reste du
+// temps elle doit être en vol. Le robot calcule donc, pour chaque lune d'arrivée et chaque vitesse
+// (10 % à 100 %), la durée du vol, et ne garde que les vols dont l'arrivée tombe dans une heure
+// autorisée (heure du serveur de jeu). Si aucun ne convient maintenant, il cherche le prochain
+// créneau : le départ le plus proche qui fait arriver la flotte dans une heure autorisée.
+//
 // Ce qui a été observé dans le jeu (voir la mémoire du projet) : la banque se voit dans les
 // mouvements de flotte, mission « Stationner » (4), départ « Lune [G:S:P] », arrivée « Lune
 // [G:S:P] ». La page Flotte d'une lune marche comme celle d'une planète.
@@ -17,15 +24,19 @@
 //     les lunes ;
 //  3. sinon, elle regarde les lunes choisies : si des vaisseaux d'un type coché y sont posés, elle les
 //     envoie tous, avec les ressources de la lune, en Stationner vers une autre lune choisie (jamais
-//     une planète, jamais la lune où ils sont ; si possible pas celle d'où ils viennent).
+//     une planète, jamais la lune où ils sont ; si possible pas celle d'où ils viennent), tout de
+//     suite, avec un vol qui arrive dans une heure autorisée. Exception : si des cargos ont lancé un
+//     rapatriement de ressources vers cette lune et qu'il n'est pas arrivé, la flotte attend que
+//     toutes les ressources soient là.
 //
 // Elle est éteinte tant que l'interrupteur « Actif » n'est pas allumé, et ne fait rien tant qu'il n'y
-// a pas au moins deux lunes et un type de vaisseau cochés.
+// a pas au moins deux lunes, un type de vaisseau coché et une heure autorisée dans le planning.
 //
 // Ce que cette version ne fait PAS :
 //   - elle ne choisit jamais les vaisseaux à la place du joueur : seuls les types cochés partent ;
-//   - elle n'attend pas les cargos : ce qui n'est pas arrivé sur la lune avant elle ne part qu'avec la
-//     banque suivante (les rapatriements sont calés sur son arrivée par la tâche Cargos) ;
+//   - elle n'attend pas les cargos qui ne sont pas encore partis : ce qui n'est pas arrivé sur la lune
+//     avant elle ne part qu'avec la banque suivante (les rapatriements sont calés sur son arrivée par
+//     la tâche Cargos) ;
 //   - aucun envoi réel n'a été essayé pendant le développement (voir les tests, qui utilisent un jeu
 //     simulé) : le premier vrai envoi est à surveiller.
 package banque
@@ -39,17 +50,15 @@ import (
 
 	"github.com/alaingilbert/ogame/pkg/expeditions"
 	"github.com/alaingilbert/ogame/pkg/ogame"
+	"github.com/alaingilbert/ogame/pkg/semaine"
 )
 
 // Section et clés des réglages (voir pkg/reglage/catalogue.go : un test vérifie qu'elles concordent).
 const (
-	Section        = "banque"
-	CleLunes       = "lunes"
-	CleVitesseMin  = "vitesse_min"
-	CleVitesseMax  = "vitesse_max"
-	CleControleMin = "controle_min"
-	CleControleMax = "controle_max"
-	CleSommeil     = "agir_sommeil"
+	Section    = "banque"
+	CleLunes   = "lunes"
+	CleSemaine = "semaine" // planning de la semaine : heures où la flotte peut être à quai (voir pkg/semaine)
+	CleSommeil = "agir_sommeil"
 
 	prefixeVaisseau = "vaisseau_"
 )
@@ -69,7 +78,7 @@ func Cles() []string {
 	for _, v := range expeditions.Vaisseaux {
 		out = append(out, CleVaisseau(v.ID))
 	}
-	return append(out, CleVitesseMin, CleVitesseMax, CleControleMin, CleControleMax, CleSommeil)
+	return append(out, CleSemaine, CleSommeil)
 }
 
 const messageLunes = "attendu : des lunes G:S:P lune séparées par « ; » (par exemple 3:190:15 lune ; 3:281:14 lune)"
@@ -154,19 +163,90 @@ func ChoisirDestination(lunes []ogame.Coordinate, ici ogame.Coordinate, venue *o
 	return choix[tirer(len(choix))], true
 }
 
-// ChoisirVitesse tire un pas de vitesse entre deux pourcentages (10 à 100, par pas de 10).
-func ChoisirVitesse(minPct, maxPct int, tirer func(int) int) ogame.Speed {
-	lo, hi := minPct/10, maxPct/10
-	if lo < 1 {
-		lo = 1
+// Vitesses : les dix pas de vitesse du jeu (10 % à 100 %).
+func Vitesses() []ogame.Speed {
+	var out []ogame.Speed
+	for v := ogame.TenPercent; v <= ogame.HundredPercent; v++ {
+		out = append(out, v)
 	}
-	if hi > 10 {
-		hi = 10
+	return out
+}
+
+// Option est un vol possible : lune d'arrivée, vitesse, durée et carburant.
+type Option struct {
+	Destination ogame.Coordinate
+	Vitesse     ogame.Speed
+	Duree       time.Duration
+	Carburant   int64
+}
+
+// margeFenetre : une arrivée n'est autorisée que si elle tombe dans une plage ET que la minute qui
+// suit y est encore (la flotte se pose, puis le robot la voit : on ne vise pas la dernière seconde).
+const margeFenetre = time.Minute
+
+// jourMax : le prochain créneau est cherché sur huit jours.
+const jourMax = 8
+
+// ArriveeAutorisee dit si la flotte a le droit d'être posée à l'instant t (heure du serveur).
+func ArriveeAutorisee(sem semaine.Semaine, t time.Time) bool {
+	return sem.Contient(t) && sem.Contient(t.Add(margeFenetre))
+}
+
+// ChoisirVol garde, parmi les options, celles dont l'arrivée (maintenant + durée) tombe dans une heure
+// autorisée, puis en tire une : de préférence pas vers la lune d'où la flotte vient (venue peut être
+// nil). maintenant est l'heure du serveur. ok=false si aucune option ne convient.
+func ChoisirVol(options []Option, maintenant time.Time, sem semaine.Semaine, venue *ogame.Coordinate, tirer func(int) int) (Option, bool) {
+	var bonnes, sansRetour []Option
+	for _, o := range options {
+		if !ArriveeAutorisee(sem, maintenant.Add(o.Duree)) {
+			continue
+		}
+		bonnes = append(bonnes, o)
+		if venue == nil || !MemeLune(o.Destination, *venue) {
+			sansRetour = append(sansRetour, o)
+		}
 	}
-	if hi < lo {
-		hi = lo
+	choix := sansRetour
+	if len(choix) == 0 {
+		choix = bonnes
 	}
-	return ogame.Speed(lo + tirer(hi-lo+1))
+	if len(choix) == 0 {
+		return Option{}, false
+	}
+	return choix[tirer(len(choix))], true
+}
+
+// ProchainDepart cherche le prochain créneau : pour chaque option, la première arrivée autorisée à
+// partir de maintenant + durée, donc l'heure de départ qui la donne. Il renvoie le départ le plus
+// proche (le premier en cas d'égalité), l'option et l'arrivée. ok=false si aucune plage ne s'ouvre
+// dans les huit jours (planning vide).
+func ProchainDepart(options []Option, maintenant time.Time, sem semaine.Semaine) (depart time.Time, o Option, arrivee time.Time, ok bool) {
+	for _, opt := range options {
+		a, trouve := premiereArrivee(sem, maintenant.Add(opt.Duree))
+		if !trouve {
+			continue
+		}
+		d := a.Add(-opt.Duree)
+		if !ok || d.Before(depart) {
+			depart, o, arrivee, ok = d, opt, a, true
+		}
+	}
+	return
+}
+
+// premiereArrivee : le premier instant >= t où la flotte a le droit d'être posée (à la minute près).
+func premiereArrivee(sem semaine.Semaine, t time.Time) (time.Time, bool) {
+	if ArriveeAutorisee(sem, t) {
+		return t, true
+	}
+	debut := t.Truncate(time.Minute)
+	for i := 1; i <= jourMax*1440; i++ {
+		c := debut.Add(time.Duration(i) * time.Minute)
+		if ArriveeAutorisee(sem, c) {
+			return c, true
+		}
+	}
+	return time.Time{}, false
 }
 
 // Charge calcule les ressources que la banque emporte : tout ce que la lune a, dans la limite de la
