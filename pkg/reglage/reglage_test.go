@@ -382,6 +382,7 @@ func TestChampsPositionDuCatalogue(t *testing.T) {
 		"sommeil/semaine":         PosSemaine,
 		"expeditions/semaine":     PosSemaine,
 		"banque/semaine":          PosSemaine,
+		"banque/rapat_seuils":     PosGrilleSeuils,
 	}
 	vus := 0
 	for _, s := range Catalogue() {
@@ -416,7 +417,7 @@ func TestChampsPositionDuCatalogue(t *testing.T) {
 }
 
 func TestPageProposeLeScan(t *testing.T) {
-	for _, m := range []string{"/reglage/scan", "scan_go", "choixScan", "celeste_case", "liste_celestes", "grille_vaisseaux", "majGrilles", "grille_semaine"} {
+	for _, m := range []string{"/reglage/scan", "scan_go", "choixScan", "celeste_case", "liste_celestes", "grille_vaisseaux", "grille_seuils", "majGrilles", "grille_semaine"} {
 		if !strings.Contains(string(pageHTML), m) {
 			t.Errorf("page sans %q", m)
 		}

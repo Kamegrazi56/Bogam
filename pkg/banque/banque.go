@@ -78,7 +78,8 @@ func Cles() []string {
 	for _, v := range expeditions.Vaisseaux {
 		out = append(out, CleVaisseau(v.ID))
 	}
-	return append(out, CleSemaine, CleSommeil)
+	out = append(out, CleSemaine, CleSommeil)
+	return append(out, ClesRapat()...)
 }
 
 const messageLunes = "attendu : des lunes G:S:P lune séparées par « ; » (par exemple 3:190:15 lune ; 3:281:14 lune)"

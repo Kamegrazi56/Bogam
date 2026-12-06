@@ -49,6 +49,9 @@ type Etat struct {
 	// Rapatriements : flottes de transport chargées de ressources (aller) vers une lune ; Destination est
 	// la lune qui les attend, Dans le temps restant avant leur arrivée.
 	Rapatriements []Vol
+	// TransportsPlanete : flottes de transport chargées de ressources (aller) vers une planète ; sert au
+	// rapatriement de la Banque (étape 1, vers la planète liée à la lune d'arrivée).
+	TransportsPlanete []Vol
 }
 
 // Jeu : ce que la tâche fait dans le jeu. Seul Envoyer agit (une flotte part).

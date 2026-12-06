@@ -39,6 +39,10 @@ func (j JeuOgame) Etat() (Etat, error) {
 		if f.Mission == ogame.Transport && !f.ReturnFlight && f.Resources.Total() > 0 && f.Destination.Type == ogame.MoonType {
 			e.Rapatriements = append(e.Rapatriements, Vol{Origine: f.Origin, Destination: f.Destination, Dans: time.Duration(f.ArriveIn) * time.Second})
 		}
+		// Un transport chargé (aller) vers une planète : étape 1 du rapatriement de la banque.
+		if f.Mission == ogame.Transport && !f.ReturnFlight && f.Resources.Total() > 0 && f.Destination.Type == ogame.PlanetType {
+			e.TransportsPlanete = append(e.TransportsPlanete, Vol{Origine: f.Origin, Destination: f.Destination, Dans: time.Duration(f.ArriveIn) * time.Second})
+		}
 	}
 	return e, nil
 }
@@ -84,3 +88,68 @@ func (j JeuOgame) Envoyer(c Cible, dest ogame.Coordinate, ships ogame.ShipsInfos
 
 // HeureServeur donne l'heure du serveur de jeu (lecture seule) : le planning de la banque s'y règle.
 func (j JeuOgame) HeureServeur() (time.Time, error) { return j.Bot.ServerTime() }
+
+// --- Rapatriement des ressources vers la banque (grands transporteurs, mission Transporter) ---------
+
+// Planetes liste les planètes connues du robot (sans appel au jeu). Les lunes n'y sont jamais.
+func (j JeuOgame) Planetes() ([]Planete, error) {
+	out := []Planete{}
+	for _, c := range j.Bot.GetCachedCelestials() {
+		if c.GetType() == ogame.PlanetType {
+			co := c.GetCoordinate()
+			co.Type = ogame.PlanetType
+			out = append(out, Planete{ID: c.GetID(), Coord: co})
+		}
+	}
+	return out, nil
+}
+
+// Stock lit les grands transporteurs, leur capacité et les ressources d'une planète (lecture seule).
+func (j JeuOgame) Stock(p Planete) (Stock, error) {
+	var s Stock
+	ships, err := j.Bot.GetShips(p.ID)
+	if err != nil {
+		return s, err
+	}
+	s.Cargos = ships.LargeCargo
+	if s.Ressources, err = j.Bot.GetResources(p.ID); err != nil {
+		return s, err
+	}
+	if s.Cargos == 0 {
+		return s, nil
+	}
+	techs, err := j.Bot.GetResearch()
+	if err != nil {
+		return s, err
+	}
+	bonuses, _ := j.Bot.GetCachedLfBonuses()
+	multiplier := float64(j.Bot.GetServerData().CargoHyperspaceTechMultiplier) / 100
+	probeRaids := j.Bot.GetServer().OGameSettings().ProbeRaidsEnabled()
+	s.Capacite = ogame.ShipsInfos{LargeCargo: 1}.Cargo(techs, bonuses, j.Bot.CharacterClass(), multiplier, probeRaids)
+	return s, nil
+}
+
+// Duree calcule la durée d'un vol de grands transporteurs sans interroger le jeu.
+func (j JeuOgame) Duree(de, vers ogame.Coordinate, v ogame.Speed) time.Duration {
+	secs, _ := j.Bot.FastFlightTime(de, vers, v, ogame.ShipsInfos{LargeCargo: 1}, ogame.Transport, 0)
+	return time.Duration(secs) * time.Second
+}
+
+// DureeExacte : comme Duree, avec les systèmes que le jeu saute (un appel au jeu : pour vérifier).
+func (j JeuOgame) DureeExacte(de, vers ogame.Coordinate, v ogame.Speed) time.Duration {
+	secs, _ := j.Bot.FlightTime(de, vers, v, ogame.ShipsInfos{LargeCargo: 1}, ogame.Transport, 0)
+	return time.Duration(secs) * time.Second
+}
+
+// Carburant : deutérium d'un vol de n grands transporteurs (aucune action dans le jeu).
+func (j JeuOgame) Carburant(de, vers ogame.Coordinate, n int64, v ogame.Speed) int64 {
+	_, fuel := j.Bot.FlightTime(de, vers, v, ogame.ShipsInfos{LargeCargo: n}, ogame.Transport, 0)
+	return fuel
+}
+
+// Transporter envoie n grands transporteurs chargés en mission Transporter : le seul appel du
+// rapatriement qui agit dans le jeu. EnsureFleet refuse l'envoi si les cargos ne sont pas tous là.
+func (j JeuOgame) Transporter(p Planete, vers ogame.Coordinate, n int64, charge ogame.Resources, v ogame.Speed) error {
+	_, err := j.Bot.EnsureFleet(p.ID, ogame.ShipsInfos{LargeCargo: n}, v, vers, ogame.Transport, charge, 0, 0)
+	return err
+}

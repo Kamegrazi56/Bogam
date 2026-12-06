@@ -459,6 +459,17 @@ func start(ctx context.Context, c *cli.Command) error {
 	}, gardien.Dort, pauseRobot.EnPause)
 	banqueTache.Routes(e)
 	go banqueTache.Lancer(ctx.Done())
+	// Rapatriement des ressources vers la banque (section « banque » des réglages) : éteint tant que son
+	// interrupteur n'est pas allumé en plus de celui de la Banque ; ne fait rien sans seuil écrit pour une
+	// planète. Mêmes règles de pause et de sommeil que la banque.
+	rapatriementTache := banque.NewRapatriement(reglages, func() banque.JeuRapat {
+		if b := comptes.Bot(); b != nil {
+			return banque.JeuOgame{Bot: b}
+		}
+		return nil
+	}, gardien.Dort, pauseRobot.EnPause)
+	rapatriementTache.Routes(e)
+	go rapatriementTache.Lancer(ctx.Done())
 	// Tâche Ferraillage automatique : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas
 	// allumé ; ne ferraille rien tant qu'aucune planète n'est choisie, ne touche jamais un type de
 	// vaisseau dont la case « à garder » est vide, ne fait rien pendant le sommeil.
