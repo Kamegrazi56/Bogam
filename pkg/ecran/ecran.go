@@ -427,7 +427,7 @@ func actionAutorisee(c echo.Context) bool { return c.Request().Header.Get("X-Bog
 func (m *Manager) Routes(e *echo.Echo) {
 	e.GET("/ecran", func(c echo.Context) error {
 		c.Response().Header().Set("Cache-Control", "no-store")
-		return c.HTMLBlob(http.StatusOK, []byte(page))
+		return c.HTMLBlob(http.StatusOK, pageHTML)
 	})
 	e.GET("/ecran/api", func(c echo.Context) error {
 		c.Response().Header().Set("Cache-Control", "no-store")

@@ -278,7 +278,7 @@ func (m *Manager) statut() statut {
 func (m *Manager) Routes(e *echo.Echo) {
 	e.GET("/compte", func(c echo.Context) error {
 		c.Response().Header().Set("Cache-Control", "no-store")
-		return c.HTMLBlob(http.StatusOK, []byte(page))
+		return c.HTMLBlob(http.StatusOK, pageHTML)
 	})
 	e.GET("/compte/api", func(c echo.Context) error {
 		c.Response().Header().Set("Cache-Control", "no-store")

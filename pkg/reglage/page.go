@@ -10,37 +10,26 @@ const page = `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bogam – Réglage</title>
 <style>
- :root{--fond:#0f1722;--carte:#182233;--bord:#34455d;--texte:#edf3fb;--doux:#b1bfd2;--bleu:#2f7de1;--clair:#7fb2f5;--vert:#5fd38d;--rouge:#ff8a8a;--ambre:#f2c879}
- *{box-sizing:border-box}
- [hidden]{display:none!important}
- body{font-family:system-ui,sans-serif;background:var(--fond);color:var(--texte);margin:0;line-height:1.4}
- :focus-visible{outline:3px solid var(--clair);outline-offset:2px}
- .haut{display:flex;align-items:center;gap:28px;flex-wrap:wrap;padding:14px 24px;border-bottom:1px solid var(--bord)}
- .marque{font-weight:800;font-size:1.3rem;letter-spacing:.04em}
- nav{display:flex;flex-wrap:wrap;gap:6px}
- nav a{color:var(--doux);text-decoration:none;padding:10px 16px;border-radius:8px;font-size:.95rem;min-height:44px;display:inline-flex;align-items:center}
- nav a:hover{background:var(--carte);color:var(--texte)} nav a.cur{background:#1f3556;color:var(--clair);font-weight:700}
+/*HABILLAGE_CSS*/
  .page{display:grid;grid-template-columns:290px minmax(0,1fr);gap:24px;max-width:1320px;margin:0 auto;padding:24px 24px 150px}
- .lateral{background:var(--carte);border-radius:12px;padding:16px;align-self:start;position:sticky;top:16px;max-height:calc(100vh - 150px);overflow:auto}
- .lateral h2{font-size:.875rem;letter-spacing:.06em;text-transform:uppercase;color:var(--doux);margin:0 0 10px}
+ .lateral{background:var(--carte);border-radius:var(--rayon);padding:16px;align-self:start;position:sticky;top:80px;max-height:calc(100vh - 230px);overflow:auto}
+ .lateral h2{font-size:1rem;font-weight:700;color:var(--texte);margin:0 0 12px}
  .recherche label{display:block;font-size:.9rem;color:var(--doux);margin-bottom:4px}
- input[type=search],input[type=text],input[type=number],input[type=time],select{width:100%;min-height:44px;padding:9px 12px;border-radius:8px;border:1px solid var(--bord);background:var(--fond);color:var(--texte);font-size:1rem}
  #bilan{font-size:.9rem;color:var(--doux);margin:8px 0 4px;min-height:1.2em}
- .famille h3{font-size:.8rem;letter-spacing:.06em;text-transform:uppercase;color:var(--doux);margin:16px 0 6px}
+ .famille h3{font-size:.875rem;font-weight:600;color:var(--discret);margin:18px 0 6px}
  .famille ul{list-style:none;margin:0;padding:0}
- .rub-lien{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;min-height:44px;padding:8px 12px;margin:2px 0;border:0;border-left:4px solid transparent;border-radius:8px;background:none;color:var(--texte);font:inherit;text-align:left;cursor:pointer}
- .rub-lien:hover{background:#1f2c42}
- .rub-lien[aria-current=page]{background:#1f3556;border-left-color:var(--clair);color:var(--clair);font-weight:700}
+ .rub-lien{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;min-height:44px;padding:8px 12px;margin:2px 0;border:0;border-radius:var(--rayon-s);background:none;color:var(--texte);font:inherit;text-align:left;cursor:pointer}
+ .rub-lien:hover{background:var(--carte2)}
+ .rub-lien[aria-current=page]{background:var(--bleu-fond);box-shadow:0 0 0 1px #2a4a85 inset;color:var(--clair);font-weight:700}
  .etat{font-size:.875rem;color:var(--doux);white-space:nowrap;font-weight:400}
  .etat.on{color:var(--vert)}
  .modif{color:var(--ambre);font-size:.875rem;white-space:nowrap}
  .mobile{display:none;margin-bottom:16px}
  .mobile label{display:block;font-size:.9rem;color:var(--doux);margin-bottom:4px;font-weight:700}
  .mobile input{margin-top:10px}
- .ariane{font-size:.875rem;letter-spacing:.05em;text-transform:uppercase;color:var(--clair);font-weight:700;margin:0 0 4px}
- h1{font-size:2rem;margin:0 0 4px} h1:focus{outline:none}
- .intro{color:var(--doux);margin:0 0 20px;font-size:1.05rem}
- .carte{background:var(--carte);border:1px solid var(--bord);border-radius:12px;padding:16px 20px;margin-bottom:14px}
+ .ariane{font-size:.9rem;color:var(--doux);font-weight:500;margin:0 0 6px}
+ h1:focus{outline:none}
+ .carte{background:var(--carte);border:1px solid var(--bord);border-radius:var(--rayon);padding:16px 20px;margin-bottom:14px}
  .activation{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
  .activation b{font-size:1.15rem;display:block}.activation span.sous{color:var(--doux);font-size:.95rem}
  .interrupteur{display:flex;align-items:center;gap:12px;font-weight:700}
@@ -48,7 +37,7 @@ const page = `<!doctype html>
  .interrupteur input::after{content:"";position:absolute;top:2px;left:2px;width:22px;height:22px;border-radius:50%;background:#fff;transition:left .15s}
  .interrupteur input:checked{background:var(--bleu);border-color:var(--bleu)}
  .interrupteur input:checked::after{left:26px}
- .avertir{background:#31291d;border:1px solid #6a5530;border-radius:12px;padding:6px 20px;margin-bottom:14px;color:var(--ambre)}
+ .avertir{background:#31291d;border:1px solid #6a5530;border-radius:var(--rayon);padding:6px 20px;margin-bottom:14px;color:var(--ambre)}
  .avertir-ligne{display:flex;align-items:center;justify-content:space-between;gap:8px 16px;flex-wrap:wrap}
  .avertir-ligne>span{padding:8px 0;font-size:1.05rem}
  .avertir p{margin:0 0 10px;color:#f5dcae;font-size:.95rem}
@@ -66,7 +55,7 @@ const page = `<!doctype html>
  .bientot{border-color:#6a5530;color:var(--ambre);font-size:.95rem}
  details.groupe>summary{cursor:pointer;list-style:none;min-height:44px;display:flex;align-items:center;gap:10px}
  details summary::-webkit-details-marker{display:none}
- details.groupe{background:var(--carte);border:1px solid var(--bord);border-radius:12px;padding:6px 20px;margin-bottom:12px}
+ details.groupe{background:var(--carte);border:1px solid var(--bord);border-radius:var(--rayon);padding:6px 20px;margin-bottom:12px}
  details.groupe>summary{font-size:1.15rem;font-weight:700;justify-content:flex-start;padding:8px 0}
  details.groupe>summary .titre-g{flex:1 1 auto}
  details.groupe>summary .resume{font-size:.9rem;font-weight:400;color:var(--doux);text-align:right}
@@ -151,7 +140,6 @@ const page = `<!doctype html>
  button.go:disabled{opacity:.6;cursor:wait}
  .vide{color:var(--doux);padding:20px}
  @media(max-width:899px){
-  .haut{padding:12px 16px;gap:10px}
   .page{grid-template-columns:1fr;padding:16px 16px 170px}
   .lateral{display:none}
   .mobile{display:block}
@@ -163,10 +151,7 @@ const page = `<!doctype html>
 </style>
 </head>
 <body>
-<header class="haut">
- <span class="marque">BOGAM</span>
- <nav aria-label="Pages de Bogam"><a href="/compte">Compte</a><a href="/ecran">Écran</a><a href="/jeu">Jeu</a><a href="/journal">Journal</a><a href="/reglage" class="cur" aria-current="page">Réglage</a></nav>
-</header>
+<!--HABILLAGE_BARRE-->
 <div class="page">
  <aside class="lateral" aria-label="Rubriques de réglage">
   <h2>Réglages du robot</h2>

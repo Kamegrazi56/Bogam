@@ -1,5 +1,7 @@
 package compte
 
+import "github.com/alaingilbert/ogame/pkg/habillage"
+
 const page = `<!doctype html>
 <html lang="fr">
 <head>
@@ -7,42 +9,50 @@ const page = `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bogam – Compte</title>
 <style>
- body{font-family:system-ui,sans-serif;background:#0f1722;color:#e6edf5;margin:0;padding:24px}
- main{max-width:460px;margin:0 auto;background:#182233;border-radius:12px;padding:24px}
- h1{font-size:1.3rem;margin:0 0 4px} p.sub{margin:0 0 20px;color:#9fb0c6;font-size:.9rem}
- nav{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:18px;padding-bottom:10px;border-bottom:1px solid #26354d}
- nav a{color:#9fb0c6;text-decoration:none;padding:6px 14px;border-radius:8px;font-size:.9rem}
- nav a:hover{background:#0f1722;color:#e6edf5} nav a.cur{background:#2f7de1;color:#fff}
- label{display:block;margin:14px 0 4px;font-size:.9rem}
- input{width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid #33445f;background:#0f1722;color:#e6edf5;font-size:1rem}
- small{color:#9fb0c6;display:block;margin-top:3px}
- button{margin-top:20px;width:100%;padding:12px;border:0;border-radius:8px;background:#2f7de1;color:#fff;font-size:1rem;cursor:pointer}
- button:disabled{opacity:.6;cursor:wait}
- #diag{margin-top:12px;font-size:.85rem;color:#9fb0c6}#diag b{color:#e6edf5}
- #etat{margin-top:18px;padding:10px;border-radius:8px;background:#0f1722;font-size:.95rem}
- .ok{color:#5fd38d}.ko{color:#ff7b7b}.att{color:#f1c40f}
+/*HABILLAGE_CSS*/
+ .champ{margin:0 0 18px}
+ .champ label{display:block;margin:0 0 6px;font-size:.95rem}
+ .mdp{display:flex;gap:8px}
+ .mdp button{flex:none}
+ #go{width:100%;margin-top:6px;min-height:48px;font-size:1rem}
+ #etat{margin-top:18px;padding:12px 14px;border-radius:var(--rayon-s);background:#0b1424;border:1px solid var(--bord);font-size:.95rem}
+ #etat:empty{display:none}
+ #diag{margin-top:18px;padding-top:16px;border-top:1px solid var(--bord);font-size:.875rem;color:var(--doux)}
+ #diag:empty{display:none}
+ #diag b{color:var(--texte);font-weight:600}
+ #diag div{padding:2px 0}
 </style>
 </head>
 <body>
-<main>
- <nav><a href="/compte" class="cur">Compte</a><a href="/ecran">Écran</a><a href="/jeu">Jeu</a><a href="/journal">Journal</a><a href="/reglage">Réglage</a></nav>
+<!--HABILLAGE_BARRE-->
+<main class="cadre etroit">
  <h1>Compte Ogame</h1>
- <p class="sub">Renseigner le serveur et le compte utilisés par Bogam.</p>
+ <p class="sub">Le serveur et le compte que Bogam utilise pour jouer à votre place.</p>
+ <div class="panneau">
  <form id="f" autocomplete="off">
-  <label for="universe">Serveur (univers)</label>
-  <input id="universe" name="universe" required maxlength="60" placeholder="Nom du serveur, tel qu'affiché dans Ogame">
-  <label for="language">Langue</label>
-  <input id="language" name="language" required maxlength="3" value="fr">
-  <small>Code de 2 ou 3 lettres (exemple : fr).</small>
-  <label for="username">Identifiant (adresse e-mail)</label>
-  <input id="username" name="username" type="email" required autocomplete="off">
-  <label for="password">Mot de passe</label>
-  <div style="display:flex;gap:8px"><input id="password" name="password" type="password" autocomplete="new-password"><button id="voir" type="button" style="margin:0;width:auto;padding:0 14px;background:#33445f">Afficher</button></div>
-  <small id="pwnote"></small>
-  <button id="go" type="submit">Enregistrer et se connecter</button>
+  <div class="champ">
+   <label for="universe">Serveur (univers)</label>
+   <input id="universe" name="universe" type="text" required maxlength="60" placeholder="Nom du serveur, tel qu'affiché dans Ogame">
+  </div>
+  <div class="champ">
+   <label for="language">Langue</label>
+   <input id="language" name="language" type="text" required maxlength="3" value="fr">
+   <small>Code de 2 ou 3 lettres (exemple : fr).</small>
+  </div>
+  <div class="champ">
+   <label for="username">Identifiant (adresse e-mail)</label>
+   <input id="username" name="username" type="email" required autocomplete="off">
+  </div>
+  <div class="champ">
+   <label for="password">Mot de passe</label>
+   <div class="mdp"><input id="password" name="password" type="password" autocomplete="new-password"><button id="voir" type="button">Afficher</button></div>
+   <small id="pwnote"></small>
+  </div>
+  <button id="go" class="go" type="submit">Enregistrer et se connecter</button>
  </form>
  <div id="etat" role="status"></div>
  <div id="diag"></div>
+ </div>
 </main>
 <script>
 const $ = id => document.getElementById(id);
@@ -96,3 +106,6 @@ charger();
 </script>
 </body>
 </html>`
+
+// pageHTML est la page servie : le modèle avec l'apparence commune.
+var pageHTML = []byte(habillage.Habiller(page, "/compte"))

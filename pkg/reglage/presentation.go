@@ -3,6 +3,8 @@ package reglage
 import (
 	"encoding/json"
 	"strings"
+
+	"github.com/alaingilbert/ogame/pkg/habillage"
 )
 
 // Présentation de la page Réglage : familles de tâches, encart « à savoir avant activation » et
@@ -215,5 +217,5 @@ func construirePage() []byte {
 	if err != nil {
 		panic(err)
 	}
-	return []byte(strings.Replace(page, marquePresentation, string(b), 1))
+	return []byte(habillage.Habiller(strings.Replace(page, marquePresentation, string(b), 1), "/reglage"))
 }

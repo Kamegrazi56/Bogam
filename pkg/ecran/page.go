@@ -1,5 +1,7 @@
 package ecran
 
+import "github.com/alaingilbert/ogame/pkg/habillage"
+
 const page = `<!doctype html>
 <html lang="fr">
 <head>
@@ -7,34 +9,28 @@ const page = `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bogam – Écran</title>
 <style>
- body{font-family:system-ui,sans-serif;background:#0f1722;color:#e6edf5;margin:0;padding:24px}
- main{max-width:1320px;margin:0 auto;background:#182233;border-radius:12px;padding:24px}
- h1{font-size:1.3rem;margin:0 0 4px} p.sub{margin:0 0 16px;color:#9fb0c6;font-size:.9rem}
- nav{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:18px;padding-bottom:10px;border-bottom:1px solid #26354d}
- nav a{color:#9fb0c6;text-decoration:none;padding:6px 14px;border-radius:8px;font-size:.9rem}
- nav a:hover{background:#0f1722;color:#e6edf5} nav a.cur{background:#2f7de1;color:#fff}
- button{padding:10px 16px;border:0;border-radius:8px;background:#2f7de1;color:#fff;font-size:.95rem;cursor:pointer;margin:0 8px 8px 0}
- button.s{background:#33445f} button:disabled{opacity:.6;cursor:wait}
- #etat{margin:8px 0 12px;font-size:.95rem}
- .ok{color:#5fd38d}.ko{color:#ff7b7b}.att{color:#f1c40f}
- #ecran{display:block;width:100%;height:auto;background:#070e18;border-radius:8px;outline:2px solid transparent;cursor:default}
- #ecran:focus{outline-color:#2f7de1}
- small{color:#9fb0c6;display:block;margin-top:8px}
- [hidden]{display:none !important}
- label.vue{display:flex;align-items:center;gap:8px;margin:0 0 12px;font-size:.95rem;cursor:pointer}
- label.vue input{width:18px;height:18px}
+/*HABILLAGE_CSS*/
+ .commandes{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 12px;padding:10px 14px;background:var(--carte);border:1px solid var(--bord);border-radius:var(--rayon)}
+ .commandes label.vue{display:inline-flex;align-items:center;gap:10px;min-height:44px;font-weight:550;font-size:.95rem;cursor:pointer;flex:1 1 320px}
+ #boutons{display:flex;flex-wrap:wrap;gap:10px}
+ #etat{margin:0 0 12px;font-size:.95rem;min-height:1.5em}
+ #ecran{display:block;width:100%;height:auto;background:#070d19;border:1px solid var(--bord);border-radius:var(--rayon);outline:2px solid transparent;outline-offset:2px;cursor:default}
+ #ecran:focus{outline-color:var(--clair)}
+ #aide{margin-top:12px;max-width:80ch}
 </style>
 </head>
 <body>
-<main>
- <nav><a href="/compte">Compte</a><a href="/ecran" class="cur">Écran</a><a href="/jeu">Jeu</a><a href="/journal">Journal</a><a href="/reglage">Réglage</a></nav>
+<!--HABILLAGE_BARRE-->
+<main class="cadre">
  <h1>Écran</h1>
  <p class="sub">Voir le navigateur de Bogam et le piloter à la main (connexion, captcha).</p>
- <label class="vue"><input type="checkbox" id="vue"> Vue en direct (éteinte = aucune image calculée ni envoyée, le serveur est moins sollicité)</label>
- <div id="boutons">
-  <button id="ouvrir">Ouvrir le navigateur</button>
-  <button id="reprendre" class="s" hidden>Utiliser cette connexion pour le robot</button>
-  <button id="fermer" class="s" hidden>Fermer le navigateur</button>
+ <div class="commandes">
+  <label class="vue"><input type="checkbox" id="vue"> Vue en direct <span class="doux" style="color:var(--doux);font-weight:400">(éteinte : aucune image calculée ni envoyée, le serveur est moins sollicité)</span></label>
+  <div id="boutons">
+   <button id="ouvrir" class="go" type="button">Ouvrir le navigateur</button>
+   <button id="reprendre" type="button" hidden>Utiliser cette connexion pour le robot</button>
+   <button id="fermer" type="button" hidden>Fermer le navigateur</button>
+  </div>
  </div>
  <div id="etat" role="status"></div>
  <canvas id="ecran" tabindex="0" width="1280" height="720" hidden></canvas>
@@ -115,3 +111,6 @@ $('vue').onchange = async () => {
 </script>
 </body>
 </html>`
+
+// pageHTML est la page servie : le modèle avec l'apparence commune.
+var pageHTML = []byte(habillage.Habiller(page, "/ecran"))

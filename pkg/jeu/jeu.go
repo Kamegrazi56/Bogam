@@ -240,7 +240,7 @@ func (m *Manager) relais(post bool) echo.HandlerFunc {
 func (m *Manager) Routes(e *echo.Echo) {
 	e.GET("/jeu", func(c echo.Context) error {
 		c.Response().Header().Set("Cache-Control", "no-store")
-		return c.HTMLBlob(http.StatusOK, []byte(page))
+		return c.HTMLBlob(http.StatusOK, pageHTML)
 	})
 	e.GET("/jeu/api", func(c echo.Context) error {
 		c.Response().Header().Set("Cache-Control", "no-store")

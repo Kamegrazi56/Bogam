@@ -1,5 +1,7 @@
 package jeu
 
+import "github.com/alaingilbert/ogame/pkg/habillage"
+
 // boutonJS est ajouté à chaque page complète du jeu : un petit bouton en haut à droite pour le mode manuel.
 const boutonJS = `<script>
 (function(){
@@ -24,30 +26,25 @@ const page = `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bogam – Jeu</title>
 <style>
- html,body{height:100%}
- body{font-family:system-ui,sans-serif;background:#0f1722;color:#e6edf5;margin:0;padding:12px;box-sizing:border-box}
- main{max-width:none;min-height:100%;box-sizing:border-box;display:flex;flex-direction:column;background:#182233;border-radius:12px;padding:16px}
- nav{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid #26354d}
- nav a{color:#9fb0c6;text-decoration:none;padding:6px 14px;border-radius:8px;font-size:.9rem}
- nav a:hover{background:#0f1722;color:#e6edf5} nav a.cur{background:#2f7de1;color:#fff}
- .barre{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:10px}
- .barre h1{font-size:1.1rem;margin:0}
- button{padding:8px 14px;border:0;border-radius:8px;background:#33445f;color:#fff;font-size:.9rem;cursor:pointer}
- button.on{background:#2f7de1} button:disabled{opacity:.6;cursor:wait}
- #etat{font-size:.9rem;flex:1;min-width:200px}
- .ok{color:#5fd38d}.ko{color:#ff7b7b}.att{color:#f1c40f}
- details{color:#9fb0c6;font-size:.85rem;margin-bottom:10px} summary{cursor:pointer}
- ul{line-height:1.5;padding-left:20px;margin:6px 0}
- #jeu{flex:1;width:100%;min-height:700px;border:0;border-radius:8px;background:#070e18}
+/*HABILLAGE_CSS*/
+ body{display:flex;flex-direction:column;min-height:100vh}
+ .cadre{flex:1;width:100%;display:flex;flex-direction:column;padding-top:20px;padding-bottom:20px}
+ .barre{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;margin:0 0 10px;padding:10px 14px;background:var(--carte);border:1px solid var(--bord);border-radius:var(--rayon)}
+ .barre h1{font-size:1.25rem;margin:0}
+ #etat{font-size:.95rem;flex:1;min-width:200px}
+ details{color:var(--doux);font-size:.9rem;margin:0 0 12px}
+ summary{cursor:pointer;min-height:36px;display:flex;align-items:center;width:max-content;color:var(--clair);font-weight:550}
+ ul{line-height:1.55;padding-left:20px;margin:6px 0;max-width:80ch}
+ #jeu{flex:1;width:100%;min-height:700px;border:1px solid var(--bord);border-radius:var(--rayon);background:#070d19}
 </style>
 </head>
 <body>
-<main>
- <nav><a href="/compte">Compte</a><a href="/ecran">Écran</a><a href="/jeu" class="cur" aria-current="page">Jeu</a><a href="/journal">Journal</a><a href="/reglage">Réglage</a></nav>
+<!--HABILLAGE_BARRE-->
+<main class="cadre">
  <div class="barre">
   <h1>Jeu</h1>
   <div id="etat" role="status">Vérification…</div>
-  <button id="manuel" disabled>Mode manuel : …</button>
+  <button id="manuel" type="button" disabled>Mode manuel : …</button>
  </div>
  <details>
   <summary>À savoir</summary>
@@ -89,3 +86,6 @@ maj(); setInterval(maj, 5000);
 </script>
 </body>
 </html>`
+
+// pageHTML est la page servie : le modèle avec l'apparence commune.
+var pageHTML = []byte(habillage.Habiller(page, "/jeu"))

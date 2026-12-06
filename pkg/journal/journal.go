@@ -141,7 +141,7 @@ type reponse struct {
 func (j *Journal) Routes(e *echo.Echo) {
 	e.GET("/journal", func(c echo.Context) error {
 		c.Response().Header().Set("Cache-Control", "no-store")
-		return c.HTMLBlob(http.StatusOK, []byte(page))
+		return c.HTMLBlob(http.StatusOK, pageHTML)
 	})
 	e.GET("/journal/api", func(c echo.Context) error {
 		c.Response().Header().Set("Cache-Control", "no-store")
