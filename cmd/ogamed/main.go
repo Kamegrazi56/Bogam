@@ -35,6 +35,7 @@ import (
 	"os"
 	"strconv"
 	"time"
+	_ "time/tzdata" // fuseaux horaires inclus : le conteneur léger n'a pas /usr/share/zoneinfo
 )
 
 var version = "0.0.0"
@@ -42,6 +43,7 @@ var commit = ""
 var date = ""
 
 func main() {
+	heureDeParis()
 	app := cli.Command{}
 	app.Authors = []any{"Alain Gilbert <alain.gilbert.15@gmail.com>"}
 	app.Name = "ogamed"
@@ -626,4 +628,12 @@ func (j jeuSommeil) HeureServeur() (time.Time, error) { return j.bot.ServerTime(
 func (j jeuSommeil) Flottes() ([]ogame.Fleet, error) {
 	f, _, err := j.bot.GetFleets()
 	return f, err
+}
+
+// heureDeParis règle l'heure locale du programme sur Paris. Le conteneur est en UTC : sans cela,
+// l'heure écrite au début de chaque ligne du journal avait une heure de retard (deux en été).
+func heureDeParis() {
+	if lieu, err := time.LoadLocation("Europe/Paris"); err == nil {
+		time.Local = lieu
+	}
 }
