@@ -73,7 +73,12 @@ const (
 	CalageTropTard
 )
 
-// VitesseEtape1 choisit la vitesse (10 % à 100 %) des cargos de l'étape 1.
+// VitesseMinEtape1 : vitesse minimale des cargos de l'étape 1 (demande du joueur, GRAZI-199). Le
+// rapatriement ne vole jamais plus lentement : si, à cette vitesse, les cargos arriveraient trop tôt, la
+// planète attend un départ plus proche au lieu de ralentir.
+const VitesseMinEtape1 = ogame.EightyPercent
+
+// VitesseEtape1 choisit la vitesse (80 % à 100 %, voir VitesseMinEtape1) des cargos de l'étape 1.
 //
 //	restant   : temps qui reste avant le début de l'étape 2 (le transfert vers la lune)
 //	duree     : durée du vol à une vitesse donnée
@@ -83,11 +88,11 @@ const (
 // Il renvoie la vitesse qui fait arriver les cargos au plus près du début de l'étape 2 (la moins
 // d'avance) et cette avance. Sinon CalageTropTard (même à 100 %, trop tard : la planète attend la banque
 // suivante) ou CalageTropTot (trop tôt : réessayer plus tard) avec, dans ce cas, le temps d'attente
-// avant qu'une vitesse puisse convenir.
+// avant qu'une vitesse (d'au moins 80 %) puisse convenir ; la tâche la mémorise et revient à ce moment.
 func VitesseEtape1(restant time.Duration, duree func(ogame.Speed) time.Duration, marge, avanceMax time.Duration) (v ogame.Speed, avance, attente time.Duration, raison int) {
 	trouve := false
 	attente = -1
-	for s := ogame.TenPercent; s <= ogame.HundredPercent; s++ {
+	for s := VitesseMinEtape1; s <= ogame.HundredPercent; s++ {
 		a := restant - duree(s)
 		if a >= marge && a <= avanceMax {
 			if !trouve || a < avance {

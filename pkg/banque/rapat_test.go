@@ -27,24 +27,30 @@ func dureeFixe(d time.Duration) func(ogame.Speed) time.Duration {
 
 func TestVitesseEtape1(t *testing.T) {
 	marge, avance := 30*time.Second, 30*time.Minute
-	duree := dureeFixe(2 * time.Minute) // de 2 min (100 %) à 20 min (10 %)
-	// Le vol le plus lent (20 min) laisse 40 min d'avance sur 60 : trop tôt ; à 80 % (6 min) -> 54 min : trop tôt aussi.
-	if _, _, w, r := VitesseEtape1(60*time.Minute, duree, marge, avance); r != CalageTropTot || w <= 0 {
-		t.Errorf("trop tôt attendu, obtenu %d (attente %v)", r, w)
+	duree := dureeFixe(2 * time.Minute) // 100 % = 2 min, 90 % = 4 min, 80 % = 6 min (jamais moins de 80 %)
+	// 60 min avant : même à 80 % (6 min) l'avance serait de 54 min : trop tôt. Attente = 54 - 30 = 24 min.
+	if _, _, w, r := VitesseEtape1(60*time.Minute, duree, marge, avance); r != CalageTropTot || w != 24*time.Minute {
+		t.Errorf("trop tôt attendu avec 24 min d'attente, obtenu %d (attente %v)", r, w)
 	}
-	// 25 min avant : 10 % (20 min) -> avance 5 min ; 20 % (18 min) -> 7 min... le plus petit écart gagne.
-	v, a, _, r := VitesseEtape1(25*time.Minute, duree, marge, avance)
-	if r != CalageOK || v != ogame.TenPercent || a != 5*time.Minute {
+	// 35 min avant : à 80 % (6 min) -> 29 min d'avance : c'est bon, et jamais une vitesse plus lente.
+	v, a, _, r := VitesseEtape1(35*time.Minute, duree, marge, avance)
+	if r != CalageOK || v != ogame.EightyPercent || a != 29*time.Minute {
 		t.Errorf("vitesse %v, avance %v, raison %d", v, a, r)
 	}
-	// 10 min avant : il faut aller vite ; 30 % (16 min) trop lent, 70 % (8 min) arrive 2 min avant, 60 % (10 min) arrive pile : trop juste (marge 30 s).
-	v, a, _, r = VitesseEtape1(10*time.Minute, duree, marge, avance)
-	if r != CalageOK || v != ogame.SeventyPercent || a != 2*time.Minute {
+	// 25 min avant : 80 % (6 min) -> 19 min ; 90 % (4 min) -> 21 min ; 100 % -> 23 min : le plus petit écart gagne (80 %).
+	v, a, _, r = VitesseEtape1(25*time.Minute, duree, marge, avance)
+	if r != CalageOK || v != ogame.EightyPercent || a != 19*time.Minute {
 		t.Errorf("vitesse %v, avance %v, raison %d", v, a, r)
 	}
 	// Même à 100 % (2 min), il ne reste que 2 min 10 : l'avance est de 10 s < 30 s -> trop tard.
 	if _, _, _, r := VitesseEtape1(2*time.Minute+10*time.Second, duree, marge, avance); r != CalageTropTard {
 		t.Errorf("trop tard attendu, obtenu %d", r)
+	}
+	// Jamais en dessous de 80 % : à 7 min restantes, 70 % (8 min) arriverait trop tard de toute façon ; mais
+	// à 6 min 40 s, 80 % (6 min) arrive 40 s avant : on prend 80 %, pas une vitesse plus lente.
+	v, _, _, r = VitesseEtape1(6*time.Minute+40*time.Second, duree, marge, avance)
+	if r != CalageOK || v != ogame.EightyPercent {
+		t.Errorf("vitesse %v, raison %d", v, r)
 	}
 }
 
@@ -155,7 +161,7 @@ const capaciteCargo = 1_000_000
 
 // nouveauRapat : trois planètes (3:100, 3:200, 3:300) et leurs lunes ; la banque arrive sur la lune 3:300
 // dans 1 h ; la planète 3:200 a des seuils et beaucoup de ressources. Les vols entre planètes durent
-// de 2 min (100 %) à 20 min (10 %) ; planète <-> lune du même emplacement : 1 minute à 100 %, jamais plus.
+// de 2 min (100 %) à 20 min (10 %, jamais utilisé : le rapatriement vole à 80 % au minimum) ; planète <-> lune du même emplacement : 1 minute à 100 %, jamais plus.
 func nouveauRapat() (*Rapatriement, *param, *jeuRapatFaux) {
 	p := &param{actif: true,
 		entiers: map[string]int{CleRapatSeuilMetal: 5_000_000, CleRapatFenetre: 5, CleRapatMarge: 30, CleRapatAvanceMax: 30, CleRapatMargePose: 20, CleRapatLaisser: 1_000_000, CleRapatSlots: 1},
@@ -242,8 +248,8 @@ func TestRapatPendantLeSommeilSelonLeReglage(t *testing.T) {
 // vitesse qui arrive au plus près du début du transfert, mais avant.
 func TestRapatEtape1EnvoieVersLaPlaneteLiee(t *testing.T) {
 	tache, _, j := nouveauRapat()
-	// Pose dans 1 h, transfert dès pose-5 min = dans 55 min. Vol de 3:200 vers 3:300 : 20 min à 10 %.
-	// 55 min - 20 min = 35 min d'avance > 30 min : trop tôt, même à 10 %. Il faut attendre.
+	// Pose dans 1 h, transfert dès pose-5 min = dans 55 min. Vol de 3:200 vers 3:300 : 6 min à 80 % (la vitesse la plus basse permise).
+	// 55 min - 6 min = 49 min d'avance > 30 min : trop tôt, même à 80 %. Il faut attendre (jamais ralentir).
 	tache.Controler()
 	if len(j.transports) != 0 {
 		t.Fatal("trop tôt : rien ne doit partir")
@@ -251,8 +257,11 @@ func TestRapatEtape1EnvoieVersLaPlaneteLiee(t *testing.T) {
 	if j.lectures != 0 {
 		t.Error("la planète n'est pas lue avant que sa fenêtre soit ouverte")
 	}
-	// 6 min plus tard : 49 min restent, 10 % (20 min) -> avance 29 min : c'est bon.
-	avancerRapat(tache, j, 6*time.Minute)
+	if !tache.prochaine.After(tache.local()) || !strings.Contains(tache.message, "en attente du bon moment") {
+		t.Errorf("l'attente doit être mémorisée (prochain regard %v, message %q)", tache.prochaine, tache.message)
+	}
+	// 20 min plus tard : 35 min restent, 80 % (6 min) -> avance 29 min : c'est bon.
+	avancerRapat(tache, j, 20*time.Minute)
 	tache.prochaine = time.Time{}
 	tache.Controler()
 	if len(j.transports) != 1 {
@@ -262,8 +271,8 @@ func TestRapatEtape1EnvoieVersLaPlaneteLiee(t *testing.T) {
 	if e.de.ID != 2 || !MemeLune(e.vers, lune(3, 300, 8)) || e.vers.Type != ogame.PlanetType {
 		t.Errorf("envoi de %v vers %v", e.de, e.vers)
 	}
-	if e.vitesse != ogame.TenPercent {
-		t.Errorf("vitesse : %v", e.vitesse)
+	if e.vitesse != ogame.EightyPercent {
+		t.Errorf("vitesse : %v (jamais moins de 80 %%)", e.vitesse)
 	}
 	// 25 000 000 de ressources ne tiennent pas dans 100 cargos de 1 000 000 : le deutérium passe d'abord, puis le cristal.
 	if e.n != 25 || e.charge.Deuterium != 2_000_000-1000 || e.charge.Crystal != 3_000_000 || e.charge.Metal != 20_000_000 {
@@ -282,7 +291,7 @@ func TestRapatEtape1EnvoieVersLaPlaneteLiee(t *testing.T) {
 func TestRapatEtape1SousLeSeuilNeFaitRien(t *testing.T) {
 	tache, _, j := nouveauRapat()
 	j.stocks[2] = Stock{Cargos: 100, Capacite: capaciteCargo, Ressources: ogame.Resources{Metal: 5_000_000, Crystal: 99_000_000}}
-	avancerRapat(tache, j, 10*time.Minute)
+	avancerRapat(tache, j, 25*time.Minute)
 	tache.Controler()
 	if len(j.transports) != 0 {
 		t.Fatal("au seuil (et le cristal n'a pas de seuil) : rien ne part")
@@ -314,7 +323,7 @@ func TestRapatEtape1TropTardAttendLaBanqueSuivante(t *testing.T) {
 func TestRapatSansEmplacementLibre(t *testing.T) {
 	tache, _, j := nouveauRapat()
 	j.etat.Utilises = 9 // 10 au total, 1 à laisser libre
-	avancerRapat(tache, j, 10*time.Minute)
+	avancerRapat(tache, j, 25*time.Minute)
 	tache.Controler()
 	if len(j.transports) != 0 || !strings.Contains(tache.message, "sans emplacement") {
 		t.Fatalf("aucun envoi sans emplacement : %d %q", len(j.transports), tache.message)
@@ -464,7 +473,7 @@ func TestRapatSeuilIdentiquePourToutesLesPlanetes(t *testing.T) {
 	j.stocks[1] = Stock{Cargos: 10, Capacite: capaciteCargo, Ressources: ogame.Resources{Metal: 90_000_000, Crystal: 2_500_000, Deuterium: 50_000}}
 	j.stocks[2] = Stock{Cargos: 10, Capacite: capaciteCargo, Ressources: ogame.Resources{Metal: 90_000_000, Crystal: 3_000_000, Deuterium: 50_000}}
 	j.stocks[4] = Stock{Cargos: 10, Capacite: capaciteCargo, Ressources: ogame.Resources{Metal: 90_000_000, Crystal: 1_999_999, Deuterium: 50_000}}
-	avancerRapat(tache, j, 10*time.Minute)
+	avancerRapat(tache, j, 25*time.Minute)
 	tache.Controler()
 	var de []int
 	for _, e := range j.transports {
