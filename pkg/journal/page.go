@@ -27,9 +27,9 @@ const page = `<!doctype html>
 <!--HABILLAGE_BARRE-->
 <main class="cadre">
  <h1>Journal</h1>
- <p class="sub">Ce que fait le robot, ligne après ligne. Les mots de passe et les jetons sont masqués.</p>
+ <p class="sub">Ce que fait le robot, ligne après ligne : le plus récent en haut, le plus ancien en bas. Les mots de passe et les jetons sont masqués.</p>
  <div class="barre">
-  <label><input type="checkbox" id="suivre" checked> Suivre la fin</label>
+  <label><input type="checkbox" id="suivre" checked> Suivre le plus récent</label>
   <label><input type="checkbox" id="debug" checked> Détails (DEBU)</label>
   <input type="text" id="filtre" placeholder="Filtrer (texte)" aria-label="Filtrer le journal">
   <button id="vider" type="button">Vider</button>
@@ -56,17 +56,21 @@ function ligne(l){
 function tout(){
   const z = $('log'); z.textContent = '';
   const f = document.createDocumentFragment();
-  toutes.filter(visible).forEach(l => f.append(ligne(l)));
-  z.append(f); if ($('suivre').checked) z.scrollTop = z.scrollHeight;
+  toutes.filter(visible).reverse().forEach(l => f.append(ligne(l)));
+  z.append(f); if ($('suivre').checked) z.scrollTop = 0;
 }
 async function charger(){
   try {
     const j = await (await fetch('/journal/api?depuis=' + dernier)).json();
     if (j.lignes.length) {
       toutes = toutes.concat(j.lignes).slice(-MAX); dernier = j.dernier;
-      const z = $('log'); j.lignes.filter(visible).forEach(l => z.append(ligne(l)));
-      while (z.childElementCount > MAX) z.removeChild(z.firstChild);
-      if ($('suivre').checked) z.scrollTop = z.scrollHeight;
+      const z = $('log'), avant = z.scrollHeight;
+      const f = document.createDocumentFragment();
+      j.lignes.filter(visible).reverse().forEach(l => f.append(ligne(l)));
+      z.prepend(f);
+      while (z.childElementCount > MAX) z.removeChild(z.lastChild);
+      if ($('suivre').checked) z.scrollTop = 0;
+      else if (z.scrollTop > 0) z.scrollTop += z.scrollHeight - avant; // garde la ligne lue en place
     }
     $('etat').textContent = toutes.length + ' lignes gardées (les ' + MAX + ' dernières). Mise à jour toutes les 2 secondes.';
   } catch(_) { $('etat').textContent = 'Le service ne répond pas.'; }

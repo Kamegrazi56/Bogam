@@ -83,6 +83,9 @@ func TestRoutes(t *testing.T) {
 	if w := do("GET", "/journal", nil); !strings.Contains(w.Body.String(), "timeZone:'Europe/Paris'") {
 		t.Fatal("l'heure de chaque ligne doit être affichée à l'heure de Paris")
 	}
+	if w := do("GET", "/journal", nil); !strings.Contains(w.Body.String(), ".reverse().forEach") || !strings.Contains(w.Body.String(), "z.prepend(f)") {
+		t.Fatal("la page doit afficher le plus récent en haut (lignes inversées)")
+	}
 	var rep reponse
 	w := do("GET", "/journal/api?depuis=1", nil)
 	if err := json.Unmarshal(w.Body.Bytes(), &rep); err != nil || len(rep.Lignes) != 1 || rep.Dernier != 2 {
