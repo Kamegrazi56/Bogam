@@ -52,6 +52,8 @@ type Manager struct {
 	vue       bool          // la vue en direct est allumée (images envoyées) ; éteinte par défaut pour ménager le serveur
 	fichier   string        // où la vue est mémorisée (ecran.json, dans le dossier de données)
 	fini      chan struct{} // fermé quand le processus du navigateur en cours s'est arrêté
+	gpuMode   string        // auto, nvidia, intel ou logiciel (réglage BOGAM_GPU)
+	gpu       etatGPU       // carte retenue au dernier lancement
 }
 
 // New crée le gestionnaire. dataDir : dossier de données ; reprise peut être nil.
@@ -61,7 +63,8 @@ func New(dataDir string, reprise Reprise) *Manager {
 		bin = "chromium"
 	}
 	m := &Manager{dossier: filepath.Join(dataDir, "navigateur"), binaire: bin, urlDepart: urlLobby, reprise: reprise,
-		abonnes: map[chan []byte]struct{}{}, fichier: filepath.Join(dataDir, "ecran.json")}
+		abonnes: map[chan []byte]struct{}{}, fichier: filepath.Join(dataDir, "ecran.json"),
+		gpuMode: modeGPU(os.Getenv("BOGAM_GPU"))}
 	m.vue = lireVue(m.fichier)
 	return m
 }
@@ -168,18 +171,42 @@ func (m *Manager) demarrerLocked() error {
 	for _, f := range []string{"SingletonLock", "SingletonCookie", "SingletonSocket"} { // restes d'un arrêt brutal
 		_ = os.Remove(filepath.Join(m.dossier, f))
 	}
+	liste := candidats(m.gpuMode, nvidiaAttendue(), intelPossible())
+	etat := etatGPU{}
+	for i, c := range liste {
+		carte, err := m.lancerCandidatLocked(c)
+		if err == nil {
+			etat.Mode, etat.Carte, etat.Libelle = c.nom, carte, libelles[c.nom]
+			m.gpu = etat
+			break
+		}
+		if i == len(liste)-1 { // le processeur lui-même échoue : rien d'autre à essayer
+			m.gpu = etatGPU{Erreurs: etat.Erreurs}
+			return err
+		}
+		etat.Erreurs = append(etat.Erreurs, erreurCandidat(c, err.Error()))
+		m.nettoyerLocked()
+		if c.nom == modeNvidia && i+1 < len(liste) && liste[i+1].nom != modeNvidia {
+			if d := diagnosticNvidia(); d != "" {
+				etat.Erreurs = append(etat.Erreurs, "NVIDIA : "+d)
+			}
+		}
+	}
+	m.gpu.Erreurs = erreursUtiles(m.gpu)
+	return m.preparer(m.cdp)
+}
+
+// lancerCandidatLocked ouvre le navigateur avec un candidat et vérifie la carte réellement utilisée.
+// Rend la carte annoncée par le navigateur. Une erreur de lancement du programme lui-même (introuvable) n'est pas
+// propre à une carte : elle est rendue telle quelle.
+func (m *Manager) lancerCandidatLocked(c candidat) (string, error) {
 	port, err := portLibre()
 	if err != nil {
-		return errors.New("Aucun port libre pour le navigateur.")
+		return "", errors.New("Aucun port libre pour le navigateur.")
 	}
-	cmd := exec.Command(m.binaire,
-		"--headless=new", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--mute-audio",
-		"--no-first-run", "--no-default-browser-check", "--disable-features=Translate",
-		"--lang=fr-FR", fmt.Sprintf("--window-size=%d,%d", largeur, hauteur),
-		"--remote-debugging-address=127.0.0.1", fmt.Sprintf("--remote-debugging-port=%d", port),
-		"--user-data-dir="+m.dossier, "about:blank")
+	cmd := newCmd(m.binaire, c, port, m.dossier)
 	if err := cmd.Start(); err != nil {
-		return errors.New("Chromium ne démarre pas : " + err.Error())
+		return "", errors.New("Chromium ne démarre pas : " + err.Error())
 	}
 	m.cmd = cmd
 	fini := make(chan struct{})
@@ -195,18 +222,25 @@ func (m *Manager) demarrerLocked() error {
 	}()
 	wsURL, err := attendrePage(port)
 	if err != nil {
-		return err
+		return "", err
 	}
-	c, err := ouvrirCDP(context.Background(), wsURL, m.evenement)
+	cn, err := ouvrirCDP(context.Background(), wsURL, m.evenement)
 	if err != nil {
-		return errors.New("Connexion au navigateur impossible.")
+		return "", errors.New("Connexion au navigateur impossible.")
 	}
-	m.cdp = c
-	m.cp.Store(c)
-	if err := m.preparer(c); err != nil {
-		return err
+	m.cdp = cn
+	m.cp.Store(cn)
+	if c.nom == modeLogiciel {
+		return carteAnnoncee(cn), nil
 	}
-	return nil
+	carte := carteAnnoncee(cn)
+	if !carteValide(c, carte) {
+		if carte == "" {
+			carte = "aucune carte annoncée"
+		}
+		return "", fmt.Errorf("le navigateur n'utilise pas cette carte (il annonce « %s »)", carte)
+	}
+	return carte, nil
 }
 
 // attendrePage attend que le navigateur propose une page, et rend son adresse de pilotage.
@@ -396,15 +430,16 @@ func choisirJeton(cookies []cookie) string {
 }
 
 type statut struct {
-	Actif  bool   `json:"actif"`
-	Vue    bool   `json:"vue"`
-	Erreur string `json:"error,omitempty"`
+	Actif  bool    `json:"actif"`
+	Vue    bool    `json:"vue"`
+	Erreur string  `json:"error,omitempty"`
+	GPU    etatGPU `json:"gpu"`
 }
 
 func (m *Manager) statut() statut {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return statut{Actif: m.cdp != nil, Vue: m.vue, Erreur: m.erreur}
+	return statut{Actif: m.cdp != nil, Vue: m.vue, Erreur: m.erreur, GPU: m.gpu}
 }
 
 var upgrader = websocket.Upgrader{

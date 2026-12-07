@@ -8,11 +8,12 @@ COPY . .
 RUN CGO_ENABLED=0 go build -o /out/ogamed ./cmd/ogamed \
     && CGO_ENABLED=0 go build -o /out/ogamed-tbot ./cmd/ogamed-tbot
 
-# Étape 2 : image légère avec seulement le programme et les certificats.
+# Étape 2 : image légère avec seulement le programme, les certificats, Chromium et les pilotes de dessin Mesa (carte Intel).
 FROM debian:bookworm-slim
 LABEL org.opencontainers.image.source="https://github.com/Kamegrazi56/Bogam"
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates chromium fonts-liberation \
+        libegl1 libegl-mesa0 libgl1-mesa-dri mesa-vulkan-drivers libvulkan1 \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /out/ogamed /out/ogamed-tbot /usr/local/bin/
 
@@ -28,6 +29,10 @@ ENV OGAMED_HOST=0.0.0.0 \
 ENV BOGAM_DATA_DIR=/data
 # Navigateur de l'onglet Écran (page /ecran) : ouvert seulement à la demande ; son profil est dans /data/navigateur.
 ENV BOGAM_CHROMIUM=chromium
+# Carte graphique du navigateur : auto = NVIDIA, puis Intel en secours, puis processeur (voir docker-compose.yml).
+# « graphics » est nécessaire pour dessiner (EGL/Vulkan), pas seulement calculer ; le kit NVIDIA ajoute ses bibliothèques au lancement.
+ENV BOGAM_GPU=auto \
+    NVIDIA_DRIVER_CAPABILITIES=all
 RUN mkdir -p /data && chmod 700 /data
 VOLUME /data
 EXPOSE 1020

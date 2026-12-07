@@ -25,6 +25,17 @@ services:
       BOGAM_DISCORD_CHANNEL_ID: ${BOGAM_DISCORD_CHANNEL_ID:-}
       BOGAM_DISCORD_OWNER_ID: ${BOGAM_DISCORD_OWNER_ID:-}
       CORS_ENABLED: "true"
+    # Cartes graphiques du navigateur de l'onglet Écran (GRAZI-206) : essai de la NVIDIA, puis de l'Intel, puis du processeur.
+    # La carte retenue ou le message d'erreur de celle qui a échoué s'affiche sur la page Écran.
+    # NVIDIA : description CDI générée par le kit NVIDIA sur la machine (/var/run/cdi/nvidia.yaml).
+    # Intel : /dev/dri (périphériques de rendu) et groupe « render » de la machine (991).
+    # Si la machine n'a plus ce fichier CDI (pilote NVIDIA absent), Docker refuse de démarrer le conteneur : retirer la ligne
+    # nvidia.com/gpu=all pour démarrer sans la NVIDIA. Réglage BOGAM_GPU : auto (défaut), nvidia, intel ou logiciel.
+    devices:
+      - nvidia.com/gpu=all
+      - /dev/dri:/dev/dri
+    group_add:
+      - "991"
     ports:
       - "1020:1020"
     volumes:

@@ -32,3 +32,14 @@ Variables d'environnement à renseigner dans Portainer (jamais dans le dépôt) 
 L'image est publiée sur `ghcr.io/kamegrazi56/bogam` par le workflow GitHub Actions.
 
 La documentation d'origine est dans `README-ogame.mod.md` et `doc/`.
+
+## Carte graphique du navigateur (onglet Écran)
+
+Le navigateur de l'onglet Écran (Chromium, sans fenêtre) dessine avec une carte graphique plutôt qu'avec le processeur.
+
+- **Ordre d'essai** : NVIDIA, puis Intel en secours, puis le processeur en dernier recours. Le navigateur s'ouvre quoi qu'il arrive.
+- **Vérifié, pas supposé** : après chaque essai, Bogam demande au navigateur quelle carte il utilise vraiment. Si ce n'est pas la bonne, la carte est écartée.
+- **Page Écran** : une ligne « Dessin du navigateur : … » donne la carte retenue ; le message d'erreur de chaque carte écartée s'affiche dessous.
+- **Réglage** `BOGAM_GPU` : `auto` (défaut), `nvidia`, `intel` ou `logiciel` (processeur seul).
+- **Côté Docker** : `docker-compose.yml` donne au conteneur la NVIDIA (CDI `nvidia.com/gpu=all`) et l'Intel (`/dev/dri` + groupe `render`, 991 sur ce serveur). Si le fichier CDI de la NVIDIA disparaît de la machine, Docker refuse de démarrer : retirer alors la ligne `nvidia.com/gpu=all`.
+- Sans carte visible dans le conteneur (tests, développement) : un seul lancement, au processeur, comme avant.

@@ -14,6 +14,8 @@ const page = `<!doctype html>
  .commandes label.vue{display:inline-flex;align-items:center;gap:10px;min-height:44px;font-weight:550;font-size:.95rem;cursor:pointer;flex:1 1 320px}
  #boutons{display:flex;flex-wrap:wrap;gap:10px}
  #etat{margin:0 0 12px;font-size:.95rem;min-height:1.5em}
+ #gpu{margin:0 0 12px;font-size:.9rem;color:var(--doux)}
+ #gpu .ko{color:inherit;font-weight:550}
  #ecran{display:block;width:100%;height:auto;background:#070d19;border:1px solid var(--bord);border-radius:var(--rayon);outline:2px solid transparent;outline-offset:2px;cursor:default}
  #ecran:focus{outline-color:var(--clair)}
  #aide{margin-top:12px;max-width:80ch}
@@ -33,6 +35,7 @@ const page = `<!doctype html>
   </div>
  </div>
  <div id="etat" role="status"></div>
+ <div id="gpu" role="status" hidden></div>
  <canvas id="ecran" tabindex="0" width="1280" height="720" hidden></canvas>
  <small id="aide" hidden>Cliquez sur l'image pour donner la main au clavier. Le collage (Ctrl+V) est pris en compte.
  Une fois connecté dans le jeu, cliquez sur « Utiliser cette connexion pour le robot ».</small>
@@ -43,7 +46,16 @@ const toile = $('ecran'), ctx = toile.getContext('2d');
 let socket = null, ouvert = false, vue = false;
 const H = {'X-Bogam':'1'};
 function dire(t, c){ $('etat').textContent = t; $('etat').className = c || ''; }
-function montrer(actif, v){
+// Dessin du navigateur : carte retenue, et message d'erreur de chaque carte écartée (textContent : rien n'est interprété).
+function afficherGPU(g){
+  const z = $('gpu'); z.textContent = '';
+  if (!g || !g.mode) { z.hidden = true; return; }
+  z.append('Dessin du navigateur : ' + g.libelle + (g.carte && g.mode !== 'logiciel' ? ' (' + g.carte + ')' : '') + '.');
+  (g.erreurs || []).forEach(e => { const d = document.createElement('div'); d.className = 'ko'; d.textContent = 'Carte écartée – ' + e; z.append(d); });
+  z.hidden = false;
+}
+function montrer(actif, v, g){
+  afficherGPU(actif ? g : null);
   ouvert = actif; if (v !== undefined) { vue = v; $('vue').checked = v; }
   $('ouvrir').hidden = actif; $('fermer').hidden = !actif; $('reprendre').hidden = !actif;
   toile.hidden = !(actif && vue); $('aide').hidden = !(actif && vue);
@@ -66,13 +78,13 @@ function flux(){
     ctx.drawImage(img, 0, 0);
   };
   socket.onclose = async () => {
-    try { const s = await api('/ecran/api'); montrer(s.actif, s.vue); if (s.actif && s.vue) { dire('Flux interrompu, reconnexion…', 'att'); setTimeout(flux, 1500); } else if (s.actif) dire('Vue éteinte : le navigateur tourne sans afficher d\'images.'); else dire(s.error || 'Navigateur fermé.', s.error ? 'ko' : ''); }
+    try { const s = await api('/ecran/api'); montrer(s.actif, s.vue, s.gpu); if (s.actif && s.vue) { dire('Flux interrompu, reconnexion…', 'att'); setTimeout(flux, 1500); } else if (s.actif) dire('Vue éteinte : le navigateur tourne sans afficher d\'images.'); else dire(s.error || 'Navigateur fermé.', s.error ? 'ko' : ''); }
     catch(_) { dire('Le service ne répond pas.', 'ko'); }
   };
 }
 $('ouvrir').onclick = async () => {
   $('ouvrir').disabled = true; dire('Ouverture du navigateur…', 'att');
-  try { const s = await api('/ecran/api/demarrer', 'POST'); montrer(true, s.vue); if (s.vue) flux(); else dire('Navigateur ouvert, vue éteinte. Cochez « Vue en direct » pour le voir.'); }
+  try { const s = await api('/ecran/api/demarrer', 'POST'); montrer(true, s.vue, s.gpu); if (s.vue) flux(); else dire('Navigateur ouvert, vue éteinte. Cochez « Vue en direct » pour le voir.'); }
   catch(e){ dire(e.message, 'ko'); }
   $('ouvrir').disabled = false;
 };
@@ -102,12 +114,12 @@ $('vue').onchange = async () => {
   const voulue = $('vue').checked; $('vue').disabled = true;
   try {
     const s = await api('/ecran/api/vue', 'POST', {vue: voulue});
-    montrer(s.actif, s.vue);
+    montrer(s.actif, s.vue, s.gpu);
     if (s.actif && s.vue) { flux(); } else { if (socket) socket.close(); dire(s.actif ? 'Vue éteinte : le navigateur tourne sans afficher d\'images.' : (s.vue ? 'Vue allumée : elle s\'affichera à l\'ouverture du navigateur.' : 'Vue éteinte.')); }
   } catch(e){ $('vue').checked = !voulue; dire(e.message, 'ko'); }
   $('vue').disabled = false;
 };
-(async () => { try { const s = await api('/ecran/api'); montrer(s.actif, s.vue); if (s.actif && s.vue) flux(); else if (s.actif) dire('Vue éteinte : le navigateur tourne sans afficher d\'images.'); else dire(s.error || '', s.error ? 'ko' : ''); } catch(_) {} })();
+(async () => { try { const s = await api('/ecran/api'); montrer(s.actif, s.vue, s.gpu); if (s.actif && s.vue) flux(); else if (s.actif) dire('Vue éteinte : le navigateur tourne sans afficher d\'images.'); else dire(s.error || '', s.error ? 'ko' : ''); } catch(_) {} })();
 </script>
 </body>
 </html>`
