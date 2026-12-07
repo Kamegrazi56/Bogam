@@ -50,13 +50,17 @@ func Barre(courante string) string {
 		b.WriteString(`><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">` + o.icone + `</svg><span>` + o.nom + `</span></a>`)
 	}
 	b.WriteString(`</nav>`)
+	b.WriteString(`<div class="droite">`)
+	b.WriteString(`<button id="onoff" type="button" class="onoff" aria-pressed="true" title="Mettre le robot sur Off (pause) ou sur On" disabled><i aria-hidden="true"></i><span>On / Off…</span></button>`)
 	b.WriteString(`<a id="robot" class="robot" href="/compte" role="status" title="État de la connexion du robot"><i aria-hidden="true"></i><span>Robot…</span></a>`)
+	b.WriteString(`</div>`)
 	b.WriteString(`</header>`)
 	b.WriteString(script)
 	return b.String()
 }
 
-// script lit l'état de la connexion (page /compte, lecture seule) et le montre dans la barre.
+// script lit l'état de la connexion (page /compte, lecture seule) et celui du bouton On/Off (page
+// /pause/api) et les montre dans la barre ; un clic sur On/Off met le robot en pause ou le relance.
 const script = `<script>
 (function(){
  var r = document.getElementById('robot'); if (!r) return;
@@ -69,6 +73,34 @@ const script = `<script>
   }).catch(function(){ t.textContent = 'Service injoignable'; r.className = 'robot ko'; });
  }
  maj(); setInterval(maj, 8000);
+
+ var o = document.getElementById('onoff'); if (!o) return;
+ var ot = o.querySelector('span'), enPause = false, occupe = false;
+ function montrer(s){
+  enPause = !!s.enPause;
+  o.className = 'onoff ' + (enPause ? 'arret' : 'marche');
+  o.setAttribute('aria-pressed', enPause ? 'false' : 'true');
+  ot.textContent = enPause ? 'Bot : Off' : 'Bot : On';
+  var fin = s.fin ? new Date(s.fin) : null;
+  o.title = enPause
+   ? (fin ? 'Le robot est en pause jusqu’à ' + fin.toLocaleTimeString('fr-FR', {hour:'2-digit', minute:'2-digit'}) + '. Cliquer pour le relancer.' : 'Le robot est en pause. Cliquer pour le relancer.')
+   : 'Le robot travaille. Cliquer pour le mettre en pause.';
+  o.disabled = occupe;
+ }
+ function erreur(){ ot.textContent = 'Bot : ?'; o.className = 'onoff ko'; o.title = 'État du robot illisible'; o.disabled = true; }
+ function lire(){
+  if (occupe) return;
+  fetch('/pause/api', {cache:'no-store'}).then(function(x){ if (!x.ok) throw 0; return x.json(); }).then(montrer).catch(erreur);
+ }
+ o.addEventListener('click', function(){
+  if (occupe) return;
+  occupe = true; o.disabled = true;
+  fetch('/pause/api', {method:'POST', headers:{'Content-Type':'application/json','X-Bogam':'1'}, body:JSON.stringify({enPause: !enPause})})
+   .then(function(x){ if (!x.ok) throw 0; return x.json(); })
+   .then(function(s){ occupe = false; montrer(s); })
+   .catch(function(){ occupe = false; lire(); });
+ });
+ lire(); setInterval(lire, 8000);
 })();
 </script>`
 
@@ -78,7 +110,7 @@ const css = `
   --texte:#e9eff9;--doux:#a3b5d0;--discret:#7d90ad;
   --bleu:#2f6fe0;--bleu-vif:#4f8ef7;--clair:#8dbaff;--bleu-fond:#182c52;
   --vert:#52d38e;--rouge:#ff8a8a;--ambre:#f3c96b;
-  --rayon:14px;--rayon-s:10px;
+  --rayon:14px;--rayon-s:10px;--forme-haut:10px;
   --ombre:0 1px 0 rgba(255,255,255,.04) inset,0 10px 30px rgba(2,6,16,.35);
   --police:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
   --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
@@ -104,21 +136,29 @@ const css = `
   background:rgba(13,22,38,.88);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--bord)}
  .marque{display:flex;align-items:center;gap:10px;color:var(--texte);text-decoration:none;font-weight:750;font-size:1.2rem;letter-spacing:.01em;flex:none}
  .onglets{display:flex;gap:4px;flex:1 1 auto;min-width:0}
- .onglets a{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border-radius:var(--rayon-s);
+ .onglets a{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border-radius:var(--forme-haut);border:1px solid transparent;
   color:var(--doux);text-decoration:none;font-size:.95rem;font-weight:550;white-space:nowrap;transition:background-color .18s ease-out,color .18s ease-out}
  .onglets a:hover{background:var(--carte2);color:var(--texte)}
  .onglets a.cur{background:var(--bleu-fond);color:var(--clair);box-shadow:0 0 0 1px #2a4a85 inset}
- .robot{display:inline-flex;align-items:center;gap:9px;min-height:44px;padding:0 14px;border-radius:999px;flex:none;
-  border:1px solid var(--bord);background:var(--carte);color:var(--doux);font-size:.875rem;font-weight:550;text-decoration:none}
- .robot:hover{border-color:var(--bord-fort);color:var(--texte)}
- .robot i{width:9px;height:9px;border-radius:50%;background:var(--discret);flex:none}
+ .droite{display:flex;align-items:center;gap:8px;flex:none}
+ /* Bouton On/Off et bulle d'état : même forme que les onglets (même hauteur, même arrondi, même bordure) */
+ .haut .robot,.haut .onoff{display:inline-flex;align-items:center;gap:9px;min-height:44px;padding:0 14px;border-radius:var(--forme-haut);flex:none;
+  border:1px solid var(--bord);background:var(--carte);color:var(--doux);font-size:.875rem;font-weight:550;text-decoration:none;line-height:1.2}
+ .haut .robot:hover,.haut .onoff:hover:not(:disabled){border-color:var(--bord-fort);color:var(--texte);background:var(--carte)}
+ .haut .onoff{cursor:pointer}
+ .haut .onoff:disabled{opacity:1;cursor:wait}
+ .robot i,.onoff i{width:9px;height:9px;border-radius:50%;background:var(--discret);flex:none}
+ .onoff.marche i{background:var(--vert);box-shadow:0 0 0 4px rgba(82,211,142,.16)}
+ .onoff.arret i{background:var(--ambre);box-shadow:0 0 0 4px rgba(243,201,107,.14)}
+ .onoff.ko i{background:var(--rouge);box-shadow:0 0 0 4px rgba(255,138,138,.14)}
+ .onoff.marche{color:#c9f2dc}.onoff.arret{color:#f6dfae}.onoff.ko{color:#ffc4c4}
  .robot.ok i{background:var(--vert);box-shadow:0 0 0 4px rgba(82,211,142,.16)}
  .robot.att i{background:var(--ambre);box-shadow:0 0 0 4px rgba(243,201,107,.14)}
  .robot.ko i{background:var(--rouge);box-shadow:0 0 0 4px rgba(255,138,138,.14)}
  .robot.ok{color:#c9f2dc}.robot.att{color:#f6dfae}.robot.ko{color:#ffc4c4}
  @media(max-width:860px){
   .haut{flex-wrap:wrap;gap:6px 12px;padding:10px 16px}
-  .marque{order:1}.robot{order:2;margin-left:auto}
+  .marque{order:1}.droite{order:2;margin-left:auto}
   .onglets{order:3;flex:1 1 100%;overflow-x:auto;padding-bottom:2px;scrollbar-width:none}
   .onglets::-webkit-scrollbar{display:none}
   h1{font-size:1.5rem}

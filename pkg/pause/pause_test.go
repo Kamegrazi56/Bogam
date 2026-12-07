@@ -1,10 +1,15 @@
 package pause
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/labstack/echo/v4"
 )
 
 func TestPauseSauvegardeEtRelit(t *testing.T) {
@@ -147,5 +152,42 @@ func TestOuDortSuitLaFinDeLaPause(t *testing.T) {
 	now = now.Add(time.Minute)
 	if f() {
 		t.Fatal("les tâches repartent à la fin de la durée")
+	}
+}
+
+func TestRoutesBoutonBandeau(t *testing.T) {
+	p := New(t.TempDir())
+	e := echo.New()
+	p.Routes(e)
+	do := func(methode, corps string, entetes map[string]string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(methode, "/pause/api", strings.NewReader(corps))
+		for k, v := range entetes {
+			r.Header.Set(k, v)
+		}
+		w := httptest.NewRecorder()
+		e.ServeHTTP(w, r)
+		return w
+	}
+	ok := map[string]string{"X-Bogam": "1"}
+	if w := do("GET", "", nil); w.Code != 200 || !strings.Contains(w.Body.String(), `"enPause":false`) {
+		t.Fatalf("GET au départ : %d %s", w.Code, w.Body)
+	}
+	if w := do("POST", `{"enPause":true}`, nil); w.Code != http.StatusForbidden || p.EnPause() {
+		t.Fatalf("sans X-Bogam le POST doit être refusé : %d", w.Code)
+	}
+	if w := do("POST", `n'importe quoi`, ok); w.Code != http.StatusBadRequest {
+		t.Fatalf("données illisibles : %d", w.Code)
+	}
+	if w := do("POST", `{}`, ok); w.Code != http.StatusBadRequest || p.EnPause() {
+		t.Fatalf("sans enPause : %d", w.Code)
+	}
+	if w := do("POST", `{"enPause":true}`, ok); w.Code != 200 || !p.EnPause() || !strings.Contains(w.Body.String(), `"enPause":true`) {
+		t.Fatalf("mise en pause : %d %s", w.Code, w.Body)
+	}
+	if _, _, par := p.Etat(); par != "Bandeau" {
+		t.Fatalf("la pause doit noter son origine, reçu %q", par)
+	}
+	if w := do("POST", `{"enPause":false}`, ok); w.Code != 200 || p.EnPause() {
+		t.Fatalf("reprise : %d", w.Code)
 	}
 }

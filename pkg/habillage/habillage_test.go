@@ -36,3 +36,20 @@ func TestPasDAccentGraveDansLeStyleEtLaBarre(t *testing.T) {
 		t.Fatal("accent grave interdit : ces textes sont inclus dans des pages écrites entre accents graves")
 	}
 }
+
+func TestBarreAUnBoutonOnOffDeLaMemeForme(t *testing.T) {
+	b := Barre("/jeu")
+	if !strings.Contains(b, `id="onoff"`) || !strings.Contains(b, "/pause/api") {
+		t.Fatal("la barre doit avoir le bouton On/Off relié à /pause/api")
+	}
+	// Onglets, bouton On/Off et bulle d'état partagent le même arrondi (--forme-haut) : aucune forme à part.
+	if strings.Contains(css, "border-radius:999px") {
+		t.Fatal("la bulle d'état ne doit plus avoir sa propre forme (pilule)")
+	}
+	if n := strings.Count(css, "border-radius:var(--forme-haut)"); n != 2 {
+		t.Fatalf("onglets et bulles/bouton doivent utiliser --forme-haut, trouvé %d règles", n)
+	}
+	if strings.Contains(css, ".onoff.on") || strings.Contains(css, ".onoff.off") {
+		t.Fatal("les classes on/off entrent en conflit avec button.on du style commun")
+	}
+}
