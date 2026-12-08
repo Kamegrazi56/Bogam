@@ -17,6 +17,12 @@
 //   - une technologie de forme de vie ajoute son bonus par niveau (bonus actuel / niveau) à la
 //     production de toutes les planètes (le bonus est global).
 //
+// Les coûts ne sont PAS lus dans le jeu : ils viennent de la formule du jeu (bibliothèque ogame).
+// Comparée au jeu sur une planète réelle (08/12/2026), elle est exacte au chiffre près pour les mines
+// et les bâtiments de forme de vie ; pour les recherches, le jeu demande moins : 95 % de la formule
+// pour les recherches de forme de vie, 91,35 % pour le Plasma (réductions de forme de vie). Ces
+// recherches sont donc légèrement surestimées, ce que la page dit (voir NoteRecherche).
+//
 // Ce qui n'est pas pris en compte (dit sur la page) : l'énergie consommée en plus, la limite des
 // foreuses qui monte avec les mines, les bâtiments de forme de vie qui améliorent le bonus
 // technologique (effet indirect), les technologies jamais montées (effet inconnu), et la
@@ -73,8 +79,6 @@ type Jeu interface {
 	Planetes() ([]Planete, error)
 	Production(id ogame.CelestialID) (wrapper.ProductionPlanete, error)
 	BonusTechs() ([]wrapper.BonusTech, error)
-	// Cout donne le prix de la prochaine amélioration de id sur la planète.
-	Cout(planete ogame.CelestialID, id ogame.ID) (ogame.Resources, error)
 }
 
 // Ligne est une amélioration classée.
@@ -250,14 +254,11 @@ func Analyser(jeu Jeu, par Parametres, progres Progres) (Resultat, error) {
 	candidats = append(candidats, ct...)
 	res.NonClasses = append(res.NonClasses, nt...)
 
-	total += len(candidats)
-	progres("Lecture des coûts", faites, total)
+	progres("Calcul des coûts", faites, total)
 	for _, c := range candidats {
-		cout, err := jeu.Cout(c.planete.ID, c.ligne.ID)
-		res.Appels++
-		avance(c.ligne.Nom + " – " + nomPlanete(c.planete.Planete))
+		cout, err := coutFormule(c.ligne.ID, c.ligne.Niveau)
 		if err != nil {
-			res.NonClasses = append(res.NonClasses, NonClasse{Nom: c.ligne.Nom, PlaneteNom: nomPlanete(c.planete.Planete), Raison: "coût illisible : " + err.Error()})
+			res.NonClasses = append(res.NonClasses, NonClasse{Nom: c.ligne.Nom, PlaneteNom: nomPlanete(c.planete.Planete), Raison: err.Error()})
 			continue
 		}
 		l := c.ligne
@@ -274,10 +275,24 @@ func Analyser(jeu Jeu, par Parametres, progres Progres) (Resultat, error) {
 		res.Lignes = append(res.Lignes, l)
 	}
 	sort.SliceStable(res.Lignes, func(i, j int) bool { return res.Lignes[i].Amortissement < res.Lignes[j].Amortissement })
+	avance("Classement")
 	return res, nil
 }
 
-// candidat : une amélioration dont on connaît le gain mais pas encore le coût.
+// NoteRecherche est dite sur chaque recherche : sa formule ne connaît pas la réduction de coût du jeu.
+const NoteRecherche = "Coût calculé par la formule : le jeu demande un peu moins (environ 5 % pour une recherche de forme de vie, environ 9 % pour le Plasma), le temps d'amortissement est donc légèrement surestimé."
+
+// coutFormule donne le prix du niveau suivant par la formule du jeu (bibliothèque ogame), sans
+// réduction de forme de vie : exact pour les mines et les bâtiments de forme de vie.
+func coutFormule(id ogame.ID, niveau int64) (ogame.Resources, error) {
+	o := ogame.Objs.ByID(id)
+	if o == nil {
+		return ogame.Resources{}, fmt.Errorf("formule de coût inconnue pour l'identifiant %d", int64(id))
+	}
+	return o.GetPrice(niveau+1, ogame.LfBonuses{}), nil
+}
+
+// candidat : une amélioration dont on connaît le gain ; son coût est calculé ensuite.
 type candidat struct {
 	planete *planeteCalc
 	ligne   Ligne
@@ -348,7 +363,7 @@ func candidatPlasma(planetes []*planeteCalc) ([]candidat, []NonClasse) {
 	return []candidat{{planete: planetes[0], gainH: gain, ligne: Ligne{
 		Type: "plasma", Planete: planetes[0].ID, PlaneteNom: "Toutes (recherche)", ID: ogame.PlasmaTechnologyID,
 		Nom: nomLigne(planetes[0], ogame.PlasmaTechnologyID, "Technologie Plasma"), Niveau: niveau,
-		Note: "Le coût peut varier selon la planète qui lance la recherche.",
+		Note: NoteRecherche,
 	}}}, nil
 }
 
@@ -462,7 +477,7 @@ func candidatsTechsLf(planetes []*planeteCalc, techs []wrapper.BonusTech, sommeM
 			c = &candidat{planete: p, ligne: Ligne{
 				Type: "tech_lf", Planete: p.ID, PlaneteNom: nomPlanete(p.Planete), Coord: coordTexte(p.Coord),
 				ID: t.ID, Nom: t.Nom, Niveau: t.Niveau,
-				Note: "Effet supposé proportionnel au niveau ; bonus global, il joue sur toutes les planètes.",
+				Note: "Effet supposé proportionnel au niveau ; bonus global, il joue sur toutes les planètes. " + NoteRecherche,
 			}}
 			groupes[cle2] = c
 			ordre = append(ordre, cle2)

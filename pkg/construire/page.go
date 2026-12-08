@@ -37,7 +37,7 @@ const page = `<!doctype html>
 <!--HABILLAGE_BARRE-->
 <main class="cadre">
  <h1>Construire</h1>
- <p class="sub">Ce qui rapporte le plus pour ce que ça coûte : mines, Plasma, bâtiments et recherches de forme de vie, classés par temps d'amortissement. Cette page ne lance rien dans le jeu : elle lit vos planètes et affiche une liste.</p>
+ <p class="sub">Ce qui rapporte le plus pour ce que ça coûte : mines, Plasma, bâtiments et recherches de forme de vie, classés par temps d'amortissement. Cette page ne lance rien dans le jeu : elle lit vos planètes (une page de production par planète) et affiche une liste.</p>
 
  <div class="panneau">
   <form id="f" autocomplete="off">
@@ -76,6 +76,7 @@ const page = `<!doctype html>
    <li>Les recherches ou bâtiments de forme de vie jamais montés : le jeu n'affiche pas leur effet.</li>
    <li>Pour la forme de vie, l'effet par niveau est mesuré sur le niveau actuel et supposé proportionnel au niveau.</li>
    <li>La population demandée par les bâtiments de forme de vie, et la durée de construction.</li>
+   <li>Les coûts viennent de la formule du jeu, pas d'une lecture du jeu : exacts pour les mines et les bâtiments de forme de vie, mais les recherches sont surestimées (environ 5 % pour la forme de vie, environ 9 % pour le Plasma). Leur temps d'amortissement est donc légèrement trop long.</li>
    <li>L'Astrophysique et les expéditions (pas dans cette version).</li>
   </ul>
  </details>

@@ -3,6 +3,7 @@ package construire
 import (
 	"errors"
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/alaingilbert/ogame/pkg/ogame"
@@ -16,25 +17,20 @@ type jeuFaux struct {
 	prodErr  map[ogame.CelestialID]error
 	techs    []wrapper.BonusTech
 	techsErr error
-	couts    map[ogame.ID]ogame.Resources
-	coutErr  map[ogame.ID]error
-	appels   []ogame.ID
+	lectures int // nombre de lectures du jeu (pages de production + bonus)
 }
 
 func (j *jeuFaux) Planetes() ([]Planete, error) { return j.planetes, nil }
 func (j *jeuFaux) Production(id ogame.CelestialID) (wrapper.ProductionPlanete, error) {
+	j.lectures++
 	if err := j.prodErr[id]; err != nil {
 		return wrapper.ProductionPlanete{}, err
 	}
 	return j.prod[id], nil
 }
-func (j *jeuFaux) BonusTechs() ([]wrapper.BonusTech, error) { return j.techs, j.techsErr }
-func (j *jeuFaux) Cout(_ ogame.CelestialID, id ogame.ID) (ogame.Resources, error) {
-	j.appels = append(j.appels, id)
-	if err := j.coutErr[id]; err != nil {
-		return ogame.Resources{}, err
-	}
-	return j.couts[id], nil
+func (j *jeuFaux) BonusTechs() ([]wrapper.BonusTech, error) {
+	j.lectures++
+	return j.techs, j.techsErr
 }
 
 func palier(id ogame.ID, nom string, niveau int64, m, c, d float64) wrapper.LigneProduction {
@@ -70,11 +66,6 @@ func jeuDeBase() *jeuFaux {
 			{Planete: 1, Ressource: "metal", Case: 2, Niveau: 18, ID: 11202, Nom: "Extracteurs", Total: 0.0180},
 			{Planete: 2, Ressource: "metal", Case: 2, Niveau: 18, ID: 11202, Nom: "Extracteurs", Total: 0.0180},
 		},
-		couts: map[ogame.ID]ogame.Resources{
-			ogame.MetalMineID: {Metal: 1000, Crystal: 200}, ogame.DeuteriumSynthesizerID: {Metal: 500, Crystal: 100, Deuterium: 50},
-			ogame.PlasmaTechnologyID: {Metal: 6000, Crystal: 3000, Deuterium: 1000}, 13110: {Metal: 4000}, 11202: {Metal: 9000},
-		},
-		coutErr: map[ogame.ID]error{},
 	}
 }
 
@@ -105,7 +96,8 @@ func TestAnalyserGains(t *testing.T) {
 	if !proche(m.GainJourM, 24*gainH) || m.GainJourC != 0 || m.GainJourD != 0 {
 		t.Errorf("gain de la mine : %+v (attendu %.4f par jour)", m, 24*gainH)
 	}
-	if m.CoutEq != 1000+200*1.5 || !proche(m.Amortissement, m.CoutEq/(24*gainH)) {
+	prix, _ := coutFormule(ogame.MetalMineID, 10) // niveau 11 : 3 459 de métal, 864 de cristal
+	if prix.Metal != 3459 || prix.Crystal != 864 || !proche(m.CoutEq, float64(prix.Metal)+float64(prix.Crystal)*1.5) || !proche(m.Amortissement, m.CoutEq/(24*gainH)) {
 		t.Errorf("coût / amortissement : %+v", m)
 	}
 	if m.Niveau != 10 || m.Nom != "Mine de métal" || m.PlaneteNom != "A" {
@@ -181,7 +173,7 @@ func TestAnalyserTauxChangentLeClassement(t *testing.T) {
 	}
 	a, _ := trouver(r1, "mine", 1, ogame.MetalMineID)
 	b, _ := trouver(r2, "mine", 1, ogame.MetalMineID)
-	if a.CoutEq != 1300 || b.CoutEq != 1600 {
+	if !proche(a.CoutEq, 3459+864*1.5) || !proche(b.CoutEq, 3459+864*3) {
 		t.Errorf("coût en équivalent métal : %v puis %v", a.CoutEq, b.CoutEq)
 	}
 	if err := (Parametres{TauxMetal: 3, TauxCristal: 0, TauxDeuterium: 1}).Valider(); err == nil {
@@ -194,7 +186,6 @@ func TestAnalyserTauxChangentLeClassement(t *testing.T) {
 
 func TestAnalyserErreursPartielles(t *testing.T) {
 	j := jeuDeBase()
-	j.coutErr[ogame.MetalMineID] = errors.New("le jeu ne répond pas")
 	j.prodErr = map[ogame.CelestialID]error{2: errors.New("page illisible")}
 	j.techsErr = errors.New("bonus illisibles")
 	res, err := Analyser(j, ParDefaut(), nil)
@@ -204,9 +195,6 @@ func TestAnalyserErreursPartielles(t *testing.T) {
 	if res.Planetes != 1 {
 		t.Errorf("une planète illisible ne doit pas empêcher le reste : %d planète(s)", res.Planetes)
 	}
-	if _, ok := trouver(res, "mine", 1, ogame.MetalMineID); ok {
-		t.Error("une mine dont le coût est illisible ne doit pas être classée")
-	}
 	if _, ok := trouver(res, "mine", 1, ogame.DeuteriumSynthesizerID); !ok {
 		t.Error("les autres lignes doivent rester classées")
 	}
@@ -214,7 +202,7 @@ func TestAnalyserErreursPartielles(t *testing.T) {
 	for _, n := range res.NonClasses {
 		raisons += n.Raison + " | "
 	}
-	for _, attendu := range []string{"le jeu ne répond pas", "page illisible", "bonus illisibles"} {
+	for _, attendu := range []string{"page illisible", "bonus illisibles"} {
 		if !contient(raisons, attendu) {
 			t.Errorf("la raison %q doit être dite : %s", attendu, raisons)
 		}
@@ -258,8 +246,9 @@ func TestAnalyserNeLanceRien(t *testing.T) {
 	if _, err := Analyser(j, ParDefaut(), func(string, int, int) {}); err != nil {
 		t.Fatal(err)
 	}
-	if len(j.appels) == 0 {
-		t.Error("les coûts doivent être lus")
+	// Une page de production par planète (2) et la page des bonus : 3 lectures, jamais une par amélioration.
+	if j.lectures != 3 {
+		t.Errorf("%d lectures du jeu, 3 attendues", j.lectures)
 	}
 }
 
@@ -269,5 +258,71 @@ func TestCoordTexte(t *testing.T) {
 	}
 	if got := coordTexte(ogame.Coordinate{}); got != "" {
 		t.Errorf("coordonnées vides : %q", got)
+	}
+}
+
+// Chiffres relevés dans le vrai jeu le 08/12/2026 sur une planète (prix du niveau suivant) : la formule
+// est exacte pour les mines et les bâtiments de forme de vie ; pour les recherches, le jeu demande
+// moins (95 % pour la forme de vie, 91,35 % pour le Plasma).
+func TestCoutFormuleCommeLeJeu(t *testing.T) {
+	for _, c := range []struct {
+		nom              string
+		id               ogame.ID
+		niveau           int64
+		m, c, d          int64
+		partDuJeu        float64 // part de la formule que le jeu demande réellement
+		jeuM, jeuC, jeuD int64
+	}{
+		{"mine de métal 47→48", ogame.MetalMineID, 47, 11335493337, 2833873334, 0, 1, 11335493337, 2833873334, 0},
+		{"mine de cristal 39→40", ogame.CrystalMineID, 39, 4384504911, 2192252455, 0, 1, 4384504911, 2192252455, 0},
+		{"mine de deutérium 44→45", ogame.DeuteriumSynthesizerID, 44, 12594992596, 4198330865, 0, 1, 12594992596, 4198330865, 0},
+		{"bâtiment de forme de vie 13110 14→15", 13110, 14, 437893890, 175157556, 87578778, 1, 437893890, 175157556, 87578778},
+		{"recherche de forme de vie 11202 18→19", 11202, 18, 196559620, 280799457, 140399728, 0.95, 186731639, 266759484, 133379742},
+		{"Plasma 22→23", ogame.PlasmaTechnologyID, 22, 8388608000, 16777216000, 4194304000, 0.9135, 7663228289, 15326456578, 3831614144},
+	} {
+		got, err := coutFormule(c.id, c.niveau)
+		if err != nil {
+			t.Fatal(c.nom, err)
+		}
+		if got.Metal != c.m || got.Crystal != c.c || got.Deuterium != c.d {
+			t.Errorf("%s : formule %+v, attendu %d / %d / %d", c.nom, got, c.m, c.c, c.d)
+		}
+		// Écart avec le jeu : nul pour les mines et bâtiments, sinon la part annoncée (à 0,01 % près).
+		if c.partDuJeu == 1 && (got.Metal != c.jeuM || got.Crystal != c.jeuC || got.Deuterium != c.jeuD) {
+			t.Errorf("%s : la formule doit être identique au jeu", c.nom)
+		}
+		if c.partDuJeu != 1 && math.Abs(float64(c.jeuM)/float64(got.Metal)-c.partDuJeu) > 0.0001 {
+			t.Errorf("%s : le jeu demande %.4f de la formule, %.4f annoncé", c.nom, float64(c.jeuM)/float64(got.Metal), c.partDuJeu)
+		}
+	}
+	if _, err := coutFormule(ogame.ID(99999), 1); err == nil {
+		t.Error("un identifiant inconnu doit être signalé")
+	}
+}
+
+func TestRecherchesPortentLaMention(t *testing.T) {
+	res, err := Analyser(jeuDeBase(), ParDefaut(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vus := map[string]bool{}
+	for _, l := range res.Lignes {
+		avec := strings.Contains(l.Note, "légèrement surestimé")
+		switch l.Type {
+		case "plasma", "tech_lf":
+			if !avec {
+				t.Errorf("%s : la mention de surestimation manque", l.Type)
+			}
+		default:
+			if avec {
+				t.Errorf("%s : coût exact, pas de mention attendue", l.Type)
+			}
+		}
+		vus[l.Type] = true
+	}
+	for _, typ := range []string{"mine", "plasma", "batiment_lf", "tech_lf"} {
+		if !vus[typ] {
+			t.Errorf("type %s absent du classement", typ)
+		}
 	}
 }

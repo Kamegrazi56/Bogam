@@ -28,12 +28,3 @@ func (j JeuOgame) Production(id ogame.CelestialID) (wrapper.ProductionPlanete, e
 func (j JeuOgame) BonusTechs() ([]wrapper.BonusTech, error) {
 	return j.Bot.GetBonusTechsRessources()
 }
-
-// Cout lit dans le jeu le prix de la prochaine amélioration (la population demandée n'est pas comptée).
-func (j JeuOgame) Cout(planete ogame.CelestialID, id ogame.ID) (ogame.Resources, error) {
-	d, err := j.Bot.TechnologyDetails(planete, id)
-	if err != nil {
-		return ogame.Resources{}, err
-	}
-	return d.Price, nil
-}
