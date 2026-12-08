@@ -9,6 +9,7 @@ import (
 	"github.com/alaingilbert/ogame/pkg/centrecontrole"
 	"github.com/alaingilbert/ogame/pkg/colonisation"
 	"github.com/alaingilbert/ogame/pkg/compte"
+	"github.com/alaingilbert/ogame/pkg/construire"
 	"github.com/alaingilbert/ogame/pkg/debris"
 	"github.com/alaingilbert/ogame/pkg/decouverte"
 	"github.com/alaingilbert/ogame/pkg/defense"
@@ -378,6 +379,18 @@ func start(ctx context.Context, c *cli.Command) error {
 	}, auRepos)
 	centre.Routes(e)
 	go centre.Lancer(ctx.Done())
+	// Page Construire : classe les améliorations par temps d'amortissement. Lecture seule, rien n'est
+	// lancé dans le jeu ; le calcul ne démarre que sur clic.
+	quoiConstruire := construire.New(compte.DossierDonnees(), func() construire.Jeu {
+		if b := comptes.Bot(); b != nil {
+			return construire.JeuOgame{Bot: b}
+		}
+		return nil
+	})
+	if err := quoiConstruire.Charger(); err != nil {
+		log.Println("Réglages de la page Construire illisibles, valeurs par défaut :", err)
+	}
+	quoiConstruire.Routes(e)
 	// Tâche Formes de vie : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas allumé ;
 	// ne lance rien pendant le sommeil du robot.
 	formes := formesdevie.New(reglages, func() formesdevie.Jeu {

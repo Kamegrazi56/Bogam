@@ -32,6 +32,7 @@ var onglets = []onglet{
 	{"/compte", "Compte", `<circle cx="12" cy="8" r="3.6"/><path d="M5 20c.6-3.6 3.5-5.4 7-5.4s6.4 1.8 7 5.4"/>`},
 	{"/ecran", "Écran", `<rect x="3" y="4.5" width="18" height="12" rx="2.2"/><path d="M8.5 20h7M12 16.5V20"/>`},
 	{"/jeu", "Jeu", `<circle cx="12" cy="12" r="4.4"/><path d="M3.2 14.2c-.9-2.7 3.4-6.4 9.8-7.6M20.8 9.8c.9 2.7-3.4 6.4-9.8 7.6"/>`},
+	{"/construire", "Construire", `<path d="M5 20v-6M12 20V8M19 20V4"/>`},
 	{"/journal", "Journal", `<path d="M5 6.5h14M5 12h14M5 17.5h8.5"/>`},
 	{"/reglage", "Réglage", `<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>`},
 }

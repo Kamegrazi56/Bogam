@@ -302,7 +302,7 @@ func (m *Manager) Middleware() echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
 			p := c.Request().URL.Path
-			if p == "/compte" || strings.HasPrefix(p, "/compte/") || p == "/ecran" || strings.HasPrefix(p, "/ecran/") || p == "/jeu" || strings.HasPrefix(p, "/jeu/") || p == "/journal" || strings.HasPrefix(p, "/journal/") || p == "/reglage" || strings.HasPrefix(p, "/reglage/") {
+			if p == "/compte" || strings.HasPrefix(p, "/compte/") || p == "/ecran" || strings.HasPrefix(p, "/ecran/") || p == "/jeu" || strings.HasPrefix(p, "/jeu/") || p == "/journal" || strings.HasPrefix(p, "/journal/") || p == "/construire" || strings.HasPrefix(p, "/construire/") || p == "/reglage" || strings.HasPrefix(p, "/reglage/") {
 				return next(c)
 			}
 			if b := m.Bot(); b != nil {

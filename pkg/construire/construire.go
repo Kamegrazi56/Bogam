@@ -1,0 +1,486 @@
+// Package construire : page « Construire » de Bogam (GRAZI-208). Elle classe les améliorations de
+// production par temps d'amortissement, sur le modèle du tableur d'optimisation Ogame : pour chaque
+// amélioration possible, coût (converti en « équivalent métal ») divisé par le gain de production
+// par jour. Plus le temps est court, plus l'amélioration est rentable.
+//
+// Ce paquet ne lance AUCUNE construction ni recherche : il lit le jeu et affiche une liste.
+//
+// Méthode : au lieu de recopier des tables, le bot lit dans le jeu les chiffres exacts de chaque
+// planète (page « Paramétrage de la production ») et les bonus de forme de vie (page « Tous les
+// bonus forme de vie »), puis applique des règles simples :
+//
+//   - tous les bonus de production (Plasma, Géologue, officiers, foreuses, forme de vie…) sont des
+//     parts de la ligne de la mine. Une mine qui passe du niveau n à n+1 gagne donc
+//     (n+1)·1,1^(n+1) / (n·1,1^n) − 1 de sa ligne, multiplié par (1 + somme des bonus) ;
+//   - un niveau de Plasma ajoute, sur chaque planète, la ligne Plasma divisée par le niveau ;
+//   - un bâtiment de forme de vie qui produit ajoute la part de mine mesurée par niveau ;
+//   - une technologie de forme de vie ajoute son bonus par niveau (bonus actuel / niveau) à la
+//     production de toutes les planètes (le bonus est global).
+//
+// Ce qui n'est pas pris en compte (dit sur la page) : l'énergie consommée en plus, la limite des
+// foreuses qui monte avec les mines, les bâtiments de forme de vie qui améliorent le bonus
+// technologique (effet indirect), les technologies jamais montées (effet inconnu), et la
+// population demandée par les bâtiments de forme de vie.
+package construire
+
+import (
+	"errors"
+	"fmt"
+	"math"
+	"sort"
+	"time"
+
+	"github.com/alaingilbert/ogame/pkg/ogame"
+	"github.com/alaingilbert/ogame/pkg/wrapper"
+)
+
+// Parametres sont les réglages saisis à la main sur la page.
+type Parametres struct {
+	// Taux d'échange du marchand (métal : cristal : deutérium), comme dans le tableur (3 : 2 : 1).
+	// Ils servent à convertir cristal et deutérium en « équivalent métal ».
+	TauxMetal     float64 `json:"tauxMetal"`
+	TauxCristal   float64 `json:"tauxCristal"`
+	TauxDeuterium float64 `json:"tauxDeuterium"`
+}
+
+// ParDefaut : les taux du tableur d'origine (3 : 2 : 1).
+func ParDefaut() Parametres { return Parametres{TauxMetal: 3, TauxCristal: 2, TauxDeuterium: 1} }
+
+// Valider refuse les taux absents, négatifs ou absurdes.
+func (p Parametres) Valider() error {
+	for _, t := range []float64{p.TauxMetal, p.TauxCristal, p.TauxDeuterium} {
+		if math.IsNaN(t) || math.IsInf(t, 0) || t <= 0 || t > 1000 {
+			return errors.New("les taux d'échange doivent être des nombres entre 0 et 1000 (par exemple 3, 2 et 1)")
+		}
+	}
+	return nil
+}
+
+// Equivalent convertit des ressources en équivalent métal.
+func (p Parametres) Equivalent(m, c, d float64) float64 {
+	return m + c*p.TauxMetal/p.TauxCristal + d*p.TauxMetal/p.TauxDeuterium
+}
+
+// Planete est une planète du joueur (les lunes n'ont ni mines ni forme de vie).
+type Planete struct {
+	ID    ogame.CelestialID
+	Nom   string
+	Coord ogame.Coordinate
+}
+
+// Jeu est ce que le calcul lit dans le jeu (lecture seule).
+type Jeu interface {
+	Planetes() ([]Planete, error)
+	Production(id ogame.CelestialID) (wrapper.ProductionPlanete, error)
+	BonusTechs() ([]wrapper.BonusTech, error)
+	// Cout donne le prix de la prochaine amélioration de id sur la planète.
+	Cout(planete ogame.CelestialID, id ogame.ID) (ogame.Resources, error)
+}
+
+// Ligne est une amélioration classée.
+type Ligne struct {
+	Type          string            `json:"type"` // mine, plasma, batiment_lf, tech_lf
+	Planete       ogame.CelestialID `json:"planete"`
+	PlaneteNom    string            `json:"planeteNom"`
+	Coord         string            `json:"coord"`
+	ID            ogame.ID          `json:"id"`
+	Nom           string            `json:"nom"`
+	Niveau        int64             `json:"niveau"` // niveau actuel ; l'amélioration le monte d'un
+	Cout          ogame.Resources   `json:"-"`
+	CoutM         int64             `json:"coutM"`
+	CoutC         int64             `json:"coutC"`
+	CoutD         int64             `json:"coutD"`
+	CoutEq        float64           `json:"coutEq"`
+	GainJourM     float64           `json:"gainJourM"`
+	GainJourC     float64           `json:"gainJourC"`
+	GainJourD     float64           `json:"gainJourD"`
+	GainJourEq    float64           `json:"gainJourEq"`
+	Amortissement float64           `json:"amortissement"` // en jours
+	Note          string            `json:"note,omitempty"`
+}
+
+// NonClasse est une amélioration qu'on n'a pas pu chiffrer, avec la raison.
+type NonClasse struct {
+	Nom        string `json:"nom"`
+	PlaneteNom string `json:"planeteNom,omitempty"`
+	Raison     string `json:"raison"`
+}
+
+// Resultat est le classement, du plus rentable au moins rentable.
+type Resultat struct {
+	Date       time.Time   `json:"date"`
+	Lignes     []Ligne     `json:"lignes"`
+	NonClasses []NonClasse `json:"nonClasses"`
+	// Planetes et Appels : nombre de planètes lues et d'appels au jeu faits.
+	Planetes int `json:"planetes"`
+	Appels   int `json:"appels"`
+}
+
+// Progres est appelé pendant le calcul : étape en cours, faites, total prévu.
+type Progres func(etape string, faites, total int)
+
+const (
+	idMineMetal   = ogame.MetalMineID
+	idMineCristal = ogame.CrystalMineID
+	idMineDeut    = ogame.DeuteriumSynthesizerID
+)
+
+// Lignes de la page de production qui ne sont PAS des bonus proportionnels à la mine : les mines
+// elles-mêmes, les centrales d'énergie (la fusion consomme du deutérium) et les satellites.
+func estSourceNonBonus(id ogame.ID) bool {
+	switch id {
+	case ogame.MetalMineID, ogame.CrystalMineID, ogame.DeuteriumSynthesizerID,
+		ogame.SolarPlantID, ogame.FusionReactorID, ogame.SolarSatelliteID:
+		return true
+	}
+	return false
+}
+
+var ressources = []string{"metal", "crystal", "deuterium"}
+
+// g est la forme de la production d'une mine selon son niveau : niveau × 1,1^niveau.
+func g(n int64) float64 { return float64(n) * math.Pow(1.1, float64(n)) }
+
+// planeteCalc garde ce qu'on sait d'une planète pendant le calcul.
+type planeteCalc struct {
+	Planete
+	prod wrapper.ProductionPlanete
+	// ligneMine[r] : ligne de la mine de la ressource r (production brute par heure).
+	ligneMine  map[string]float64
+	niveauMine map[string]int64
+}
+
+func idMine(r string) ogame.ID {
+	switch r {
+	case "metal":
+		return idMineMetal
+	case "crystal":
+		return idMineCristal
+	}
+	return idMineDeut
+}
+
+// multiplicateur : 1 + somme des bonus de la planète pour la ressource r, divisée par la mine.
+func (p *planeteCalc) multiplicateur(r string) float64 {
+	mine := p.ligneMine[r]
+	if mine <= 0 {
+		return 1
+	}
+	somme := 0.0
+	for _, l := range p.prod.Lignes {
+		if estSourceNonBonus(l.ID) {
+			continue
+		}
+		if v := l.Ressource(r); v > 0 {
+			somme += v
+		}
+	}
+	return 1 + somme/mine
+}
+
+// Analyser lit le jeu et classe les améliorations. Rien n'est lancé dans le jeu.
+func Analyser(jeu Jeu, par Parametres, progres Progres) (Resultat, error) {
+	res := Resultat{Date: time.Now()}
+	if err := par.Valider(); err != nil {
+		return res, err
+	}
+	if progres == nil {
+		progres = func(string, int, int) {}
+	}
+	liste, err := jeu.Planetes()
+	if err != nil {
+		return res, err
+	}
+	if len(liste) == 0 {
+		return res, errors.New("aucune planète connue du robot")
+	}
+	faites, total := 0, len(liste)+2
+	avance := func(etape string) { faites++; progres(etape, faites, total) }
+	progres("Lecture des planètes", 0, total)
+
+	planetes := make([]*planeteCalc, 0, len(liste))
+	for _, pl := range liste {
+		prod, err := jeu.Production(pl.ID)
+		res.Appels++
+		if err != nil {
+			res.NonClasses = append(res.NonClasses, NonClasse{PlaneteNom: nomPlanete(pl), Nom: "Toute la planète", Raison: "production illisible : " + err.Error()})
+			avance("Planète " + nomPlanete(pl))
+			continue
+		}
+		pc := &planeteCalc{Planete: pl, prod: prod, ligneMine: map[string]float64{}, niveauMine: map[string]int64{}}
+		for _, r := range ressources {
+			if l, ok := prod.Ligne(idMine(r)); ok {
+				pc.ligneMine[r] = l.Ressource(r)
+				pc.niveauMine[r] = l.Niveau
+			}
+		}
+		planetes = append(planetes, pc)
+		avance("Planète " + nomPlanete(pl))
+	}
+	res.Planetes = len(planetes)
+	if len(planetes) == 0 {
+		return res, errors.New("aucune planète lisible : vérifier la connexion du robot")
+	}
+	techs, err := jeu.BonusTechs()
+	res.Appels++
+	if err != nil {
+		res.NonClasses = append(res.NonClasses, NonClasse{Nom: "Technologies de forme de vie", Raison: "page des bonus illisible : " + err.Error()})
+		techs = nil
+	}
+	avance("Bonus de forme de vie")
+
+	// Somme des lignes de mine de toutes les planètes, par ressource : un bonus global de 1 %
+	// ajoute 1 % de cette somme à la production.
+	sommeMines := map[string]float64{}
+	for _, p := range planetes {
+		for _, r := range ressources {
+			sommeMines[r] += p.ligneMine[r]
+		}
+	}
+
+	var candidats []candidat
+	candidats = append(candidats, candidatsMines(planetes)...)
+	cp, np := candidatPlasma(planetes)
+	candidats = append(candidats, cp...)
+	res.NonClasses = append(res.NonClasses, np...)
+	cb, nb := candidatsBatimentsLf(planetes)
+	candidats = append(candidats, cb...)
+	res.NonClasses = append(res.NonClasses, nb...)
+	ct, nt := candidatsTechsLf(planetes, techs, sommeMines)
+	candidats = append(candidats, ct...)
+	res.NonClasses = append(res.NonClasses, nt...)
+
+	total += len(candidats)
+	progres("Lecture des coûts", faites, total)
+	for _, c := range candidats {
+		cout, err := jeu.Cout(c.planete.ID, c.ligne.ID)
+		res.Appels++
+		avance(c.ligne.Nom + " – " + nomPlanete(c.planete.Planete))
+		if err != nil {
+			res.NonClasses = append(res.NonClasses, NonClasse{Nom: c.ligne.Nom, PlaneteNom: nomPlanete(c.planete.Planete), Raison: "coût illisible : " + err.Error()})
+			continue
+		}
+		l := c.ligne
+		l.Cout = cout
+		l.CoutM, l.CoutC, l.CoutD = cout.Metal, cout.Crystal, cout.Deuterium
+		l.CoutEq = par.Equivalent(float64(cout.Metal), float64(cout.Crystal), float64(cout.Deuterium))
+		l.GainJourEq = 24 * par.Equivalent(c.gainH[0], c.gainH[1], c.gainH[2])
+		l.GainJourM, l.GainJourC, l.GainJourD = 24*c.gainH[0], 24*c.gainH[1], 24*c.gainH[2]
+		if l.GainJourEq <= 0 || l.CoutEq <= 0 {
+			res.NonClasses = append(res.NonClasses, NonClasse{Nom: l.Nom, PlaneteNom: nomPlanete(c.planete.Planete), Raison: "gain ou coût nul"})
+			continue
+		}
+		l.Amortissement = l.CoutEq / l.GainJourEq
+		res.Lignes = append(res.Lignes, l)
+	}
+	sort.SliceStable(res.Lignes, func(i, j int) bool { return res.Lignes[i].Amortissement < res.Lignes[j].Amortissement })
+	return res, nil
+}
+
+// candidat : une amélioration dont on connaît le gain mais pas encore le coût.
+type candidat struct {
+	planete *planeteCalc
+	ligne   Ligne
+	gainH   [3]float64 // gain par heure : métal, cristal, deutérium
+}
+
+func nomPlanete(p Planete) string {
+	if p.Nom != "" {
+		return p.Nom
+	}
+	return coordTexte(p.Coord)
+}
+
+// coordTexte écrit les coordonnées comme le jeu : [galaxie:système:position].
+func coordTexte(c ogame.Coordinate) string {
+	if c.Galaxy == 0 && c.System == 0 && c.Position == 0 {
+		return ""
+	}
+	return fmt.Sprintf("[%d:%d:%d]", c.Galaxy, c.System, c.Position)
+}
+
+func candidatsMines(planetes []*planeteCalc) []candidat {
+	var out []candidat
+	for _, p := range planetes {
+		for i, r := range ressources {
+			n := p.niveauMine[r]
+			ligne := p.ligneMine[r]
+			if n <= 0 || ligne <= 0 {
+				continue // niveau 0 : la ligne ne dit rien du gain, on ne devine pas
+			}
+			gain := ligne * (g(n+1)/g(n) - 1) * p.multiplicateur(r)
+			var v [3]float64
+			v[i] = gain
+			out = append(out, candidat{planete: p, gainH: v, ligne: Ligne{
+				Type: "mine", Planete: p.ID, PlaneteNom: nomPlanete(p.Planete), Coord: coordTexte(p.Coord),
+				ID: idMine(r), Nom: nomLigne(p, idMine(r), "Mine"), Niveau: n,
+			}})
+		}
+	}
+	return out
+}
+
+func nomLigne(p *planeteCalc, id ogame.ID, defaut string) string {
+	if l, ok := p.prod.Ligne(id); ok && l.Libelle != "" {
+		return l.Libelle
+	}
+	return defaut
+}
+
+// candidatPlasma : la recherche Plasma, une seule ligne (la moins chère des planètes sera choisie
+// au moment du coût : ici on prend la première planète lisible, et la note le dit).
+func candidatPlasma(planetes []*planeteCalc) ([]candidat, []NonClasse) {
+	var niveau int64
+	var gain [3]float64
+	for _, p := range planetes {
+		l, ok := p.prod.Ligne(ogame.PlasmaTechnologyID)
+		if !ok || !l.APalier || l.Niveau <= 0 {
+			continue
+		}
+		niveau = l.Niveau
+		for i, r := range ressources {
+			gain[i] += l.Ressource(r) / float64(l.Niveau)
+		}
+	}
+	if niveau <= 0 {
+		return nil, []NonClasse{{Nom: "Technologie Plasma", Raison: "niveau 0 : le gain par niveau ne peut pas être mesuré"}}
+	}
+	return []candidat{{planete: planetes[0], gainH: gain, ligne: Ligne{
+		Type: "plasma", Planete: planetes[0].ID, PlaneteNom: "Toutes (recherche)", ID: ogame.PlasmaTechnologyID,
+		Nom: nomLigne(planetes[0], ogame.PlasmaTechnologyID, "Technologie Plasma"), Niveau: niveau,
+		Note: "Le coût peut varier selon la planète qui lance la recherche.",
+	}}}, nil
+}
+
+// candidatsBatimentsLf : les bâtiments de forme de vie qui produisent (le métal, le cristal ou le
+// deutérium de leur ligne). Ceux qui n'ont aucun effet mesurable sur la production sont rangés
+// dans les « non classés » avec la raison.
+func candidatsBatimentsLf(planetes []*planeteCalc) ([]candidat, []NonClasse) {
+	type cle struct {
+		id ogame.ID
+		r  string
+	}
+	somLigne := map[cle]float64{} // somme des lignes
+	somBase := map[cle]float64{}  // somme de niveau × ligne de mine
+	connus := map[ogame.ID]string{}
+	mesure := map[ogame.ID]bool{}
+	for _, p := range planetes {
+		for _, l := range p.prod.Lignes {
+			if !l.ID.IsLfBuilding() {
+				continue
+			}
+			connus[l.ID] = l.Libelle
+			for _, r := range ressources {
+				if l.Niveau > 0 && p.ligneMine[r] > 0 {
+					somLigne[cle{l.ID, r}] += l.Ressource(r)
+					somBase[cle{l.ID, r}] += float64(l.Niveau) * p.ligneMine[r]
+					if l.Ressource(r) != 0 {
+						mesure[l.ID] = true
+					}
+				}
+			}
+		}
+	}
+	var out []candidat
+	var non []NonClasse
+	vus := map[ogame.ID]bool{}
+	for _, p := range planetes {
+		for _, l := range p.prod.Lignes {
+			if !l.ID.IsLfBuilding() || !mesure[l.ID] {
+				continue
+			}
+			vus[l.ID] = true
+			var gain [3]float64
+			for i, r := range ressources {
+				k := cle{l.ID, r}
+				if somBase[k] > 0 {
+					gain[i] = somLigne[k] / somBase[k] * p.ligneMine[r]
+				}
+			}
+			out = append(out, candidat{planete: p, gainH: gain, ligne: Ligne{
+				Type: "batiment_lf", Planete: p.ID, PlaneteNom: nomPlanete(p.Planete), Coord: coordTexte(p.Coord),
+				ID: l.ID, Nom: l.Libelle, Niveau: l.Niveau,
+				Note: "Effet supposé proportionnel au niveau (mesuré sur le niveau actuel).",
+			}})
+		}
+	}
+	ids := make([]ogame.ID, 0, len(connus))
+	for id := range connus {
+		ids = append(ids, id)
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	for _, id := range ids {
+		if !vus[id] {
+			non = append(non, NonClasse{Nom: connus[id], Raison: "n'augmente pas directement la production (population, énergie, bonus technologique, vaisseaux…) : effet non chiffré"})
+		}
+	}
+	return out, non
+}
+
+// candidatsTechsLf : les technologies de forme de vie posées dans un emplacement et qui
+// augmentent une ressource. Bonus par niveau = bonus actuel / niveau, moyenné sur toutes les
+// planètes ; gain d'un niveau = ce bonus × la somme des lignes de mine de toutes les planètes.
+func candidatsTechsLf(planetes []*planeteCalc, techs []wrapper.BonusTech, sommeMines map[string]float64) ([]candidat, []NonClasse) {
+	type cle struct {
+		id ogame.ID
+		r  string
+	}
+	somT := map[cle]float64{}
+	somN := map[cle]float64{}
+	for _, t := range techs {
+		if t.Niveau > 0 {
+			somT[cle{t.ID, t.Ressource}] += t.Total
+			somN[cle{t.ID, t.Ressource}] += float64(t.Niveau)
+		}
+	}
+	parID := map[ogame.CelestialID]*planeteCalc{}
+	for _, p := range planetes {
+		parID[p.ID] = p
+	}
+	type pt struct {
+		planete ogame.CelestialID
+		id      ogame.ID
+	}
+	groupes := map[pt]*candidat{}
+	var ordre []pt
+	for _, t := range techs {
+		p := parID[t.Planete]
+		if p == nil || t.Niveau <= 0 {
+			continue
+		}
+		k := cle{t.ID, t.Ressource}
+		if somN[k] <= 0 {
+			continue
+		}
+		i := indiceRessource(t.Ressource)
+		if i < 0 {
+			continue
+		}
+		cle2 := pt{t.Planete, t.ID}
+		c := groupes[cle2]
+		if c == nil {
+			c = &candidat{planete: p, ligne: Ligne{
+				Type: "tech_lf", Planete: p.ID, PlaneteNom: nomPlanete(p.Planete), Coord: coordTexte(p.Coord),
+				ID: t.ID, Nom: t.Nom, Niveau: t.Niveau,
+				Note: "Effet supposé proportionnel au niveau ; bonus global, il joue sur toutes les planètes.",
+			}}
+			groupes[cle2] = c
+			ordre = append(ordre, cle2)
+		}
+		c.gainH[i] += somT[k] / somN[k] * sommeMines[t.Ressource]
+	}
+	out := make([]candidat, 0, len(ordre))
+	for _, k := range ordre {
+		out = append(out, *groupes[k])
+	}
+	return out, nil
+}
+
+func indiceRessource(r string) int {
+	for i, x := range ressources {
+		if x == r {
+			return i
+		}
+	}
+	return -1
+}
