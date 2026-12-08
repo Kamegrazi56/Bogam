@@ -221,6 +221,31 @@ func TestExtractTechnologyDetails(t *testing.T) {
 	assert.True(t, details.TearDownEnabled)
 }
 
+// GRAZI-208 : le jeu écrit P1DT18H34M34S quand la construction dure plus d'un jour ; l'ancien motif
+// refusait ces durées et empêchait de lire le coût.
+func TestExtractTechnologyDetailsDureeEnJours(t *testing.T) {
+	pageHTMLBytes, _ := os.ReadFile("../../../samples/v9.0.4/en/lifeform/technologyDetails_1.html")
+	for datetime, attendu := range map[string]time.Duration{
+		"P1DT18H34M34S": 24*time.Hour + 18*time.Hour + 34*time.Minute + 34*time.Second,
+		"P2DT2H27M38S":  2*24*time.Hour + 2*time.Hour + 27*time.Minute + 38*time.Second,
+		"P12DT0H0M5S":   12*24*time.Hour + 5*time.Second,
+		"P3DT4H":        3*24*time.Hour + 4*time.Hour,
+		"PT1H":          time.Hour,
+		"PT41M12S":      41*time.Minute + 12*time.Second,
+	} {
+		page := bytes.Replace(pageHTMLBytes, []byte("PT41M12S"), []byte(datetime), 1)
+		details, err := NewExtractor().ExtractTechnologyDetails(page)
+		assert.NoError(t, err, datetime)
+		assert.Equal(t, attendu, details.ProductionDuration, datetime)
+		assert.Equal(t, int64(50000), details.Price.Metal, datetime)
+	}
+	for _, mauvais := range []string{"", "PT", "P1D", "1 jour", "PTxS", "P1DT18H34M34Sfin"} {
+		page := bytes.Replace(pageHTMLBytes, []byte("PT41M12S"), []byte(mauvais), 1)
+		_, err := NewExtractor().ExtractTechnologyDetails(page)
+		assert.Error(t, err, mauvais)
+	}
+}
+
 func TestExtractOverviewProduction_ships(t *testing.T) {
 	pageHTMLBytes, _ := os.ReadFile("../../../samples/v9.0.5/en/overview_ships.html")
 	prod, _, _ := NewExtractor().ExtractOverviewProduction(pageHTMLBytes)

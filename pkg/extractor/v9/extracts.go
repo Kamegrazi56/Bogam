@@ -889,19 +889,31 @@ func extractArtefactsFromDoc(doc *goquery.Document) (int64, int64) {
 	return collected, limit
 }
 
+// reDureeISO lit une durée ISO 8601 telle que le jeu l'écrit : PT41M12S, PT6H58M48S, et P1DT18H34M34S
+// quand la construction dure plus d'un jour (GRAZI-208 : l'ancien motif refusait les jours).
+var reDureeISO = regexp.MustCompile(`^P(?:(\d+)D)?T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$`)
+
+// parseDureeISO donne la durée, ou false si le texte n'est pas une durée (ou n'en contient aucune partie).
+func parseDureeISO(s string) (time.Duration, bool) {
+	m := reDureeISO.FindStringSubmatch(s)
+	if m == nil || m[1]+m[2]+m[3]+m[4] == "" {
+		return 0, false
+	}
+	return time.Duration(utils.DoParseI64(m[1]))*24*time.Hour +
+		time.Duration(utils.DoParseI64(m[2]))*time.Hour +
+		time.Duration(utils.DoParseI64(m[3]))*time.Minute +
+		time.Duration(utils.DoParseI64(m[4]))*time.Second, true
+}
+
 func extractTechnologyDetailsFromDoc(doc *goquery.Document) (out ogame.TechnologyDetails, err error) {
 	out.TechnologyID = ogame.ID(utils.DoParseI64(doc.Find("div#technologydetails").AttrOr("data-technology-id", "")))
 
 	durationStr := doc.Find("li.build_duration time").AttrOr("datetime", "")
-	rgx := regexp.MustCompile(`PT(?:(\d+)H)?(?:(\d+)M)?(\d+)S`)
-	m := rgx.FindStringSubmatch(durationStr)
-	if len(m) != 4 {
+	dur, ok := parseDureeISO(durationStr)
+	if !ok {
 		return out, fmt.Errorf("failed to extract duration: %s", durationStr)
 	}
-	hour := time.Duration(utils.DoParseI64(m[1])) * time.Hour
-	min := time.Duration(utils.DoParseI64(m[2])) * time.Minute
-	sec := time.Duration(utils.DoParseI64(m[3])) * time.Second
-	out.ProductionDuration = hour + min + sec
+	out.ProductionDuration = dur
 
 	out.Level = utils.DoParseI64(doc.Find("span.level").AttrOr("data-value", "")) - 1
 
