@@ -379,8 +379,8 @@ func start(ctx context.Context, c *cli.Command) error {
 	}, auRepos)
 	centre.Routes(e)
 	go centre.Lancer(ctx.Done())
-	// Page Construire : classe les améliorations par temps d'amortissement. Lecture seule, rien n'est
-	// lancé dans le jeu ; le calcul ne démarre que sur clic.
+	// Page Construire : classe les améliorations par temps d'amortissement ; le calcul ne démarre que sur
+	// clic et ne lance rien dans le jeu.
 	quoiConstruire := construire.New(compte.DossierDonnees(), func() construire.Jeu {
 		if b := comptes.Bot(); b != nil {
 			return construire.JeuOgame{Bot: b}
@@ -390,6 +390,14 @@ func start(ctx context.Context, c *cli.Command) error {
 	if err := quoiConstruire.Charger(); err != nil {
 		log.Println("Réglages de la page Construire illisibles, valeurs par défaut :", err)
 	}
+	// Bouton « Construire » d'une ligne (GRAZI-213) : le clic n'affiche qu'un plan ; rien ne part sans
+	// « Confirmer ». Rien n'est envoyé ni lancé pendant la pause (On/Off) ou le sommeil.
+	quoiConstruire.Brancher(func() construire.JeuAction {
+		if b := comptes.Bot(); b != nil {
+			return construire.JeuOgame{Bot: b}
+		}
+		return nil
+	}, auRepos)
 	quoiConstruire.Routes(e)
 	// Tâche Formes de vie : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas allumé ;
 	// ne lance rien pendant le sommeil du robot.

@@ -31,13 +31,20 @@ const page = `<!doctype html>
  .limites{margin:0;padding-left:20px;color:var(--doux);font-size:.9rem}
  .limites li{margin:4px 0}
  small.aide{display:block;margin-top:6px;color:var(--discret)}
+ td button.petit{min-height:32px;padding:4px 12px;font-size:.85rem}
+ #plan h2{margin:0 0 6px;font-size:1.1rem}
+ #plan .boutons{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+ #plan ul.envois{margin:0;padding-left:18px}
+ #plan td{white-space:normal;vertical-align:top}
+ .etat-prevue{color:var(--clair)}.etat-en_route{color:var(--ambre)}.etat-lancee{color:var(--vert)}.etat-ecartee,.etat-arretee{color:var(--doux)}
+ .alerte{color:var(--ambre)}
 </style>
 </head>
 <body>
 <!--HABILLAGE_BARRE-->
 <main class="cadre">
  <h1>Construire</h1>
- <p class="sub">Ce qui rapporte le plus pour ce que ça coûte : mines, Plasma, bâtiments et recherches de forme de vie (production et gains d'expédition), classés par temps d'amortissement. Cette page ne lance rien dans le jeu : elle lit vos planètes (une page de production par planète) et affiche une liste.</p>
+ <p class="sub">Ce qui rapporte le plus pour ce que ça coûte : mines, Plasma, bâtiments et recherches de forme de vie (production et gains d'expédition), classés par temps d'amortissement. Cette page ne lance rien dans le jeu : elle lit vos planètes (une page de production par planète) et affiche une liste. Le classement ne lance rien dans le jeu. Le bouton « Construire » d'une ligne prépare un plan (transport des ressources entre planètes par grands transporteurs, puis construction) : rien ne part sans un second clic « Confirmer ».</p>
 
  <div class="panneau">
   <form id="f" autocomplete="off">
@@ -62,9 +69,23 @@ const page = `<!doctype html>
     <select id="fnb"><option value="25">25</option><option value="50" selected>50</option><option value="100">100</option><option value="0">Toutes</option></select></div>
   </div>
   <div id="etat" role="status"></div>
+  <div id="plan" class="panneau" hidden aria-live="polite">
+   <h2 id="ptitre"></h2>
+   <div id="pmsg"></div>
+   <div class="tableau"><table id="ptab">
+    <thead><tr><th>Planète</th><th class="n">Niveau</th><th class="n">Coût</th><th>Envois (grands transporteurs)</th><th>État</th></tr></thead>
+    <tbody></tbody></table></div>
+   <div id="ptot" class="limites"></div>
+   <div class="boutons">
+    <button id="pconf" class="go" type="button" hidden>Confirmer</button>
+    <button id="parr" type="button" hidden>Arrêter le plan</button>
+    <button id="pann" type="button" hidden>Annuler</button>
+   </div>
+   <small class="aide">Mines, bâtiments et recherches de forme de vie : chaque planète en dessous du niveau visé monte d'un niveau (son niveau + 1), payée par ses ressources puis par celles des autres planètes, sans réserve. Plasma : une seule recherche, sur une planète. Une planète n'est servie que si tout son coût (et le carburant) est couvert ; sinon rien ne part vers elle. Avant chaque envoi le robot relit le jeu ; il n'agit pas pendant la pause, le sommeil ou une attaque ; la construction n'est lancée qu'à l'arrivée des ressources. Risques : une planète vidée ne peut plus payer les autres tâches, et les ressources en vol sont exposées à une attaque. Les flottes déjà parties ne sont pas rappelées par « Arrêter le plan ».</small>
+  </div>
   <div id="expe" class="limites" hidden></div>
   <div class="tableau"><table id="tab" hidden>
-   <thead><tr><th class="n">#</th><th>Amélioration</th><th>Type</th><th>Planète</th><th class="n">Niveau</th><th class="n">Coût (éq. métal)</th><th class="n">Gain / jour (éq. métal)</th><th class="n">Amortissement</th></tr></thead>
+   <thead><tr><th class="n">#</th><th>Amélioration</th><th>Type</th><th>Planète</th><th class="n">Niveau</th><th class="n">Coût (éq. métal)</th><th class="n">Gain / jour (éq. métal)</th><th class="n">Amortissement</th><th>Action</th></tr></thead>
    <tbody></tbody></table></div>
   <details id="non" hidden><summary id="nonres"></summary><ul id="nonliste" class="limites"></ul></details>
  </div>
@@ -87,7 +108,8 @@ const page = `<!doctype html>
 <script>
 const $ = id => document.getElementById(id);
 const NOMS = {mine:'Mine', plasma:'Plasma', batiment_lf:'Bât. forme de vie', tech_lf:'Rech. forme de vie'};
-let res = null, timer = null;
+let res = null, timer = null, etatCourant = null;
+const ETATS = {prevue:'Prévue', ecartee:'Écartée', en_route:'Ressources en route', lancee:'Lancée', arretee:'Arrêtée'};
 function abr(n){
   const a = Math.abs(n);
   if (a >= 1e12) return (n/1e12).toLocaleString('fr-FR',{maximumFractionDigits:2}) + ' Bn';
@@ -122,6 +144,14 @@ function dessiner(){
     cellule(tr, abr(x.coutEq), 'n', 'Métal ' + abr(x.coutM) + ' · Cristal ' + abr(x.coutC) + ' · Deutérium ' + abr(x.coutD));
     cellule(tr, abr(x.gainJourEq), 'n', 'Métal ' + abr(x.gainJourM) + ' · Cristal ' + abr(x.gainJourC) + ' · Deutérium ' + abr(x.gainJourD) + (x.gainExpeJourEq ? ' · dont expéditions ' + abr(x.gainExpeJourEq) : ''));
     cellule(tr, duree(x.amortissement), 'n ' + (x.amortissement < 30 ? 'bon' : x.amortissement < 120 ? 'moyen' : 'long'));
+    const ta = cellule(tr, '');
+    if (etatCourant && etatCourant.actionPossible) {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'petit'; b.textContent = 'Construire';
+      b.title = 'Préparer le plan (rien ne part sans « Confirmer »)';
+      b.disabled = planActif();
+      b.addEventListener('click', () => preparer(x));
+      ta.append(b);
+    }
     tb.append(tr);
   });
   tab.hidden = false;
@@ -146,6 +176,49 @@ function planetes(){
   vus.forEach((n, id) => { const o = document.createElement('option'); o.value = id; o.textContent = n; sel.append(o); });
   sel.value = cur;
 }
+function planActif(){ const p = etatCourant && etatCourant.plan; return !!p && (p.etape === 'calcul' || p.etape === 'en_cours'); }
+function ress(r){ const t = []; if (r.Metal) t.push('M ' + abr(r.Metal)); if (r.Crystal) t.push('C ' + abr(r.Crystal)); if (r.Deuterium) t.push('D ' + abr(r.Deuterium)); return t.join(' · ') || '–'; }
+function dessinerPlan(p){
+  const box = $('plan');
+  if (!p) { box.hidden = true; return; }
+  box.hidden = false;
+  $('ptitre').textContent = 'Plan : ' + p.demande.nom + (p.demande.type === 'plasma' ? ' → niveau ' + (p.demande.niveau + 1) : ' (planètes sous le niveau ' + (p.demande.niveau + 1) + ')');
+  const etapes = {calcul:'Lecture des planètes', pret:'En attente de confirmation : rien n\u2019est encore envoyé', en_cours:'En cours', fini:'Terminé', arrete:'Arrêté', erreur:'Erreur'};
+  $('pmsg').textContent = (etapes[p.etape] || p.etape) + ' — ' + p.message;
+  $('pmsg').className = p.etape === 'erreur' ? 'alerte' : '';
+  const tb = $('ptab').querySelector('tbody'); tb.textContent = '';
+  (p.cibles || []).forEach(c => {
+    const tr = document.createElement('tr');
+    cellule(tr, c.nom);
+    cellule(tr, c.de + ' → ' + c.vers, 'n');
+    cellule(tr, ress(c.cout), 'n');
+    const te = cellule(tr, '');
+    if (c.envois && c.envois.length) {
+      const ul = document.createElement('ul'); ul.className = 'envois';
+      c.envois.forEach(e => {
+        const li = document.createElement('li');
+        li.textContent = 'de ' + e.deNom + ' : ' + ress(e.charge) + ' — ' + e.n + ' GT, ' + abr(e.carburant) + ' deut., ' + Math.round(e.dureeS / 60) + ' min' + (e.etat === 'parti' ? ' (parti)' : e.etat === 'refuse' ? ' (refusé)' : '');
+        ul.append(li);
+      });
+      te.append(ul);
+    } else te.textContent = c.etat === 'ecartee' ? '–' : 'aucun';
+    const ts = cellule(tr, (ETATS[c.etat] || c.etat) + (c.message ? ' : ' + c.message : ''), 'etat-' + c.etat);
+    tb.append(tr);
+  });
+  $('ptot').textContent = p.cargos ? 'En tout : ' + p.cargos + ' grand(s) transporteur(s), ' + abr(p.carburant) + ' de deutérium de vol.' : '';
+  $('pconf').hidden = p.etape !== 'pret' || !(p.cibles || []).some(c => c.etat === 'prevue');
+  $('parr').hidden = p.etape !== 'en_cours';
+  $('pann').hidden = p.etape === 'en_cours';
+  $('pann').textContent = p.etape === 'pret' || p.etape === 'calcul' ? 'Annuler' : 'Effacer';
+}
+async function preparer(x){
+  try { afficher(await envoyer('/construire/api/plan', {type:x.type, id:x.id, planete:x.planete, niveau:x.niveau, nom:x.nom})); $('plan').scrollIntoView({behavior:'smooth', block:'start'}); }
+  catch(e) { $('etat').className = 'ko'; $('etat').textContent = e.message; }
+}
+async function action(url){ try { afficher(await envoyer(url)); } catch(e) { $('etat').className = 'ko'; $('etat').textContent = e.message; charger(); } }
+$('pconf').addEventListener('click', () => { if (confirm('Envoyer les grands transporteurs et lancer les constructions de ce plan ?')) action('/construire/api/confirmer'); });
+$('parr').addEventListener('click', () => action('/construire/api/arreter'));
+$('pann').addEventListener('click', () => action('/construire/api/arreter'));
 let rempli = false;
 function afficher(s){
   if (!rempli) { $('tm').value = s.parametres.tauxMetal; $('tc').value = s.parametres.tauxCristal; $('td').value = s.parametres.tauxDeuterium; $('bx').value = s.parametres.bonusExpeditionAutre || 0; rempli = true; }
@@ -153,8 +226,14 @@ function afficher(s){
   if (s.enCours) { $('etat').className = ''; $('etat').textContent = 'Calcul en cours : ' + s.etape + ' (' + s.faites + '/' + s.total + ')…'; }
   else if (s.erreur) { $('etat').className = 'ko'; $('etat').textContent = s.erreur; }
   else if (!s.connecte) { $('etat').className = 'ko'; $('etat').textContent = 'Le robot n’est pas connecté au jeu : onglet Compte.'; }
+  const avant = etatCourant ? planActif() + '|' + etatCourant.actionPossible : '';
+  etatCourant = s;
   if (s.resultat && (!res || res.date !== s.resultat.date)) { res = s.resultat; planetes(); dessiner(); }
-  clearTimeout(timer); if (s.enCours) timer = setTimeout(charger, 1500);
+  else if (avant !== planActif() + '|' + s.actionPossible) dessiner();
+  dessinerPlan(s.plan);
+  clearTimeout(timer);
+  if (s.enCours || (s.plan && s.plan.etape === 'calcul')) timer = setTimeout(charger, 1500);
+  else if (s.plan && s.plan.etape === 'en_cours') timer = setTimeout(charger, 5000);
 }
 async function charger(){ try { afficher(await (await fetch('/construire/api', {cache:'no-store'})).json()); } catch(_) { $('etat').className = 'ko'; $('etat').textContent = 'Le service ne répond pas.'; } }
 async function envoyer(url, corps){

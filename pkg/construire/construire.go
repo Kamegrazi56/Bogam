@@ -3,7 +3,8 @@
 // amélioration possible, coût (converti en « équivalent métal ») divisé par le gain de production
 // par jour. Plus le temps est court, plus l'amélioration est rentable.
 //
-// Ce paquet ne lance AUCUNE construction ni recherche : il lit le jeu et affiche une liste.
+// Le classement ne lance AUCUNE construction ni recherche : il lit le jeu et affiche une liste. Le
+// bouton « Construire » d'une ligne (plan.go, execution.go) n'agit qu'après un second clic « Confirmer ».
 //
 // Méthode : au lieu de recopier des tables, le bot lit dans le jeu les chiffres exacts de chaque
 // planète (page « Paramétrage de la production ») et les bonus de forme de vie (page « Tous les

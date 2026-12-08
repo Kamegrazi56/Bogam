@@ -24,6 +24,12 @@ type Construire struct {
 	total    int
 	resultat *Resultat
 	erreur   string
+
+	// Plan de construction (bouton « Construire », GRAZI-213) : un seul à la fois.
+	action func() JeuAction
+	repos  func() bool
+	plan   *Plan
+	reveil chan struct{}
 }
 
 // New crée la page. dataDir est le dossier de données ; jeu rend le jeu connecté (nil si le robot
@@ -75,6 +81,9 @@ type etatJSON struct {
 	Total      int        `json:"total"`
 	Erreur     string     `json:"erreur,omitempty"`
 	Resultat   *Resultat  `json:"resultat,omitempty"`
+	Plan       *Plan      `json:"plan,omitempty"`
+	// ActionPossible : le bouton « Construire » est branché (robot capable d'agir).
+	ActionPossible bool `json:"actionPossible"`
 }
 
 func (c *Construire) etatJSON() etatJSON {
@@ -83,7 +92,7 @@ func (c *Construire) etatJSON() etatJSON {
 	return etatJSON{
 		Parametres: c.params, Connecte: c.jeu != nil && c.jeu() != nil,
 		EnCours: c.enCours, Etape: c.etape, Faites: c.faites, Total: c.total,
-		Erreur: c.erreur, Resultat: c.resultat,
+		Erreur: c.erreur, Resultat: c.resultat, Plan: copiePlan(c.plan), ActionPossible: c.action != nil,
 	}
 }
 
@@ -128,6 +137,7 @@ func (c *Construire) demarrer() error {
 // Routes ajoute /construire (la page) et /construire/api (lecture), /construire/api/parametres et
 // /construire/api/calculer (POST avec l'en-tête X-Bogam: 1, comme les autres pages).
 func (c *Construire) Routes(e *echo.Echo) {
+	c.routesPlan(e)
 	e.GET("/construire", func(ctx echo.Context) error {
 		ctx.Response().Header().Set("Cache-Control", "no-store")
 		return ctx.HTMLBlob(http.StatusOK, pageHTML)
