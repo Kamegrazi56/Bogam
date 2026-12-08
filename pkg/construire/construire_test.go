@@ -5,6 +5,7 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/alaingilbert/ogame/pkg/ogame"
 	"github.com/alaingilbert/ogame/pkg/wrapper"
@@ -17,7 +18,14 @@ type jeuFaux struct {
 	prodErr  map[ogame.CelestialID]error
 	techs    []wrapper.BonusTech
 	techsErr error
-	lectures int // nombre de lectures du jeu (pages de production + bonus)
+	lectures int // nombre de lectures du jeu (pages de production + bonus + expéditions)
+	expe     wrapper.ResultatsExpedition
+	expeErr  error
+}
+
+func (j *jeuFaux) Expeditions() (wrapper.ResultatsExpedition, error) {
+	j.lectures++
+	return j.expe, j.expeErr
 }
 
 func (j *jeuFaux) Planetes() ([]Planete, error) { return j.planetes, nil }
@@ -246,9 +254,10 @@ func TestAnalyserNeLanceRien(t *testing.T) {
 	if _, err := Analyser(j, ParDefaut(), func(string, int, int) {}); err != nil {
 		t.Fatal(err)
 	}
-	// Une page de production par planète (2) et la page des bonus : 3 lectures, jamais une par amélioration.
-	if j.lectures != 3 {
-		t.Errorf("%d lectures du jeu, 3 attendues", j.lectures)
+	// Une page de production par planète (2), la page des bonus et les résultats d'expédition : 4 lectures,
+	// jamais une par amélioration.
+	if j.lectures != 4 {
+		t.Errorf("%d lectures du jeu, 4 attendues", j.lectures)
 	}
 }
 
@@ -324,5 +333,129 @@ func TestRecherchesPortentLaMention(t *testing.T) {
 		if !vus[typ] {
 			t.Errorf("type %s absent du classement", typ)
 		}
+	}
+}
+
+// jeuAvecExpeditions : en plus de jeuDeBase, la technologie 14205 (niveau 18, 4,31 % de bonus sur chacune des
+// deux planètes) augmente les ressources trouvées en expédition, et 49 résultats couvrent 48 h.
+func jeuAvecExpeditions() *jeuFaux {
+	j := jeuDeBase()
+	j.techs = append(j.techs,
+		wrapper.BonusTech{Planete: 1, Ressource: wrapper.RessourceExpedition, Case: 5, Niveau: 18, ID: 14205, Nom: "Détection améliorée", Total: 0.0431},
+		wrapper.BonusTech{Planete: 2, Ressource: wrapper.RessourceExpedition, Case: 5, Niveau: 18, ID: 14205, Nom: "Détection améliorée", Total: 0.0431},
+	)
+	debut := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	j.expe = wrapper.ResultatsExpedition{Messages: 49, Pages: 1, Debut: debut, Fin: debut.Add(48 * time.Hour),
+		Metal: 4900, Cristal: 980, Deuterium: 490}
+	return j
+}
+
+func TestGainsExpedition(t *testing.T) {
+	par := ParDefaut()
+	par.BonusExpeditionAutre = 20
+	res, err := Analyser(jeuAvecExpeditions(), par, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 49 résultats sur 48 h couvrent 49 h : 4 900 de métal en 49/24 jour = 2 400 par jour (480 de cristal, 240 de deutérium).
+	r := res.Expedition
+	if r == nil || r.Expeditions != 49 || !proche(r.Heures, 49) || !proche(r.RevenuJourM, 2400) || !proche(r.RevenuJourC, 480) || !proche(r.RevenuJourD, 240) {
+		t.Fatalf("revenu mesuré : %+v", r)
+	}
+	if !proche(r.BonusLf, 0.0862) || !proche(r.BonusAutre, 0.2) {
+		t.Errorf("bonus : %+v", r)
+	}
+	// Un niveau de plus : e = 0,0862 / 36 = 0,0023944 ; gain = revenu × e / (1 + 0,0862 + 0,2).
+	e := 0.0862 / 36
+	denom := 1 + 0.0862 + 0.2
+	for _, p := range []ogame.CelestialID{1, 2} {
+		l, ok := trouver(res, "tech_lf", p, 14205)
+		if !ok {
+			t.Fatalf("recherche d'expédition absente sur la planète %d", p)
+		}
+		if !proche(l.GainJourM, 2400*e/denom) || !proche(l.GainJourC, 480*e/denom) || !proche(l.GainJourD, 240*e/denom) {
+			t.Errorf("gain d'expédition : %+v (attendu métal %.6f par jour)", l, 2400*e/denom)
+		}
+		eq := ParDefaut().Equivalent(2400*e/denom, 480*e/denom, 240*e/denom)
+		if !proche(l.GainExpeEq, eq) || !proche(l.GainJourEq, eq) {
+			t.Errorf("part d'expédition : %+v (attendu %.6f)", l, eq)
+		}
+		if !strings.Contains(l.Note, "gains d'expédition") || !strings.Contains(l.Note, "légèrement surestimé") {
+			t.Errorf("note : %q", l.Note)
+		}
+	}
+	// Le bonus supposé plus grand réduit le gain : un bonus « autre » de 0 donne plus.
+	res0, _ := Analyser(jeuAvecExpeditions(), ParDefaut(), nil)
+	a, _ := trouver(res, "tech_lf", 1, 14205)
+	b, _ := trouver(res0, "tech_lf", 1, 14205)
+	if !(b.GainJourM > a.GainJourM) {
+		t.Errorf("sans autre bonus le gain doit être plus grand : %v contre %v", b.GainJourM, a.GainJourM)
+	}
+}
+
+func TestExpeditionsPeuDeResultats(t *testing.T) {
+	j := jeuAvecExpeditions()
+	j.expe.Messages = 10 // moins de 20 résultats : la mesure n'est pas fiable
+	res, err := Analyser(j, ParDefaut(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := trouver(res, "tech_lf", 1, 14205); ok {
+		t.Error("sans mesure fiable, la recherche d'expédition ne doit pas être classée")
+	}
+	vu := false
+	for _, n := range res.NonClasses {
+		if n.Nom == "Gains d'expédition" && strings.Contains(n.Raison, "pas assez de résultats") {
+			vu = true
+		}
+	}
+	if !vu || res.Expedition == nil {
+		t.Errorf("la raison doit être dite : %+v", res.NonClasses)
+	}
+	// Moins de 12 h couvertes : même chose.
+	j = jeuAvecExpeditions()
+	j.expe.Fin = j.expe.Debut.Add(5 * time.Hour)
+	res, _ = Analyser(j, ParDefaut(), nil)
+	if _, ok := trouver(res, "tech_lf", 1, 14205); ok {
+		t.Error("moins de 12 h : pas de classement des gains d'expédition")
+	}
+}
+
+func TestExpeditionsIllisibles(t *testing.T) {
+	j := jeuAvecExpeditions()
+	j.expeErr = errors.New("messages inaccessibles")
+	res, err := Analyser(j, ParDefaut(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Expedition != nil {
+		t.Error("sans lecture, pas de résumé d'expédition")
+	}
+	if _, ok := trouver(res, "mine", 1, ogame.MetalMineID); !ok {
+		t.Error("le reste du classement doit rester")
+	}
+	vu := false
+	for _, n := range res.NonClasses {
+		if strings.Contains(n.Raison, "messages inaccessibles") {
+			vu = true
+		}
+	}
+	if !vu {
+		t.Errorf("l'erreur doit être dite : %+v", res.NonClasses)
+	}
+}
+
+func TestParametresBonusExpedition(t *testing.T) {
+	for _, mauvais := range []float64{-1, 1001, math.NaN(), math.Inf(1)} {
+		p := ParDefaut()
+		p.BonusExpeditionAutre = mauvais
+		if p.Valider() == nil {
+			t.Errorf("%v doit être refusé", mauvais)
+		}
+	}
+	p := ParDefaut()
+	p.BonusExpeditionAutre = 50
+	if err := p.Valider(); err != nil {
+		t.Error(err)
 	}
 }

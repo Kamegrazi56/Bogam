@@ -47,6 +47,10 @@ type Parametres struct {
 	TauxMetal     float64 `json:"tauxMetal"`
 	TauxCristal   float64 `json:"tauxCristal"`
 	TauxDeuterium float64 `json:"tauxDeuterium"`
+	// BonusExpeditionAutre : bonus de ressources d'expédition qui ne viennent PAS de la forme de vie
+	// (classe du personnage, objets…), en pourcentage, additionnés à ceux de la forme de vie. Le jeu ne
+	// les donne pas dans la page des bonus : à saisir à la main (0 si aucun).
+	BonusExpeditionAutre float64 `json:"bonusExpeditionAutre"`
 }
 
 // ParDefaut : les taux du tableur d'origine (3 : 2 : 1).
@@ -58,6 +62,9 @@ func (p Parametres) Valider() error {
 		if math.IsNaN(t) || math.IsInf(t, 0) || t <= 0 || t > 1000 {
 			return errors.New("les taux d'échange doivent être des nombres entre 0 et 1000 (par exemple 3, 2 et 1)")
 		}
+	}
+	if b := p.BonusExpeditionAutre; math.IsNaN(b) || math.IsInf(b, 0) || b < 0 || b > 1000 {
+		return errors.New("les autres bonus d'expédition doivent être un pourcentage entre 0 et 1000 (0 s'il n'y en a pas)")
 	}
 	return nil
 }
@@ -79,6 +86,8 @@ type Jeu interface {
 	Planetes() ([]Planete, error)
 	Production(id ogame.CelestialID) (wrapper.ProductionPlanete, error)
 	BonusTechs() ([]wrapper.BonusTech, error)
+	// Expeditions lit les derniers résultats d'expédition (messages du jeu).
+	Expeditions() (wrapper.ResultatsExpedition, error)
 }
 
 // Ligne est une amélioration classée.
@@ -99,7 +108,8 @@ type Ligne struct {
 	GainJourC     float64           `json:"gainJourC"`
 	GainJourD     float64           `json:"gainJourD"`
 	GainJourEq    float64           `json:"gainJourEq"`
-	Amortissement float64           `json:"amortissement"` // en jours
+	GainExpeEq    float64           `json:"gainExpeJourEq,omitempty"` // part du gain qui vient des expéditions (équivalent métal par jour)
+	Amortissement float64           `json:"amortissement"`            // en jours
 	Note          string            `json:"note,omitempty"`
 }
 
@@ -118,7 +128,27 @@ type Resultat struct {
 	// Planetes et Appels : nombre de planètes lues et d'appels au jeu faits.
 	Planetes int `json:"planetes"`
 	Appels   int `json:"appels"`
+	// Expedition : ce qui a été mesuré sur les expéditions (nil si la lecture a échoué).
+	Expedition *ResumeExpedition `json:"expedition,omitempty"`
 }
+
+// ResumeExpedition : le revenu d'expédition mesuré et les bonus qui servent au calcul.
+type ResumeExpedition struct {
+	Expeditions  int     `json:"expeditions"`  // résultats lus
+	Heures       float64 `json:"heures"`       // période couverte
+	RevenuJourEq float64 `json:"revenuJourEq"` // butin moyen par jour, en équivalent métal
+	RevenuJourM  float64 `json:"revenuJourM"`
+	RevenuJourC  float64 `json:"revenuJourC"`
+	RevenuJourD  float64 `json:"revenuJourD"`
+	BonusLf      float64 `json:"bonusLf"`    // bonus de forme de vie sur les ressources trouvées (0,13 = 13 %)
+	BonusAutre   float64 `json:"bonusAutre"` // autres bonus saisis à la main
+}
+
+// Seuils sous lesquels la mesure du revenu d'expédition n'est pas jugée fiable.
+const (
+	ExpeditionsMin = 20
+	HeuresMin      = 12.0
+)
 
 // Progres est appelé pendant le calcul : étape en cours, faites, total prévu.
 type Progres func(etape string, faites, total int)
@@ -198,7 +228,7 @@ func Analyser(jeu Jeu, par Parametres, progres Progres) (Resultat, error) {
 	if len(liste) == 0 {
 		return res, errors.New("aucune planète connue du robot")
 	}
-	faites, total := 0, len(liste)+2
+	faites, total := 0, len(liste)+3
 	avance := func(etape string) { faites++; progres(etape, faites, total) }
 	progres("Lecture des planètes", 0, total)
 
@@ -233,6 +263,13 @@ func Analyser(jeu Jeu, par Parametres, progres Progres) (Resultat, error) {
 	}
 	avance("Bonus de forme de vie")
 
+	// Revenu d'expédition mesuré sur les derniers résultats : il sert à chiffrer ce que rapportent les
+	// recherches de forme de vie qui augmentent les ressources trouvées.
+	resume, gainExpe, nonExpe := mesurerExpeditions(jeu, par, techs, &res.Appels)
+	res.Expedition = resume
+	res.NonClasses = append(res.NonClasses, nonExpe...)
+	avance("Résultats d'expédition")
+
 	// Somme des lignes de mine de toutes les planètes, par ressource : un bonus global de 1 %
 	// ajoute 1 % de cette somme à la production.
 	sommeMines := map[string]float64{}
@@ -250,7 +287,7 @@ func Analyser(jeu Jeu, par Parametres, progres Progres) (Resultat, error) {
 	cb, nb := candidatsBatimentsLf(planetes)
 	candidats = append(candidats, cb...)
 	res.NonClasses = append(res.NonClasses, nb...)
-	ct, nt := candidatsTechsLf(planetes, techs, sommeMines)
+	ct, nt := candidatsTechsLf(planetes, techs, sommeMines, gainExpe)
 	candidats = append(candidats, ct...)
 	res.NonClasses = append(res.NonClasses, nt...)
 
@@ -267,6 +304,7 @@ func Analyser(jeu Jeu, par Parametres, progres Progres) (Resultat, error) {
 		l.CoutEq = par.Equivalent(float64(cout.Metal), float64(cout.Crystal), float64(cout.Deuterium))
 		l.GainJourEq = 24 * par.Equivalent(c.gainH[0], c.gainH[1], c.gainH[2])
 		l.GainJourM, l.GainJourC, l.GainJourD = 24*c.gainH[0], 24*c.gainH[1], 24*c.gainH[2]
+		l.GainExpeEq = 24 * par.Equivalent(c.gainExpeH[0], c.gainExpeH[1], c.gainExpeH[2])
 		if l.GainJourEq <= 0 || l.CoutEq <= 0 {
 			res.NonClasses = append(res.NonClasses, NonClasse{Nom: l.Nom, PlaneteNom: nomPlanete(c.planete.Planete), Raison: "gain ou coût nul"})
 			continue
@@ -297,6 +335,8 @@ type candidat struct {
 	planete *planeteCalc
 	ligne   Ligne
 	gainH   [3]float64 // gain par heure : métal, cristal, deutérium
+	// gainExpeH : la part de gainH qui vient des expéditions.
+	gainExpeH [3]float64
 }
 
 func nomPlanete(p Planete) string {
@@ -435,7 +475,7 @@ func candidatsBatimentsLf(planetes []*planeteCalc) ([]candidat, []NonClasse) {
 // candidatsTechsLf : les technologies de forme de vie posées dans un emplacement et qui
 // augmentent une ressource. Bonus par niveau = bonus actuel / niveau, moyenné sur toutes les
 // planètes ; gain d'un niveau = ce bonus × la somme des lignes de mine de toutes les planètes.
-func candidatsTechsLf(planetes []*planeteCalc, techs []wrapper.BonusTech, sommeMines map[string]float64) ([]candidat, []NonClasse) {
+func candidatsTechsLf(planetes []*planeteCalc, techs []wrapper.BonusTech, sommeMines map[string]float64, gainExpe map[ogame.ID][3]float64) ([]candidat, []NonClasse) {
 	type cle struct {
 		id ogame.ID
 		r  string
@@ -463,6 +503,33 @@ func candidatsTechsLf(planetes []*planeteCalc, techs []wrapper.BonusTech, sommeM
 		if p == nil || t.Niveau <= 0 {
 			continue
 		}
+		cle2 := pt{t.Planete, t.ID}
+		c := groupes[cle2]
+		nouveau := func() *candidat {
+			return &candidat{planete: p, ligne: Ligne{
+				Type: "tech_lf", Planete: p.ID, PlaneteNom: nomPlanete(p.Planete), Coord: coordTexte(p.Coord),
+				ID: t.ID, Nom: t.Nom, Niveau: t.Niveau,
+				Note: "Effet supposé proportionnel au niveau ; bonus global, il joue sur toutes les planètes. " + NoteRecherche,
+			}}
+		}
+		if t.Ressource == wrapper.RessourceExpedition {
+			// Gain d'expédition : bonus par niveau (mesuré) appliqué au revenu d'expédition mesuré.
+			g, ok := gainExpe[t.ID]
+			if !ok {
+				continue
+			}
+			if c == nil {
+				c = nouveau()
+				groupes[cle2] = c
+				ordre = append(ordre, cle2)
+			}
+			for i := range g {
+				c.gainH[i] += g[i]
+				c.gainExpeH[i] += g[i]
+			}
+			c.ligne.Note += " Compte aussi les gains d'expédition (revenu mesuré sur tes derniers résultats d'expédition)."
+			continue
+		}
 		k := cle{t.ID, t.Ressource}
 		if somN[k] <= 0 {
 			continue
@@ -471,14 +538,8 @@ func candidatsTechsLf(planetes []*planeteCalc, techs []wrapper.BonusTech, sommeM
 		if i < 0 {
 			continue
 		}
-		cle2 := pt{t.Planete, t.ID}
-		c := groupes[cle2]
 		if c == nil {
-			c = &candidat{planete: p, ligne: Ligne{
-				Type: "tech_lf", Planete: p.ID, PlaneteNom: nomPlanete(p.Planete), Coord: coordTexte(p.Coord),
-				ID: t.ID, Nom: t.Nom, Niveau: t.Niveau,
-				Note: "Effet supposé proportionnel au niveau ; bonus global, il joue sur toutes les planètes. " + NoteRecherche,
-			}}
+			c = nouveau()
 			groupes[cle2] = c
 			ordre = append(ordre, cle2)
 		}
@@ -489,6 +550,58 @@ func candidatsTechsLf(planetes []*planeteCalc, techs []wrapper.BonusTech, sommeM
 		out = append(out, *groupes[k])
 	}
 	return out, nil
+}
+
+// mesurerExpeditions lit les derniers résultats d'expédition et en tire, pour chaque recherche de forme
+// de vie qui augmente les ressources trouvées, le gain d'UN niveau en plus (par heure : métal, cristal,
+// deutérium).
+//
+// Méthode : le butin moyen par jour est MESURÉ sur les résultats lus (il contient déjà tout ce qui joue
+// sur ton compte : classe, forme de vie, flotte, plafond du jeu). Le butin vaut « base × (1 + bonus) » ;
+// un niveau de plus ajoute e (bonus actuel de la recherche ÷ son niveau) à la somme des bonus, donc le
+// gain est butin × e ÷ (1 + bonus de forme de vie + autres bonus saisis à la main). Hypothèses dites sur
+// la page : bonus additionnés, effet proportionnel au niveau. Les vaisseaux trouvés et l'antimatière ne
+// sont pas comptés. Propulsion, vaisseaux et emplacements ne sont pas pris en compte.
+func mesurerExpeditions(jeu Jeu, par Parametres, techs []wrapper.BonusTech, appels *int) (*ResumeExpedition, map[ogame.ID][3]float64, []NonClasse) {
+	r, err := jeu.Expeditions()
+	if r.Pages < 1 {
+		r.Pages = 1
+	}
+	*appels += r.Pages
+	if err != nil {
+		return nil, nil, []NonClasse{{Nom: "Gains d'expédition", Raison: "résultats d'expédition illisibles : " + err.Error()}}
+	}
+	n := r.Messages
+	resume := &ResumeExpedition{Expeditions: n, BonusAutre: par.BonusExpeditionAutre / 100}
+	if n >= 2 {
+		// n résultats couvrent n−1 intervalles : on corrige pour ne pas surestimer le débit.
+		resume.Heures = r.Duree().Hours() * float64(n) / float64(n-1)
+	}
+	if n < ExpeditionsMin || resume.Heures < HeuresMin {
+		return resume, nil, []NonClasse{{Nom: "Gains d'expédition", Raison: fmt.Sprintf("pas assez de résultats récents pour mesurer le revenu (%d résultats sur %.1f h ; il en faut au moins %d sur %.0f h)", n, resume.Heures, ExpeditionsMin, HeuresMin)}}
+	}
+	jours := resume.Heures / 24
+	resume.RevenuJourM, resume.RevenuJourC, resume.RevenuJourD = r.Metal/jours, r.Cristal/jours, r.Deuterium/jours
+	resume.RevenuJourEq = par.Equivalent(resume.RevenuJourM, resume.RevenuJourC, resume.RevenuJourD)
+
+	somT, somN := map[ogame.ID]float64{}, map[ogame.ID]float64{}
+	for _, t := range techs {
+		if t.Ressource != wrapper.RessourceExpedition {
+			continue
+		}
+		resume.BonusLf += t.Total
+		if t.Niveau > 0 {
+			somT[t.ID] += t.Total
+			somN[t.ID] += float64(t.Niveau)
+		}
+	}
+	denom := 1 + resume.BonusLf + resume.BonusAutre
+	gains := map[ogame.ID][3]float64{}
+	for id, tot := range somT {
+		e := tot / somN[id]
+		gains[id] = [3]float64{resume.RevenuJourM / 24 * e / denom, resume.RevenuJourC / 24 * e / denom, resume.RevenuJourD / 24 * e / denom}
+	}
+	return resume, gains, nil
 }
 
 func indiceRessource(r string) int {

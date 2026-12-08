@@ -164,7 +164,7 @@ func (b *OGame) GetProductionPlanete(celestialID ogame.CelestialID) (ProductionP
 // bonus sur une ressource.
 type BonusTech struct {
 	Planete   ogame.CelestialID
-	Ressource string // "metal", "crystal" ou "deuterium"
+	Ressource string // "metal", "crystal", "deuterium" ou RessourceExpedition
 	Case      int64
 	Niveau    int64
 	ID        ogame.ID
@@ -177,63 +177,84 @@ var (
 	rePourcent = regexp.MustCompile(`^-?[\d.,]+\s*%$`)
 )
 
-// parseBonusTechs lit la page « Tous les bonus forme de vie », partie « Bonus de ressources ».
+// RessourceExpedition : valeur de BonusTech.Ressource pour les technologies qui augmentent les
+// ressources trouvées en expédition (page « Tous les bonus forme de vie », « Technologie
+// d'expédition » > « Bonus en trouvant des ressources », clé ResultBooster).
+const RessourceExpedition = "expedition"
+
+// parseBonusTechs lit la page « Tous les bonus forme de vie » : la partie « Bonus de ressources »
+// (métal, cristal, deutérium) et, si elle est là, la partie « Technologie d'expédition » >
+// « Bonus en trouvant des ressources ».
 func parseBonusTechs(by []byte) ([]BonusTech, error) {
 	doc, err := goquery.NewDocumentFromReader(strings.NewReader(string(by)))
 	if err != nil {
 		return nil, fmt.Errorf("bonus de forme de vie illisibles : %w", err)
 	}
-	cat := doc.Find(`technology-bonus-category`).FilterFunction(func(_ int, s *goquery.Selection) bool {
-		return s.Find(`bonus-item-heading[data-toggable="resources"]`).Length() > 0
-	}).First()
+	categorie := func(cle string) *goquery.Selection {
+		return doc.Find(`technology-bonus-category`).FilterFunction(func(_ int, s *goquery.Selection) bool {
+			return s.Find(`bonus-item-heading[data-toggable="`+cle+`"]`).Length() > 0
+		}).First()
+	}
+	cat := categorie("resources")
 	if cat.Length() == 0 {
 		return nil, fmt.Errorf("la page ne contient pas les bonus de ressources")
 	}
 	var out []BonusTech
 	for _, res := range []string{"metal", "crystal", "deuterium"} {
-		bloc := cat.Find(`bonus-item-content[data-toggable-target="` + res + `"]`).First()
-		bloc.Find(`inner-bonus-item-heading`).Each(func(_ int, ent *goquery.Selection) {
-			pid, err := strconv.ParseInt(ent.AttrOr("data-toggable", ""), 10, 64)
-			if err != nil {
-				return // l'en-tête de la ressource elle-même
-			}
-			contenu := bloc.Find(`bonus-item-content[data-toggable-target="` + strconv.FormatInt(pid, 10) + `"]`).First()
-			contenu.Find("space-object-technology").Each(func(_ int, ligne *goquery.Selection) {
-				cases := ligne.Find("space-object-technology-item")
-				if cases.Length() < 4 {
-					return
-				}
-				// Dans la page, l'identifiant est un nom d'attribut : <technology-icon lifeform lifeformTech11202 …>.
-				var id int64
-				for _, n := range ligne.Find("technology-icon").First().Nodes {
-					for _, a := range n.Attr {
-						if m := reTechLf.FindStringSubmatch(a.Key); m != nil {
-							id, _ = strconv.ParseInt(m[1], 10, 64)
-						}
-					}
-				}
-				if id == 0 {
-					return // ligne d'en-tête (Case, Niveau, Technologie, Total)
-				}
-				cs, e1 := nombreJeu(cases.Eq(0).Text())
-				niv, e2 := nombreJeu(cases.Eq(1).Text())
-				totalTxt := strings.TrimSpace(cases.Eq(cases.Length() - 1).Text())
-				if !rePourcent.MatchString(totalTxt) {
-					return
-				}
-				tot, e3 := nombreJeu(strings.TrimSuffix(totalTxt, "%"))
-				if e1 != nil || e2 != nil || e3 != nil {
-					return
-				}
-				nom := strings.Join(strings.Fields(cases.Eq(2).Find("div").First().Text()), " ")
-				out = append(out, BonusTech{
-					Planete: ogame.CelestialID(pid), Ressource: res, Case: int64(cs), Niveau: int64(niv),
-					ID: ogame.ID(id), Nom: nom, Total: tot / 100,
-				})
-			})
-		})
+		out = append(out, lireBonusSection(cat, res, res)...)
+	}
+	if exp := categorie("expedition"); exp.Length() > 0 {
+		out = append(out, lireBonusSection(exp, "ResultBooster", RessourceExpedition)...)
 	}
 	return out, nil
+}
+
+// lireBonusSection lit une sous-partie (clé data-toggable) d'une catégorie : pour chaque planète,
+// les technologies posées avec leur case, leur niveau et leur bonus.
+func lireBonusSection(cat *goquery.Selection, cle, ressource string) []BonusTech {
+	var out []BonusTech
+	bloc := cat.Find(`bonus-item-content[data-toggable-target="` + cle + `"]`).First()
+	bloc.Find(`inner-bonus-item-heading`).Each(func(_ int, ent *goquery.Selection) {
+		pid, err := strconv.ParseInt(ent.AttrOr("data-toggable", ""), 10, 64)
+		if err != nil {
+			return // l'en-tête de la sous-partie elle-même
+		}
+		contenu := bloc.Find(`bonus-item-content[data-toggable-target="` + strconv.FormatInt(pid, 10) + `"]`).First()
+		contenu.Find("space-object-technology").Each(func(_ int, ligne *goquery.Selection) {
+			cases := ligne.Find("space-object-technology-item")
+			if cases.Length() < 4 {
+				return
+			}
+			// Dans la page, l'identifiant est un nom d'attribut : <technology-icon lifeform lifeformTech11202 …>.
+			var id int64
+			for _, n := range ligne.Find("technology-icon").First().Nodes {
+				for _, a := range n.Attr {
+					if m := reTechLf.FindStringSubmatch(a.Key); m != nil {
+						id, _ = strconv.ParseInt(m[1], 10, 64)
+					}
+				}
+			}
+			if id == 0 {
+				return // ligne d'en-tête (Case, Niveau, Technologie, Total)
+			}
+			cs, e1 := nombreJeu(cases.Eq(0).Text())
+			niv, e2 := nombreJeu(cases.Eq(1).Text())
+			totalTxt := strings.TrimSpace(cases.Eq(cases.Length() - 1).Text())
+			if !rePourcent.MatchString(totalTxt) {
+				return
+			}
+			tot, e3 := nombreJeu(strings.TrimSuffix(totalTxt, "%"))
+			if e1 != nil || e2 != nil || e3 != nil {
+				return
+			}
+			nom := strings.Join(strings.Fields(cases.Eq(2).Find("div").First().Text()), " ")
+			out = append(out, BonusTech{
+				Planete: ogame.CelestialID(pid), Ressource: ressource, Case: int64(cs), Niveau: int64(niv),
+				ID: ogame.ID(id), Nom: nom, Total: tot / 100,
+			})
+		})
+	})
+	return out
 }
 
 // GetBonusTechsRessources lit les technologies de forme de vie qui augmentent la production, avec

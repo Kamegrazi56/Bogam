@@ -28,3 +28,8 @@ func (j JeuOgame) Production(id ogame.CelestialID) (wrapper.ProductionPlanete, e
 func (j JeuOgame) BonusTechs() ([]wrapper.BonusTech, error) {
 	return j.Bot.GetBonusTechsRessources()
 }
+
+// Expeditions lit les derniers résultats d'expédition (au plus 10 pages de 50 messages).
+func (j JeuOgame) Expeditions() (wrapper.ResultatsExpedition, error) {
+	return j.Bot.GetResultatsExpedition(10)
+}

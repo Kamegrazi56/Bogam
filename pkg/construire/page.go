@@ -37,7 +37,7 @@ const page = `<!doctype html>
 <!--HABILLAGE_BARRE-->
 <main class="cadre">
  <h1>Construire</h1>
- <p class="sub">Ce qui rapporte le plus pour ce que ça coûte : mines, Plasma, bâtiments et recherches de forme de vie, classés par temps d'amortissement. Cette page ne lance rien dans le jeu : elle lit vos planètes (une page de production par planète) et affiche une liste.</p>
+ <p class="sub">Ce qui rapporte le plus pour ce que ça coûte : mines, Plasma, bâtiments et recherches de forme de vie (production et gains d'expédition), classés par temps d'amortissement. Cette page ne lance rien dans le jeu : elle lit vos planètes (une page de production par planète) et affiche une liste.</p>
 
  <div class="panneau">
   <form id="f" autocomplete="off">
@@ -45,9 +45,10 @@ const page = `<!doctype html>
     <div class="champ"><label for="tm">Taux métal</label><input id="tm" type="number" min="0.01" max="1000" step="any" required></div>
     <div class="champ"><label for="tc">Taux cristal</label><input id="tc" type="number" min="0.01" max="1000" step="any" required></div>
     <div class="champ"><label for="td">Taux deutérium</label><input id="td" type="number" min="0.01" max="1000" step="any" required></div>
+    <div class="champ"><label for="bx">Autres bonus expéditions (%)</label><input id="bx" type="number" min="0" max="1000" step="any" required></div>
     <button id="enreg" type="submit">Enregistrer</button>
    </div>
-   <small class="aide">Taux d'échange du marchand (par défaut 3 : 2 : 1). Ils servent à tout compter en équivalent métal.</small>
+   <small class="aide">Taux d'échange du marchand (par défaut 3 : 2 : 1) : ils servent à tout compter en équivalent métal. « Autres bonus expéditions » : bonus de ressources d'expédition qui ne viennent pas de la forme de vie (classe du personnage, objets…), en pourcentage ; 0 s'il n'y en a pas. Le jeu ne les donne pas : à saisir à la main.</small>
   </form>
  </div>
 
@@ -61,6 +62,7 @@ const page = `<!doctype html>
     <select id="fnb"><option value="25">25</option><option value="50" selected>50</option><option value="100">100</option><option value="0">Toutes</option></select></div>
   </div>
   <div id="etat" role="status"></div>
+  <div id="expe" class="limites" hidden></div>
   <div class="tableau"><table id="tab" hidden>
    <thead><tr><th class="n">#</th><th>Amélioration</th><th>Type</th><th>Planète</th><th class="n">Niveau</th><th class="n">Coût (éq. métal)</th><th class="n">Gain / jour (éq. métal)</th><th class="n">Amortissement</th></tr></thead>
    <tbody></tbody></table></div>
@@ -77,7 +79,8 @@ const page = `<!doctype html>
    <li>Pour la forme de vie, l'effet par niveau est mesuré sur le niveau actuel et supposé proportionnel au niveau.</li>
    <li>La population demandée par les bâtiments de forme de vie, et la durée de construction.</li>
    <li>Les coûts viennent de la formule du jeu, pas d'une lecture du jeu : exacts pour les mines et les bâtiments de forme de vie, mais les recherches sont surestimées (environ 5 % pour la forme de vie, environ 9 % pour le Plasma). Leur temps d'amortissement est donc légèrement trop long.</li>
-   <li>L'Astrophysique et les expéditions (pas dans cette version).</li>
+   <li>L'Astrophysique.</li>
+   <li>Expéditions : seul l'effet des recherches de forme de vie qui augmentent les ressources trouvées est compté, sur le butin moyen mesuré dans tes derniers résultats d'expédition (les vaisseaux trouvés et l'antimatière ne sont pas comptés, ni la propulsion, ni les vaisseaux, ni les emplacements). Les bonus sont supposés s'additionner. Le butin varie beaucoup d'un jour à l'autre : le gain est une moyenne.</li>
   </ul>
  </details>
 </main>
@@ -117,7 +120,7 @@ function dessiner(){
     cellule(tr, x.planeteNom + (x.coord ? ' ' + x.coord : ''));
     cellule(tr, x.niveau + ' → ' + (x.niveau + 1), 'n');
     cellule(tr, abr(x.coutEq), 'n', 'Métal ' + abr(x.coutM) + ' · Cristal ' + abr(x.coutC) + ' · Deutérium ' + abr(x.coutD));
-    cellule(tr, abr(x.gainJourEq), 'n', 'Métal ' + abr(x.gainJourM) + ' · Cristal ' + abr(x.gainJourC) + ' · Deutérium ' + abr(x.gainJourD));
+    cellule(tr, abr(x.gainJourEq), 'n', 'Métal ' + abr(x.gainJourM) + ' · Cristal ' + abr(x.gainJourC) + ' · Deutérium ' + abr(x.gainJourD) + (x.gainExpeJourEq ? ' · dont expéditions ' + abr(x.gainExpeJourEq) : ''));
     cellule(tr, duree(x.amortissement), 'n ' + (x.amortissement < 30 ? 'bon' : x.amortissement < 120 ? 'moyen' : 'long'));
     tb.append(tr);
   });
@@ -127,6 +130,11 @@ function dessiner(){
   $('nonres').textContent = non.length + ' amélioration(s) non chiffrée(s)';
   const u = $('nonliste'); u.textContent = '';
   non.forEach(n => { const li = document.createElement('li'); li.textContent = n.nom + (n.planeteNom ? ' (' + n.planeteNom + ')' : '') + ' : ' + n.raison; u.append(li); });
+  const ex = $('expe'); const r = res.expedition;
+  if (r && r.revenuJourEq > 0) {
+    ex.hidden = false;
+    ex.textContent = 'Revenu d\u2019expédition mesuré : ' + abr(r.revenuJourEq) + ' par jour (équivalent métal), sur ' + r.expeditions + ' résultats couvrant ' + Math.round(r.heures) + ' h. Bonus de forme de vie sur les ressources trouvées : ' + (r.bonusLf * 100).toLocaleString('fr-FR',{maximumFractionDigits:1}) + ' %' + (r.bonusAutre > 0 ? ', autres bonus saisis : ' + (r.bonusAutre * 100).toLocaleString('fr-FR',{maximumFractionDigits:1}) + ' %' : '') + '.';
+  } else { ex.hidden = true; ex.textContent = ''; }
   const quand = new Date(res.date).toLocaleString('fr-FR', {timeZone:'Europe/Paris'});
   $('etat').className = '';
   $('etat').textContent = 'Calculé le ' + quand + ' sur ' + res.planetes + ' planète(s) : ' + total + ' améliorations classées' + (nb > 0 && total > nb ? ' (les ' + nb + ' premières affichées)' : '') + '.';
@@ -140,7 +148,7 @@ function planetes(){
 }
 let rempli = false;
 function afficher(s){
-  if (!rempli) { $('tm').value = s.parametres.tauxMetal; $('tc').value = s.parametres.tauxCristal; $('td').value = s.parametres.tauxDeuterium; rempli = true; }
+  if (!rempli) { $('tm').value = s.parametres.tauxMetal; $('tc').value = s.parametres.tauxCristal; $('td').value = s.parametres.tauxDeuterium; $('bx').value = s.parametres.bonusExpeditionAutre || 0; rempli = true; }
   $('calcul').disabled = s.enCours || !s.connecte;
   if (s.enCours) { $('etat').className = ''; $('etat').textContent = 'Calcul en cours : ' + s.etape + ' (' + s.faites + '/' + s.total + ')…'; }
   else if (s.erreur) { $('etat').className = 'ko'; $('etat').textContent = s.erreur; }
@@ -155,7 +163,7 @@ async function envoyer(url, corps){
 }
 $('f').addEventListener('submit', async ev => {
   ev.preventDefault();
-  try { afficher(await envoyer('/construire/api/parametres', {tauxMetal:parseFloat($('tm').value), tauxCristal:parseFloat($('tc').value), tauxDeuterium:parseFloat($('td').value)})); $('etat').className=''; $('etat').textContent = 'Taux enregistrés. Relancez le calcul pour les appliquer.'; }
+  try { afficher(await envoyer('/construire/api/parametres', {tauxMetal:parseFloat($('tm').value), tauxCristal:parseFloat($('tc').value), tauxDeuterium:parseFloat($('td').value), bonusExpeditionAutre:parseFloat($('bx').value)})); $('etat').className=''; $('etat').textContent = 'Taux enregistrés. Relancez le calcul pour les appliquer.'; }
   catch(e) { $('etat').className = 'ko'; $('etat').textContent = e.message; }
 });
 $('calcul').addEventListener('click', async () => {

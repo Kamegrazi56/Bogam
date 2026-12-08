@@ -173,3 +173,45 @@ func TestParseBonusTechsRefuse(t *testing.T) {
 		t.Error("une page sans bonus de ressources doit être refusée")
 	}
 }
+
+// Forme observée sur le vrai jeu le 08/12/2026 : « Technologie d'expédition » a trois sous-parties
+// (DMBooster, ResultBooster, ShipResultBooster) ; seule ResultBooster (ressources trouvées) est lue.
+func TestParseBonusTechsExpedition(t *testing.T) {
+	sous := func(cle, lignes string) string {
+		return `<inner-bonus-item-heading data-toggable="` + cle + `"><div class="subCategoryTitle">x</div></inner-bonus-item-heading>` +
+			`<bonus-item-content data-toggable-target="` + cle + `"><bonus-item-content-holder>` + lignes + `</bonus-item-content-holder></bonus-item-content>`
+	}
+	html := `<lifeform-technology-bonuses>` +
+		`<technology-bonus-category><bonus-item-heading data-toggable="resources"><div>Bonus de ressources</div></bonus-item-heading>` +
+		`<bonus-item-content data-toggable-target="resources"><bonus-item-content-holder>` +
+		sous("metal", blocPlanete("100", ligneBonus("2", "18", "11202", "Extracteurs", "1,29%"))) +
+		`</bonus-item-content-holder></bonus-item-content></technology-bonus-category>` +
+		`<technology-bonus-category><bonus-item-heading data-toggable="expedition"><div>Technologie d'expédition</div></bonus-item-heading>` +
+		`<bonus-item-content data-toggable-target="expedition"><bonus-item-content-holder>` +
+		sous("DMBooster", blocPlanete("100", ligneBonus("15", "8", "14215", "Capteurs gravitationnels", "0,95%"))) +
+		sous("ResultBooster", blocPlanete("100", ligneBonus("5", "18", "14205", "Détection améliorée", "4,31%")+ligneBonus("11", "16", "14211", "Sixième sens", "3,83%"))+
+			blocPlanete("200", ligneBonus("5", "18", "14205", "Détection améliorée", "4,32%"))) +
+		sous("ShipResultBooster", blocPlanete("100", ligneBonus("1", "2", "14299", "Épaves", "9,99%"))) +
+		`</bonus-item-content-holder></bonus-item-content></technology-bonus-category></lifeform-technology-bonuses>`
+	b, err := parseBonusTechs([]byte(html))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var exp, prod int
+	somme := 0.0
+	for _, x := range b {
+		switch x.Ressource {
+		case RessourceExpedition:
+			exp++
+			somme += x.Total
+			if x.ID == 14215 || x.ID == 14299 {
+				t.Errorf("seule la sous-partie « ressources trouvées » doit être lue : %+v", x)
+			}
+		case "metal":
+			prod++
+		}
+	}
+	if exp != 3 || prod != 1 || somme < 0.1245 || somme > 0.1247 {
+		t.Errorf("expédition %d (3 attendues), production %d, somme %.4f (0,1246 attendu) : %+v", exp, prod, somme, b)
+	}
+}
