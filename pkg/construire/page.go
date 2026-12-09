@@ -53,9 +53,10 @@ const page = `<!doctype html>
     <div class="champ"><label for="tc">Taux cristal</label><input id="tc" type="number" min="0.01" max="1000" step="any" required></div>
     <div class="champ"><label for="td">Taux deutérium</label><input id="td" type="number" min="0.01" max="1000" step="any" required></div>
     <div class="champ"><label for="bx">Autres bonus expéditions (%)</label><input id="bx" type="number" min="0" max="1000" step="any" required></div>
+    <div class="champ"><label for="rh">Nouvel essai (heures)</label><input id="rh" type="number" min="0" max="48" step="1" required></div>
     <button id="enreg" type="submit">Enregistrer</button>
    </div>
-   <small class="aide">Taux d'échange du marchand (par défaut 3 : 2 : 1) : ils servent à tout compter en équivalent métal. « Autres bonus expéditions » : bonus de ressources d'expédition qui ne viennent pas de la forme de vie (classe du personnage, objets…), en pourcentage ; 0 s'il n'y en a pas. Le jeu ne les donne pas : à saisir à la main.</small>
+   <small class="aide">Taux d'échange du marchand (par défaut 3 : 2 : 1) : ils servent à tout compter en équivalent métal. « Autres bonus expéditions » : bonus de ressources d'expédition qui ne viennent pas de la forme de vie (classe du personnage, objets…), en pourcentage ; 0 s'il n'y en a pas. Le jeu ne les donne pas : à saisir à la main. « Nouvel essai » : quand les ressources manquent pour un plan confirmé, le robot réessaie toutes les X heures (2 par défaut, 0 pour ne jamais réessayer) ; un changement vaut pour les prochains plans.</small>
   </form>
  </div>
 
@@ -81,7 +82,7 @@ const page = `<!doctype html>
     <button id="parr" type="button" hidden>Arrêter le plan</button>
     <button id="pann" type="button" hidden>Annuler</button>
    </div>
-   <small class="aide">Mines, bâtiments et recherches de forme de vie : chaque planète en dessous du niveau visé monte d'un niveau (son niveau + 1), payée par ses ressources puis par celles des autres planètes, sans réserve. Plasma : une seule recherche, sur une planète. Une planète n'est servie que si tout son coût (et le carburant) est couvert ; sinon rien ne part vers elle. Avant chaque envoi le robot relit le jeu ; il n'agit pas pendant la pause, le sommeil ou une attaque ; la construction n'est lancée qu'à l'arrivée des ressources. Risques : une planète vidée ne peut plus payer les autres tâches, et les ressources en vol sont exposées à une attaque. Les flottes déjà parties ne sont pas rappelées par « Arrêter le plan ».</small>
+   <small class="aide">Mines, bâtiments et recherches de forme de vie : chaque planète en dessous du niveau visé monte d'un niveau (son niveau + 1), payée par ses ressources puis par celles des autres planètes, sans réserve. Plasma : une seule recherche, sur une planète. Une planète n'est servie que si tout son coût (et le carburant) est couvert ; sinon rien ne part vers elle : elle reste en attente de ressources, et le robot relit les planètes toutes les X heures (réglage « Nouvel essai ») jusqu'à pouvoir la servir, même après un redémarrage, sans redemander de confirmation. Tant qu'un plan attend, aucun autre ne peut être lancé : « Arrêter le plan » pour y renoncer. Avant chaque envoi le robot relit le jeu ; il n'agit pas pendant la pause, le sommeil ou une attaque ; la construction n'est lancée qu'à l'arrivée des ressources. Risques : une planète vidée ne peut plus payer les autres tâches, et les ressources en vol sont exposées à une attaque. Les flottes déjà parties ne sont pas rappelées par « Arrêter le plan ».</small>
   </div>
   <div id="expe" class="limites" hidden></div>
   <div class="tableau"><table id="tab" hidden>
@@ -109,7 +110,7 @@ const page = `<!doctype html>
 const $ = id => document.getElementById(id);
 const NOMS = {mine:'Mine', plasma:'Plasma', batiment_lf:'Bât. forme de vie', tech_lf:'Rech. forme de vie'};
 let res = null, timer = null, etatCourant = null;
-const ETATS = {prevue:'Prévue', ecartee:'Écartée', en_route:'Ressources en route', lancee:'Lancée', arretee:'Arrêtée'};
+const ETATS = {prevue:'Prévue', ecartee:'Écartée', attente:'En attente de ressources', en_route:'Ressources en route', lancee:'Lancée', arretee:'Arrêtée'};
 function abr(n){
   const a = Math.abs(n);
   if (a >= 1e12) return (n/1e12).toLocaleString('fr-FR',{maximumFractionDigits:2}) + ' Bn';
@@ -201,12 +202,12 @@ function dessinerPlan(p){
         ul.append(li);
       });
       te.append(ul);
-    } else te.textContent = c.etat === 'ecartee' ? '–' : 'aucun';
+    } else te.textContent = c.etat === 'ecartee' || c.etat === 'attente' ? '–' : 'aucun';
     const ts = cellule(tr, (ETATS[c.etat] || c.etat) + (c.message ? ' : ' + c.message : ''), 'etat-' + c.etat);
     tb.append(tr);
   });
   $('ptot').textContent = p.cargos ? 'En tout : ' + p.cargos + ' grand(s) transporteur(s), ' + abr(p.carburant) + ' de deutérium de vol.' : '';
-  $('pconf').hidden = p.etape !== 'pret' || !(p.cibles || []).some(c => c.etat === 'prevue');
+  $('pconf').hidden = p.etape !== 'pret' || !(p.cibles || []).some(c => c.etat === 'prevue' || c.etat === 'attente');
   $('parr').hidden = p.etape !== 'en_cours';
   $('pann').hidden = p.etape === 'en_cours';
   $('pann').textContent = p.etape === 'pret' || p.etape === 'calcul' ? 'Annuler' : 'Effacer';
@@ -216,12 +217,12 @@ async function preparer(x){
   catch(e) { $('etat').className = 'ko'; $('etat').textContent = e.message; }
 }
 async function action(url){ try { afficher(await envoyer(url)); } catch(e) { $('etat').className = 'ko'; $('etat').textContent = e.message; charger(); } }
-$('pconf').addEventListener('click', () => { if (confirm('Envoyer les grands transporteurs et lancer les constructions de ce plan ?')) action('/construire/api/confirmer'); });
+$('pconf').addEventListener('click', () => { const p = etatCourant.plan, n = p.cibles.filter(c => c.etat === 'attente').length; if (confirm('Envoyer les grands transporteurs et lancer les constructions de ce plan ?' + (n ? ' ' + n + ' planète(s) en attente de ressources : le robot réessaiera toutes les ' + p.repriseH + ' h et agira dès que possible, sans redemander.' : ''))) action('/construire/api/confirmer'); });
 $('parr').addEventListener('click', () => action('/construire/api/arreter'));
 $('pann').addEventListener('click', () => action('/construire/api/arreter'));
 let rempli = false;
 function afficher(s){
-  if (!rempli) { $('tm').value = s.parametres.tauxMetal; $('tc').value = s.parametres.tauxCristal; $('td').value = s.parametres.tauxDeuterium; $('bx').value = s.parametres.bonusExpeditionAutre || 0; rempli = true; }
+  if (!rempli) { $('tm').value = s.parametres.tauxMetal; $('tc').value = s.parametres.tauxCristal; $('td').value = s.parametres.tauxDeuterium; $('bx').value = s.parametres.bonusExpeditionAutre || 0; $('rh').value = s.parametres.repriseH; rempli = true; }
   $('calcul').disabled = s.enCours || !s.connecte;
   if (s.enCours) { $('etat').className = ''; $('etat').textContent = 'Calcul en cours : ' + s.etape + ' (' + s.faites + '/' + s.total + ')…'; }
   else if (s.erreur) { $('etat').className = 'ko'; $('etat').textContent = s.erreur; }
@@ -242,7 +243,7 @@ async function envoyer(url, corps){
 }
 $('f').addEventListener('submit', async ev => {
   ev.preventDefault();
-  try { afficher(await envoyer('/construire/api/parametres', {tauxMetal:parseFloat($('tm').value), tauxCristal:parseFloat($('tc').value), tauxDeuterium:parseFloat($('td').value), bonusExpeditionAutre:parseFloat($('bx').value)})); $('etat').className=''; $('etat').textContent = 'Taux enregistrés. Relancez le calcul pour les appliquer.'; }
+  try { afficher(await envoyer('/construire/api/parametres', {tauxMetal:parseFloat($('tm').value), tauxCristal:parseFloat($('tc').value), tauxDeuterium:parseFloat($('td').value), bonusExpeditionAutre:parseFloat($('bx').value), repriseH:parseInt($('rh').value, 10)})); $('etat').className=''; $('etat').textContent = 'Réglages enregistrés. Relancez le calcul pour appliquer les taux.'; }
   catch(e) { $('etat').className = 'ko'; $('etat').textContent = e.message; }
 });
 $('calcul').addEventListener('click', async () => {

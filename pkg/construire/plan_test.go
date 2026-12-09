@@ -95,7 +95,7 @@ func TestPlanReservationsEtEcartee(t *testing.T) {
 	if a.Etat != CiblePrevue || len(a.Envois) != 1 || a.Envois[0].Charge.Metal != 1000 {
 		t.Fatalf("A (la moins chère) doit être servie par D : %+v", a)
 	}
-	if b.Etat != CibleEcartee || !strings.Contains(b.Message, "ne suffisent pas") {
+	if b.Etat != CibleAttente || !strings.Contains(b.Message, "ne suffisent pas") {
 		t.Errorf("B doit être écartée (il ne reste que 1500 de métal) : %+v", b)
 	}
 	if len(b.Envois) != 0 {
@@ -111,7 +111,7 @@ func TestPlanSansCargosRienReserve(t *testing.T) {
 	}
 	p := Planifier(demMine, lus, calcFixe{}, time.Now())
 	a := cible(t, p, "A")
-	if a.Etat != CibleEcartee || !strings.Contains(a.Message, "transportées") || !strings.Contains(a.Message, "grands transporteurs") {
+	if a.Etat != CibleAttente || !strings.Contains(a.Message, "transportées") || !strings.Contains(a.Message, "grands transporteurs") {
 		t.Errorf("A : %+v", a)
 	}
 	if e := cible(t, p, "E"); e.Etat != CibleEcartee || !strings.Contains(e.Message, "file occupée") {
@@ -142,7 +142,7 @@ func TestPlanCarburantEtSoute(t *testing.T) {
 	}
 	// Pas assez de deutérium pour le vol : écartée.
 	lus[1].Etat.Ressources.Deuterium = 100
-	if a := cible(t, Planifier(demMine, lus, calcFixe{}, time.Now()), "A"); a.Etat != CibleEcartee || !strings.Contains(a.Message, "deutérium") {
+	if a := cible(t, Planifier(demMine, lus, calcFixe{}, time.Now()), "A"); a.Etat != CibleAttente || !strings.Contains(a.Message, "deutérium") {
 		t.Errorf("sans carburant : %+v", a)
 	}
 }

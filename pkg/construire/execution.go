@@ -4,7 +4,7 @@ package construire
 //   - rien pendant la pause (On/Off), le sommeil ou une attaque en cours ;
 //   - une planète déjà en construction, sans champ libre, ou dont le niveau a changé est écartée ;
 //   - le prix est relu dans le jeu, les ressources des donneurs aussi : si la planète n'est plus
-//     entièrement couverte, rien ne part vers elle ;
+//     entièrement couverte, rien ne part vers elle et elle attend le prochain essai (voir reprise.go) ;
 //   - pas assez de grands transporteurs à quai ou d'emplacements de flotte : attente (aucun envoi
 //     partiel) ;
 //   - la construction n'est lancée qu'une fois les ressources arrivées ; s'il en manque encore, arrêt
@@ -54,6 +54,13 @@ func Avancer(jeu JeuAction, plan *Plan, maintenant time.Time, repos bool) time.D
 		plan.Message = "Robot en pause ou endormi : rien n'est envoyé ni lancé pour le moment."
 		return tourAttente
 	}
+	if maintenant.Before(plan.ProchainEssai) { // en attente de ressources : aucun appel au jeu
+		plan.messageAttente()
+		if d := plan.ProchainEssai.Sub(maintenant); d < tourVeille {
+			return d
+		}
+		return tourVeille
+	}
 	n, err := jeu.Attaques()
 	if err != nil {
 		plan.Message = "Liste des événements illisible (" + err.Error() + ") : rien n'est fait, nouvel essai dans 2 minutes."
@@ -62,6 +69,9 @@ func Avancer(jeu JeuAction, plan *Plan, maintenant time.Time, repos bool) time.D
 	if n > 0 {
 		plan.Message = fmt.Sprintf("%d flotte(s) hostile(s) en route : rien n'est envoyé ni lancé tant que l'attaque n'est pas passée.", n)
 		return tourAttente
+	}
+	if !plan.ProchainEssai.IsZero() {
+		return reessayer(jeu, plan, maintenant)
 	}
 	// 1. Les planètes dont les ressources sont en route : lancement à l'arrivée.
 	attente := tourAttente
@@ -94,29 +104,37 @@ func Avancer(jeu JeuAction, plan *Plan, maintenant time.Time, repos bool) time.D
 			}
 		}
 	}
-	terminer(plan)
+	if d := terminer(plan, maintenant); d > 0 {
+		return d
+	}
 	return attente
 }
 
-// terminer passe le plan à « fini » quand plus rien n'est prévu ni en route.
-func terminer(plan *Plan) {
+// terminer, quand plus rien n'est prévu ni en route, programme le prochain essai s'il reste des planètes
+// en attente de ressources (délai renvoyé), sinon passe le plan à « fini ».
+func terminer(plan *Plan, maintenant time.Time) time.Duration {
 	for _, c := range plan.Cibles {
 		if c.Etat == CiblePrevue || c.Etat == CibleEnRoute {
-			return
+			return 0
 		}
 	}
-	lancees := 0
-	for _, c := range plan.Cibles {
-		if c.Etat == CibleLancee {
-			lancees++
-		}
+	switch {
+	case plan.EnvoisArretes:
+		plan.changerAttentes(CibleArretee, " ; envois arrêtés, pas de nouvel essai")
+	case plan.RepriseH <= 0:
+		plan.changerAttentes(CibleEcartee, "")
+	case plan.compter(CibleAttente) > 0:
+		plan.programmer(maintenant.Add(time.Duration(plan.RepriseH) * time.Hour))
+		return tourVeille
 	}
+	lancees := plan.compter(CibleLancee)
 	plan.Etape = EtapeFini
 	plan.Message = fmt.Sprintf("Plan terminé : %d construction(s) lancée(s).", lancees)
 	if plan.EnvoisArretes {
 		plan.Message += " Des envois ont été arrêtés : voir les messages par planète."
 	}
 	log.Printf("Construire (plan %s) : %s", plan.Demande.Nom, plan.Message)
+	return 0
 }
 
 func (plan *Plan) ecarter(c *CiblePlan, msg string) {
@@ -165,7 +183,7 @@ func preparer(jeu JeuAction, plan *Plan, c *CiblePlan, maintenant time.Time) tim
 		dispo.Deuterium += env.Charge.Deuterium
 	}
 	if m := manque(c.Cout, dispo); positif(m) {
-		plan.ecarter(c, "prix relu ou ressources de la planète changés : il manquerait "+texteRes(m))
+		plan.attendre(c, "prix relu ou ressources de la planète changés : il manquerait "+texteRes(m))
 		return tourNormal
 	}
 	// Donneurs : ressources (charge + carburant) et grands transporteurs, relus juste avant.
@@ -191,7 +209,7 @@ func preparer(jeu JeuAction, plan *Plan, c *CiblePlan, maintenant time.Time) tim
 			return tourErreur
 		}
 		if m := manque(besoin, res3(stock)); positif(m) {
-			plan.ecarter(c, env.DeNom+" n'a plus assez de ressources depuis le plan (manque "+texteRes(m)+")")
+			plan.attendre(c, env.DeNom+" n'a plus assez de ressources depuis le plan (manque "+texteRes(m)+")")
 			return tourNormal
 		}
 		if cargos < cargosDonneur[env.De.ID] {

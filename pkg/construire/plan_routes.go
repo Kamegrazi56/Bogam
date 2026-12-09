@@ -123,6 +123,14 @@ func (c *Construire) calculerPlan(jeu JeuAction, d Demande) *Plan {
 		lus = append(lus, Lu{Planete: p, Etat: e, Err: err})
 	}
 	plan := Planifier(d, lus, jeu, time.Now())
+	c.mu.Lock()
+	plan.RepriseH = c.params.RepriseH
+	c.mu.Unlock()
+	if n := plan.compter(CibleAttente); n > 0 && plan.RepriseH > 0 {
+		plan.Message += fmt.Sprintf(" %d planète(s) en attente de ressources : après « Confirmer », le robot réessaie toutes les %d h jusqu'à pouvoir les servir.", n, plan.RepriseH)
+	} else if n > 0 {
+		plan.changerAttentes(CibleEcartee, "")
+	}
 	return &plan
 }
 
@@ -136,19 +144,15 @@ func (c *Construire) confirmer() error {
 	if time.Since(c.plan.Date) > DureeValiditePlan {
 		return fmt.Errorf("plan trop ancien (plus de %d minutes) : le recalculer avant de confirmer", int(DureeValiditePlan/time.Minute))
 	}
-	servies := 0
-	for _, ci := range c.plan.Cibles {
-		if ci.Etat == CiblePrevue {
-			servies++
-		}
-	}
-	if servies == 0 {
+	servies, attentes := c.plan.compter(CiblePrevue), c.plan.compter(CibleAttente)
+	if servies+attentes == 0 {
 		return errors.New("ce plan ne sert aucune planète : rien à confirmer")
 	}
 	c.plan.Etape, c.plan.Message = EtapeEnCours, "Plan confirmé : le robot avance."
 	c.reveil = make(chan struct{}, 1)
-	log.Printf("Construire : plan confirmé pour %s (%d planète(s) servie(s), %d grand(s) transporteur(s), carburant %s).",
-		c.plan.Demande.Nom, servies, c.plan.Cargos, milliers(c.plan.Carburant))
+	log.Printf("Construire : plan confirmé pour %s (%d planète(s) servie(s), %d en attente de ressources, %d grand(s) transporteur(s), carburant %s).",
+		c.plan.Demande.Nom, servies, attentes, c.plan.Cargos, milliers(c.plan.Carburant))
+	c.garderPlan()
 	go c.executer(c.reveil)
 	return nil
 }
@@ -168,6 +172,8 @@ func (c *Construire) arreter() error {
 	case EtapeEnCours:
 		c.plan.Etape = EtapeArrete
 		c.plan.Message = "Plan arrêté : plus rien n'est envoyé ni lancé. Les flottes déjà parties arrivent quand même, leurs ressources restent sur la planète."
+		c.plan.changerAttentes(CibleArretee, " ; plan arrêté, pas de nouvel essai")
+		c.garderPlan()
 		log.Printf("Construire : plan pour %s arrêté à la demande.", c.plan.Demande.Nom)
 		if c.reveil != nil {
 			select {
@@ -208,8 +214,10 @@ func (c *Construire) executer(reveil chan struct{}) {
 		}
 		if c.plan.Etape == EtapeArrete { // arrêté pendant le tour : on garde ce qui a été fait
 			copie.Etape, copie.Message = EtapeArrete, c.plan.Message
+			copie.changerAttentes(CibleArretee, " ; plan arrêté, pas de nouvel essai")
 		}
 		*c.plan = *copie
+		c.garderPlan()
 		fin := c.plan.Etape != EtapeEnCours
 		c.mu.Unlock()
 		if fin {

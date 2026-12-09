@@ -96,6 +96,7 @@ type Calculs interface {
 const (
 	CiblePrevue   = "prevue"   // servie par le plan, rien n'est encore fait
 	CibleEcartee  = "ecartee"  // rien ne part vers elle, voir Message
+	CibleAttente  = "attente"  // coût pas encore couvert : nouvel essai toutes les RepriseH heures
 	CibleEnRoute  = "en_route" // ressources envoyées, construction lancée à l'arrivée
 	CibleLancee   = "lancee"   // construction lancée dans le jeu
 	CibleArretee  = "arretee"  // arrêt (plan arrêté ou ressources manquantes à l'arrivée)
@@ -154,6 +155,10 @@ type Plan struct {
 	Lectures  int         `json:"lectures"`  // planètes lues
 	// EnvoisArretes : après un refus ou un manque à l'arrivée, plus aucun nouvel envoi.
 	EnvoisArretes bool `json:"envoisArretes"`
+	// RepriseH : heures entre deux essais pour les planètes en attente de ressources (0 : jamais).
+	// ProchainEssai : zéro tant que des planètes sont prévues ou en route.
+	RepriseH      int       `json:"repriseH"`
+	ProchainEssai time.Time `json:"prochainEssai"`
 }
 
 func nomCoord(p Planete) string {
@@ -292,29 +297,49 @@ func Planifier(dem Demande, lus []Lu, calc Calculs, maintenant time.Time) Plan {
 		cp := servir(l, donneurs, libres, cargos, calc)
 		plan.Cibles = append(plan.Cibles, cp)
 	}
-	// Ordre d'affichage : servies d'abord (dans l'ordre de traitement), puis écartées.
+	// Ordre d'affichage : servies d'abord (dans l'ordre de traitement), puis en attente de
+	// ressources, puis écartées.
 	sort.SliceStable(plan.Cibles, func(i, j int) bool {
-		return plan.Cibles[i].Etat != CibleEcartee && plan.Cibles[j].Etat == CibleEcartee
+		return rang(plan.Cibles[i].Etat) < rang(plan.Cibles[j].Etat)
 	})
 	servies := 0
 	for _, c := range plan.Cibles {
-		if c.Etat != CibleEcartee {
+		if c.Etat == CiblePrevue {
 			servies++
 		}
-		for _, e := range c.Envois {
-			plan.Cargos += e.N
-			plan.Carburant += e.Carburant
-		}
 	}
+	plan.totaux()
 	switch {
 	case servies == 0:
-		plan.Message = "Aucune planète ne peut être servie : rien ne sera envoyé ni lancé."
+		plan.Message = "Aucune planète ne peut être servie pour le moment."
 	case dem.Recherche():
 		plan.Message = "La recherche sera lancée sur une seule planète."
 	default:
 		plan.Message = fmt.Sprintf("%d planète(s) servie(s) sur %d lue(s).", servies, len(lus))
 	}
 	return plan
+}
+
+// rang donne l'ordre d'affichage des planètes du plan.
+func rang(etat string) int {
+	switch etat {
+	case CibleAttente:
+		return 1
+	case CibleEcartee:
+		return 2
+	}
+	return 0
+}
+
+// totaux recompte les grands transporteurs et le carburant du plan.
+func (plan *Plan) totaux() {
+	plan.Cargos, plan.Carburant = 0, 0
+	for _, c := range plan.Cibles {
+		for _, e := range c.Envois {
+			plan.Cargos += e.N
+			plan.Carburant += e.Carburant
+		}
+	}
 }
 
 // choisirLabo garde, pour une recherche, une seule planète : celle qui a déjà le plus de ressources
@@ -336,10 +361,11 @@ func choisirLabo(c []Lu, libres map[ogame.CelestialID]ogame.Resources) ([]Lu, []
 }
 
 // servir essaie de couvrir le coût d'une planète : d'abord ses propres ressources, puis des envois des
-// autres planètes. Si tout le coût ne peut pas être couvert, rien n'est réservé et la planète est écartée.
+// autres planètes. Si tout le coût ne peut pas être couvert, rien n'est réservé et la planète
+// est mise en attente de ressources.
 func servir(l Lu, donneurs []Lu, libres map[ogame.CelestialID]ogame.Resources, cargos map[ogame.CelestialID]int64, calc Calculs) CiblePlan {
 	e := l.Etat
-	cp := CiblePlan{Planete: l.Planete, ID: l.Planete.ID, Nom: nomCoord(l.Planete), De: e.Niveau, Vers: e.Niveau + 1, Cout: res3(e.Cout), Etat: CibleEcartee}
+	cp := CiblePlan{Planete: l.Planete, ID: l.Planete.ID, Nom: nomCoord(l.Planete), De: e.Niveau, Vers: e.Niveau + 1, Cout: res3(e.Cout), Etat: CibleAttente}
 	cout := res3(e.Cout)
 	ici := libres[l.Planete.ID]
 	propre := ogame.Resources{Metal: min64(ici.Metal, cout.Metal), Crystal: min64(ici.Crystal, cout.Crystal), Deuterium: min64(ici.Deuterium, cout.Deuterium)}

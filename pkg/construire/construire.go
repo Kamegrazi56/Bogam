@@ -52,10 +52,15 @@ type Parametres struct {
 	// (classe du personnage, objets…), en pourcentage, additionnés à ceux de la forme de vie. Le jeu ne
 	// les donne pas dans la page des bonus : à saisir à la main (0 si aucun).
 	BonusExpeditionAutre float64 `json:"bonusExpeditionAutre"`
+	// RepriseH : heures entre deux essais pour les planètes d'un plan confirmé qui attendent des
+	// ressources (0 : pas de nouvel essai).
+	RepriseH int `json:"repriseH"`
 }
 
-// ParDefaut : les taux du tableur d'origine (3 : 2 : 1).
-func ParDefaut() Parametres { return Parametres{TauxMetal: 3, TauxCristal: 2, TauxDeuterium: 1} }
+// ParDefaut : les taux du tableur d'origine (3 : 2 : 1), un nouvel essai toutes les 2 heures.
+func ParDefaut() Parametres {
+	return Parametres{TauxMetal: 3, TauxCristal: 2, TauxDeuterium: 1, RepriseH: 2}
+}
 
 // Valider refuse les taux absents, négatifs ou absurdes.
 func (p Parametres) Valider() error {
@@ -66,6 +71,9 @@ func (p Parametres) Valider() error {
 	}
 	if b := p.BonusExpeditionAutre; math.IsNaN(b) || math.IsInf(b, 0) || b < 0 || b > 1000 {
 		return errors.New("les autres bonus d'expédition doivent être un pourcentage entre 0 et 1000 (0 s'il n'y en a pas)")
+	}
+	if p.RepriseH < 0 || p.RepriseH > 48 {
+		return errors.New("le délai entre deux essais doit être un nombre d'heures entre 0 et 48 (0 : pas de nouvel essai)")
 	}
 	return nil
 }

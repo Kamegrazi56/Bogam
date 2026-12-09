@@ -398,6 +398,10 @@ func start(ctx context.Context, c *cli.Command) error {
 		}
 		return nil
 	}, auRepos)
+	// Un plan confirmé qui attendait des ressources reprend après un redémarrage (GRAZI-221).
+	if err := quoiConstruire.Reprendre(); err != nil {
+		log.Println("Plan de construction enregistré illisible, non repris :", err)
+	}
 	quoiConstruire.Routes(e)
 	// Tâche Formes de vie : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas allumé ;
 	// ne lance rien pendant le sommeil du robot.
