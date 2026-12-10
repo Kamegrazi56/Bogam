@@ -110,7 +110,7 @@ func TestRepriseToujoursPauvreOuCoupee(t *testing.T) {
 	}
 }
 
-// Un plan dont aucune planète n'est servie peut être confirmé, survit à un redémarrage et s'arrête.
+// Un plan dont aucune planète n'est servie attend, survit à un redémarrage et s'arrête.
 func TestRepriseApresRedemarrage(t *testing.T) {
 	pauseLecture = 0
 	dir := t.TempDir()
@@ -122,16 +122,6 @@ func TestRepriseApresRedemarrage(t *testing.T) {
 	c := New(dir, nil)
 	c.Brancher(func() JeuAction { return f }, nil)
 	if err := c.preparerPlan(demMine); err != nil {
-		t.Fatal(err)
-	}
-	attendre(t, func() bool { return lire(c).Etape == EtapePret })
-	if !strings.Contains(lire(c).Message, "toutes les 2 h") {
-		t.Errorf("message : %s", lire(c).Message)
-	}
-	if _, err := os.Stat(c.cheminPlan()); err == nil {
-		t.Error("un plan non confirmé n'est pas enregistré")
-	}
-	if err := c.confirmer(); err != nil {
 		t.Fatal(err)
 	}
 	attendre(t, func() bool { return !lire(c).ProchainEssai.IsZero() })
@@ -193,7 +183,7 @@ func TestRepriseEnVol(t *testing.T) {
 	}
 }
 
-// Scan manuel : plan non confirmé recalculé sans rien envoyer ; plan en attente réessayé tout de suite.
+// Scan manuel : plan en attente réessayé tout de suite.
 func TestScanManuel(t *testing.T) {
 	pauseLecture = 0
 	f := pauvre()
@@ -221,20 +211,11 @@ func TestScanManuel(t *testing.T) {
 	if err := c.preparerPlan(demMine); err != nil {
 		t.Fatal(err)
 	}
-	attendre(t, func() bool { return lire().Etape == EtapePret })
+	attendre(t, func() bool { return !lire().ProchainEssai.IsZero() })
 	premier := lire()
 	if premier.AQuai != rs(100, 0, 0) || premier.DateScan.IsZero() {
 		t.Fatalf("à quai : %+v", premier.AQuai)
 	}
-	scan(http.StatusOK, "plan")
-	attendre(t, func() bool { p := lire(); return p.Etape == EtapePret && p.DateScan.After(premier.DateScan) })
-	if len(f.envois)+len(f.lancees) != 0 {
-		t.Fatal("rien ne part avant « Confirmer »")
-	}
-	if err := c.confirmer(); err != nil {
-		t.Fatal(err)
-	}
-	attendre(t, func() bool { return !lire().ProchainEssai.IsZero() })
 	repos = true
 	scan(http.StatusConflict, "pause")
 	repos = false
@@ -258,4 +239,52 @@ func TestScanManuel(t *testing.T) {
 	scan(http.StatusConflict, "avance déjà")
 	_ = c.arreter()
 	scan(http.StatusConflict, "n'attend pas")
+}
+
+// Un clic suffit : le plan démarre tout seul si les ressources sont là, et un plan annulé pendant la
+// lecture ne part jamais, même si un autre plan est demandé juste après.
+func TestDemarrageSansConfirmation(t *testing.T) {
+	pauseLecture = 0
+	f := pauvre()
+	c := New(t.TempDir(), nil)
+	c.Brancher(func() JeuAction { return f }, nil)
+	lire := func() Plan {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.plan == nil {
+			return Plan{}
+		}
+		return *copiePlan(c.plan)
+	}
+	if err := c.preparerPlan(demMine); err != nil {
+		t.Fatal(err)
+	}
+	attendre(t, func() bool { return !lire().ProchainEssai.IsZero() })
+	if p := lire(); cible(t, p, "A").Etat != CibleLancee || cible(t, p, "B").Etat != CibleAttente {
+		t.Fatalf("A lancée sans confirmation, B en attente : %+v", p)
+	}
+	_ = c.arreter()
+
+	// Annulé pendant la lecture, puis un autre plan (rien à faire) : le premier ne part pas.
+	pauseLecture = 100 * time.Millisecond
+	defer func() { pauseLecture = 0 }()
+	f = deuxPlanetes()
+	c = New(t.TempDir(), nil)
+	c.Brancher(func() JeuAction { return f }, nil)
+	if err := c.preparerPlan(demMine); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.arreter(); err != nil {
+		t.Fatal(err)
+	}
+	rien := demMine
+	rien.Niveau = 1
+	if err := c.preparerPlan(rien); err != nil {
+		t.Fatal(err)
+	}
+	attendre(t, func() bool { return lire().Etape == EtapeFini })
+	time.Sleep(150 * time.Millisecond)
+	if p := lire(); p.Demande.Niveau != 1 || len(f.envois)+len(f.lancees) != 0 || !strings.Contains(p.Message, "Rien n'a été envoyé") {
+		t.Fatalf("plan annulé : %+v %v %v", p, f.envois, f.lancees)
+	}
 }

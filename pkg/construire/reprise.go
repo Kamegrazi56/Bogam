@@ -1,6 +1,6 @@
 package construire
 
-// Nouveaux essais d'un plan confirmé (GRAZI-221) : une planète dont le coût n'est pas couvert reste
+// Nouveaux essais d'un plan (GRAZI-221) : une planète dont le coût n'est pas couvert reste
 // « en attente de ressources ». Quand plus rien n'est en route, le robot relit toutes les planètes
 // toutes les RepriseH heures et sert celles qui peuvent l'être, avec les mêmes contrôles et les mêmes
 // règles que le premier passage. L'attente est enregistrée : elle reprend après un redémarrage.
@@ -157,9 +157,9 @@ func Replanifier(plan *Plan, lus []Lu, calc Calculs) {
 	plan.totaux()
 }
 
-// scanner relit tout de suite les ressources (bouton « Scanner les ressources »). Plan pas encore
-// confirmé : il est recalculé, rien n'est envoyé. Plan confirmé en attente : le prochain essai est avancé
-// à maintenant, et les planètes devenues payables sont servies comme à un essai automatique.
+// scanner relit tout de suite les ressources (bouton « Scanner les ressources »). Le prochain essai du plan
+// en attente est avancé à maintenant : les planètes devenues payables sont servies comme à un essai automatique. Après
+// une erreur de lecture, le plan est refait.
 func (c *Construire) scanner() error {
 	if c.jeuAction() == nil {
 		return errors.New("le robot n'est pas connecté au jeu")
@@ -170,7 +170,7 @@ func (c *Construire) scanner() error {
 		c.mu.Unlock()
 		return errors.New("aucun plan à scanner : cliquer d'abord « Construire » sur une ligne")
 	}
-	if c.plan.Etape == EtapePret || c.plan.Etape == EtapeErreur {
+	if c.plan.Etape == EtapeErreur {
 		d := c.plan.Demande
 		c.mu.Unlock()
 		return c.preparerPlan(d)
@@ -201,7 +201,7 @@ func (c *Construire) cheminPlan() string {
 	return filepath.Join(filepath.Dir(c.path), "construire-plan.json")
 }
 
-// garderPlan enregistre le plan confirmé, ou efface le fichier s'il n'y a plus de plan en cours
+// garderPlan enregistre le plan en cours, ou efface le fichier s'il n'y a plus de plan en cours
 // (verrou tenu).
 func (c *Construire) garderPlan() {
 	chemin := c.cheminPlan()
@@ -222,7 +222,7 @@ func (c *Construire) garderPlan() {
 	}
 }
 
-// Reprendre relance le plan confirmé qui était en cours avant un redémarrage. Les planètes prévues ou
+// Reprendre relance le plan qui était en cours avant un redémarrage. Les planètes prévues ou
 // en route repassent en attente : elles sont relues après l'arrivée des flottes déjà parties, donc rien
 // n'est envoyé deux fois. À appeler après Brancher.
 func (c *Construire) Reprendre() error {

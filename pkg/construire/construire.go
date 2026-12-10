@@ -4,7 +4,7 @@
 // par jour. Plus le temps est court, plus l'amélioration est rentable.
 //
 // Le classement ne lance AUCUNE construction ni recherche : il lit le jeu et affiche une liste. Le
-// bouton « Construire » d'une ligne (plan.go, execution.go) n'agit qu'après un second clic « Confirmer ».
+// bouton « Construire » d'une ligne (plan.go, execution.go) agit dès le clic, quand les ressources suffisent.
 //
 // Méthode : au lieu de recopier des tables, le bot lit dans le jeu les chiffres exacts de chaque
 // planète (page « Paramétrage de la production ») et les bonus de forme de vie (page « Tous les
@@ -52,7 +52,7 @@ type Parametres struct {
 	// (classe du personnage, objets…), en pourcentage, additionnés à ceux de la forme de vie. Le jeu ne
 	// les donne pas dans la page des bonus : à saisir à la main (0 si aucun).
 	BonusExpeditionAutre float64 `json:"bonusExpeditionAutre"`
-	// RepriseH : heures entre deux essais pour les planètes d'un plan confirmé qui attendent des
+	// RepriseH : heures entre deux essais pour les planètes d'un plan qui attendent des
 	// ressources (0 : pas de nouvel essai).
 	RepriseH int `json:"repriseH"`
 }

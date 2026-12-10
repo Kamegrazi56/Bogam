@@ -248,38 +248,12 @@ func TestRoutesPlan(t *testing.T) {
 	if w := requete(e, http.MethodPost, "/construire/api/plan", `{"type":"mine","id":124,"niveau":3}`, ouiBogam); w.Code != http.StatusConflict {
 		t.Errorf("demande incohérente : %d", w.Code)
 	}
-	if w := requete(e, http.MethodPost, "/construire/api/confirmer", "", ouiBogam); w.Code != http.StatusConflict {
-		t.Errorf("confirmer sans plan : %d", w.Code)
-	}
-
-	// Avec un faux jeu : le clic prépare un plan, rien n'est envoyé avant « Confirmer ».
+	// Avec un faux jeu : le clic démarre le plan sans confirmation ; robot en pause : rien ne part.
 	f := deuxPlanetes()
 	pauseLecture = 0
 	c.Brancher(func() JeuAction { return f }, func() bool { return true })
 	if w := requete(e, http.MethodPost, "/construire/api/plan", corps, ouiBogam); w.Code != http.StatusOK {
 		t.Fatalf("plan : %d %s", w.Code, w.Body.String())
-	}
-	attendre(t, func() bool { c.mu.Lock(); defer c.mu.Unlock(); return c.plan != nil && c.plan.Etape == EtapePret })
-	if len(f.envois)+len(f.lancees) != 0 {
-		t.Fatal("le plan seul ne doit rien envoyer")
-	}
-	if w := requete(e, http.MethodPost, "/construire/api/plan", corps, ouiBogam); w.Code != http.StatusOK {
-		t.Errorf("un plan prêt non confirmé peut être remplacé : %d", w.Code)
-	}
-	attendre(t, func() bool { c.mu.Lock(); defer c.mu.Unlock(); return c.plan != nil && c.plan.Etape == EtapePret })
-	// Plan trop ancien : refusé.
-	c.mu.Lock()
-	c.plan.Date = time.Now().Add(-time.Hour)
-	c.mu.Unlock()
-	if w := requete(e, http.MethodPost, "/construire/api/confirmer", "", ouiBogam); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "ancien") {
-		t.Errorf("plan ancien : %d %s", w.Code, w.Body.String())
-	}
-	c.mu.Lock()
-	c.plan.Date = time.Now()
-	c.mu.Unlock()
-	// Confirmé, mais le robot est en pause : rien ne part.
-	if w := requete(e, http.MethodPost, "/construire/api/confirmer", "", ouiBogam); w.Code != http.StatusOK {
-		t.Fatalf("confirmer : %d %s", w.Code, w.Body.String())
 	}
 	attendre(t, func() bool { c.mu.Lock(); defer c.mu.Unlock(); return strings.Contains(c.plan.Message, "pause") })
 	if w := requete(e, http.MethodPost, "/construire/api/plan", corps, ouiBogam); w.Code != http.StatusConflict {

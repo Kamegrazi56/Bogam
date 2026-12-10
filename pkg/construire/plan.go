@@ -103,8 +103,8 @@ const (
 	EnvoiPrevu    = "prevu"
 	EnvoiParti    = "parti"
 	EnvoiRefuse   = "refuse"
-	EtapePret     = "pret"     // plan affiché, en attente de « Confirmer »
-	EtapeEnCours  = "en_cours" // confirmé, le bot avance
+	EtapePret     = "pret"     // plan calculé, démarré aussitôt
+	EtapeEnCours  = "en_cours" // le bot avance
 	EtapeFini     = "fini"
 	EtapeArrete   = "arrete"
 	EtapeCalcul   = "calcul" // lecture des planètes en cours

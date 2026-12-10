@@ -12,9 +12,6 @@ import (
 	"github.com/labstack/echo/v4"
 )
 
-// DureeValiditePlan : au-delà, un plan affiché doit être recalculé avant d'être confirmé.
-const DureeValiditePlan = 10 * time.Minute
-
 // pauseLecture : pause entre deux planètes pendant la lecture du plan.
 var pauseLecture = time.Second
 
@@ -62,7 +59,8 @@ func copiePlan(p *Plan) *Plan {
 	return &q
 }
 
-// preparerPlan lit les planètes et calcule le plan en arrière-plan. Rien n'est envoyé.
+// preparerPlan lit les planètes et calcule le plan en arrière-plan, puis le démarre tout de suite. Un plan
+// annulé pendant la lecture ne démarre pas.
 func (c *Construire) preparerPlan(d Demande) error {
 	if err := d.Valider(); err != nil {
 		return err
@@ -82,26 +80,26 @@ func (c *Construire) preparerPlan(d Demande) error {
 		c.mu.Unlock()
 		return errors.New("un plan est déjà en cours : l'arrêter d'abord (un seul plan à la fois)")
 	}
-	c.plan = &Plan{Demande: d, Date: time.Now(), Etape: EtapeCalcul, Message: "Lecture des planètes…", Cibles: []CiblePlan{}}
+	calcul := &Plan{Demande: d, Date: time.Now(), Etape: EtapeCalcul, Message: "Lecture des planètes…", Cibles: []CiblePlan{}}
+	c.plan = calcul
 	c.mu.Unlock()
 	go func() {
-		log.Printf("Construire : préparation d'un plan pour %s niveau %d (lecture seule, rien n'est envoyé).", d.Nom, d.Cible())
-		plan := c.calculerPlan(jeu, d)
-		msg := plan.Message
+		log.Printf("Construire : préparation d'un plan pour %s niveau %d (lecture des planètes, puis envois et constructions si les ressources suffisent).", d.Nom, d.Cible())
+		plan := c.calculerPlan(jeu, calcul)
 		c.mu.Lock()
-		garde := c.plan != nil && c.plan.Etape == EtapeCalcul
-		if garde {
-			c.plan = plan
+		defer c.mu.Unlock()
+		if plan == nil || c.plan != calcul { // annulé (ou remplacé) pendant la lecture
+			return
 		}
-		c.mu.Unlock()
-		if garde {
-			log.Printf("Construire : plan prêt pour %s : %s En attente de confirmation.", d.Nom, msg)
-		}
+		c.plan = plan
+		c.demarrerPlan()
 	}()
 	return nil
 }
 
-func (c *Construire) calculerPlan(jeu JeuAction, d Demande) *Plan {
+// calculerPlan lit les planètes et prépare le plan ; nil si le calcul a été annulé entre-temps.
+func (c *Construire) calculerPlan(jeu JeuAction, calcul *Plan) *Plan {
+	d := calcul.Demande
 	planetes, err := jeu.Planetes()
 	if err == nil && len(planetes) == 0 {
 		err = errors.New("aucune planète connue du robot")
@@ -112,10 +110,14 @@ func (c *Construire) calculerPlan(jeu JeuAction, d Demande) *Plan {
 	lus := make([]Lu, 0, len(planetes))
 	for i, p := range planetes {
 		c.mu.Lock()
-		if c.plan != nil {
-			c.plan.Message = fmt.Sprintf("Lecture des planètes (%d/%d)…", i+1, len(planetes))
+		annule := c.plan != calcul
+		if !annule {
+			calcul.Message = fmt.Sprintf("Lecture des planètes (%d/%d)…", i+1, len(planetes))
 		}
 		c.mu.Unlock()
+		if annule {
+			return nil
+		}
 		if i > 0 {
 			time.Sleep(pauseLecture)
 		}
@@ -127,34 +129,33 @@ func (c *Construire) calculerPlan(jeu JeuAction, d Demande) *Plan {
 	plan.RepriseH = c.params.RepriseH
 	c.mu.Unlock()
 	if n := plan.compter(CibleAttente); n > 0 && plan.RepriseH > 0 {
-		plan.Message += fmt.Sprintf(" %d planète(s) en attente de ressources : après « Confirmer », le robot réessaie toutes les %d h jusqu'à pouvoir les servir.", n, plan.RepriseH)
+		plan.Message += fmt.Sprintf(" %d planète(s) en attente de ressources : le robot réessaie toutes les %d h jusqu'à pouvoir les servir.", n, plan.RepriseH)
 	} else if n > 0 {
 		plan.changerAttentes(CibleEcartee, "")
 	}
 	return &plan
 }
 
-// confirmer démarre l'exécution du plan affiché.
-func (c *Construire) confirmer() error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.plan == nil || c.plan.Etape != EtapePret {
-		return errors.New("aucun plan prêt à confirmer")
-	}
-	if time.Since(c.plan.Date) > DureeValiditePlan {
-		return fmt.Errorf("plan trop ancien (plus de %d minutes) : le recalculer avant de confirmer", int(DureeValiditePlan/time.Minute))
+// demarrerPlan lance l'exécution du plan qui vient d'être calculé, sans confirmation (GRAZI-221) : le clic
+// « Construire » suffit. Rien à servir ni à attendre : le plan se termine (verrou tenu).
+func (c *Construire) demarrerPlan() {
+	if c.plan.Etape != EtapePret {
+		log.Printf("Construire (plan %s) : %s", c.plan.Demande.Nom, c.plan.Message)
+		return
 	}
 	servies, attentes := c.plan.compter(CiblePrevue), c.plan.compter(CibleAttente)
 	if servies+attentes == 0 {
-		return errors.New("ce plan ne sert aucune planète : rien à confirmer")
+		c.plan.Etape = EtapeFini
+		c.plan.Message += " Rien n'a été envoyé ni lancé : voir les raisons par planète."
+		log.Printf("Construire (plan %s) : %s", c.plan.Demande.Nom, c.plan.Message)
+		return
 	}
-	c.plan.Etape, c.plan.Message = EtapeEnCours, "Plan confirmé : le robot avance."
-	c.reveil = make(chan struct{}, 1)
-	log.Printf("Construire : plan confirmé pour %s (%d planète(s) servie(s), %d en attente de ressources, %d grand(s) transporteur(s), carburant %s).",
+	log.Printf("Construire : plan démarré pour %s (%d planète(s) servie(s), %d en attente de ressources, %d grand(s) transporteur(s), carburant %s).",
 		c.plan.Demande.Nom, servies, attentes, c.plan.Cargos, milliers(c.plan.Carburant))
+	c.plan.Etape = EtapeEnCours
+	c.reveil = make(chan struct{}, 1)
 	c.garderPlan()
 	go c.executer(c.reveil)
-	return nil
 }
 
 // arreter arrête le plan : plus rien n'est envoyé ni lancé. Les flottes parties arrivent quand même.
@@ -166,7 +167,7 @@ func (c *Construire) arreter() error {
 	}
 	switch c.plan.Etape {
 	case EtapePret, EtapeCalcul, EtapeErreur:
-		log.Printf("Construire : plan pour %s abandonné avant confirmation (rien n'a été envoyé).", c.plan.Demande.Nom)
+		log.Printf("Construire : plan pour %s annulé avant tout envoi (rien n'a été envoyé).", c.plan.Demande.Nom)
 		c.plan = nil
 		return nil
 	case EtapeEnCours:
@@ -250,15 +251,6 @@ func (c *Construire) routesPlan(e *echo.Echo) {
 			return ctx.JSON(http.StatusBadRequest, map[string]string{"error": "Données illisibles."})
 		}
 		if err := c.preparerPlan(d); err != nil {
-			return ctx.JSON(http.StatusConflict, map[string]string{"error": err.Error()})
-		}
-		return ctx.JSON(http.StatusOK, c.etatJSON())
-	})
-	e.POST("/construire/api/confirmer", func(ctx echo.Context) error {
-		if !garde(ctx) {
-			return ctx.JSON(http.StatusForbidden, map[string]string{"error": "Action refusée."})
-		}
-		if err := c.confirmer(); err != nil {
 			return ctx.JSON(http.StatusConflict, map[string]string{"error": err.Error()})
 		}
 		return ctx.JSON(http.StatusOK, c.etatJSON())

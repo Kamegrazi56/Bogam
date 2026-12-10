@@ -1,6 +1,6 @@
 package construire
 
-// Exécution d'un plan confirmé (GRAZI-213). Chaque tour relit l'état réel du jeu avant d'agir :
+// Exécution d'un plan (GRAZI-213). Chaque tour relit l'état réel du jeu avant d'agir :
 //   - rien pendant la pause (On/Off), le sommeil ou une attaque en cours ;
 //   - une planète déjà en construction, sans champ libre, ou dont le niveau a changé est écartée ;
 //   - le prix est relu dans le jeu, les ressources des donneurs aussi : si la planète n'est plus
@@ -44,7 +44,7 @@ const (
 	graceFile    = 15 * time.Minute // file occupée à l'arrivée : attente au plus
 )
 
-// Avancer fait un tour du plan confirmé et renvoie le délai avant le suivant. repos dit si le robot est
+// Avancer fait un tour du plan et renvoie le délai avant le suivant. repos dit si le robot est
 // en pause ou dort. Le plan est modifié en place.
 func Avancer(jeu JeuAction, plan *Plan, maintenant time.Time, repos bool) time.Duration {
 	if plan.Etape != EtapeEnCours {

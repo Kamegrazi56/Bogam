@@ -390,15 +390,15 @@ func start(ctx context.Context, c *cli.Command) error {
 	if err := quoiConstruire.Charger(); err != nil {
 		log.Println("Réglages de la page Construire illisibles, valeurs par défaut :", err)
 	}
-	// Bouton « Construire » d'une ligne (GRAZI-213) : le clic n'affiche qu'un plan ; rien ne part sans
-	// « Confirmer ». Rien n'est envoyé ni lancé pendant la pause (On/Off) ou le sommeil.
+	// Bouton « Construire » d'une ligne (GRAZI-213) : le clic prépare le plan et le démarre sans
+	// confirmation (GRAZI-221). Rien n'est envoyé ni lancé pendant la pause (On/Off) ou le sommeil.
 	quoiConstruire.Brancher(func() construire.JeuAction {
 		if b := comptes.Bot(); b != nil {
 			return construire.JeuOgame{Bot: b}
 		}
 		return nil
 	}, auRepos)
-	// Un plan confirmé qui attendait des ressources reprend après un redémarrage (GRAZI-221).
+	// Un plan qui attendait des ressources reprend après un redémarrage (GRAZI-221).
 	if err := quoiConstruire.Reprendre(); err != nil {
 		log.Println("Plan de construction enregistré illisible, non repris :", err)
 	}
