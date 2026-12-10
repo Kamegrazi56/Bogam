@@ -390,6 +390,9 @@ func start(ctx context.Context, c *cli.Command) error {
 	if err := quoiConstruire.Charger(); err != nil {
 		log.Println("Réglages de la page Construire illisibles, valeurs par défaut :", err)
 	}
+	if err := quoiConstruire.ChargerClassement(); err != nil {
+		log.Println("Dernier classement de la page Construire illisible, à recalculer :", err)
+	}
 	// Bouton « Construire » d'une ligne (GRAZI-213) : le clic prépare le plan et le démarre sans
 	// confirmation (GRAZI-221). Rien n'est envoyé ni lancé pendant la pause (On/Off) ou le sommeil.
 	quoiConstruire.Brancher(func() construire.JeuAction {

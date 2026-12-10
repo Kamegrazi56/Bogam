@@ -37,6 +37,21 @@ func (j JeuOgame) Expeditions() (wrapper.ResultatsExpedition, error) {
 	return j.Bot.GetResultatsExpedition(10)
 }
 
+// EnConstruction lit ce qui est en cours sur une planète (page Vue d'ensemble, lecture seule).
+func (j JeuOgame) EnConstruction(id ogame.CelestialID) ([]ogame.ID, error) {
+	cons, err := j.Bot.ConstructionsBeingBuilt(id)
+	if err != nil {
+		return nil, err
+	}
+	var ids []ogame.ID
+	for _, c := range []ogame.Construction{cons.Building, cons.Research, cons.LfBuilding, cons.LfResearch} {
+		if c.ID != 0 {
+			ids = append(ids, c.ID)
+		}
+	}
+	return ids, nil
+}
+
 // --- Plan de construction (GRAZI-213) : lectures, puis les deux seuls appels qui agissent ------------
 
 // Lire lit l'état d'une planète pour l'amélioration demandée : niveau, file de construction, champs

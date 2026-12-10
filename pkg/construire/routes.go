@@ -127,7 +127,10 @@ func (c *Construire) demarrer() error {
 			log.Println("Construire : calcul impossible :", err)
 		} else {
 			c.resultat = &res
-			log.Printf("Construire : %d améliorations classées, %d non chiffrées (%d appels au jeu).", len(res.Lignes), len(res.NonClasses), res.Appels)
+			if err := c.garderClassement(&res); err != nil {
+				log.Println("Construire : classement non enregistré, il serait perdu au redémarrage :", err)
+			}
+			log.Printf("Construire : %d améliorations classées, %d non chiffrées (%d appels au jeu).", len(res.Groupes), len(res.NonClasses), res.Appels)
 		}
 		c.mu.Unlock()
 	}()

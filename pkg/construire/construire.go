@@ -33,6 +33,7 @@ package construire
 import (
 	"errors"
 	"fmt"
+	"log"
 	"math"
 	"sort"
 	"time"
@@ -97,6 +98,8 @@ type Jeu interface {
 	BonusTechs() ([]wrapper.BonusTech, error)
 	// Expeditions lit les derniers résultats d'expédition (messages du jeu).
 	Expeditions() (wrapper.ResultatsExpedition, error)
+	// EnConstruction donne les améliorations en cours sur une planète (bâtiment, recherche, forme de vie).
+	EnConstruction(id ogame.CelestialID) ([]ogame.ID, error)
 }
 
 // Ligne est une amélioration classée.
@@ -120,6 +123,8 @@ type Ligne struct {
 	GainExpeEq    float64           `json:"gainExpeJourEq,omitempty"` // part du gain qui vient des expéditions (équivalent métal par jour)
 	Amortissement float64           `json:"amortissement"`            // en jours
 	Note          string            `json:"note,omitempty"`
+	// EnConstruction : cette amélioration est déjà en cours sur cette planète.
+	EnConstruction bool `json:"enConstruction,omitempty"`
 }
 
 // NonClasse est une amélioration qu'on n'a pas pu chiffrer, avec la raison.
@@ -131,8 +136,10 @@ type NonClasse struct {
 
 // Resultat est le classement, du plus rentable au moins rentable.
 type Resultat struct {
-	Date       time.Time   `json:"date"`
-	Lignes     []Ligne     `json:"lignes"`
+	Date   time.Time `json:"date"`
+	Lignes []Ligne   `json:"lignes"`
+	// Groupes : une ligne par amélioration, toutes planètes confondues (c'est ce que la page affiche).
+	Groupes    []Groupe    `json:"groupes"`
 	NonClasses []NonClasse `json:"nonClasses"`
 	// Planetes et Appels : nombre de planètes lues et d'appels au jeu faits.
 	Planetes int `json:"planetes"`
@@ -191,6 +198,7 @@ type planeteCalc struct {
 	// ligneMine[r] : ligne de la mine de la ressource r (production brute par heure).
 	ligneMine  map[string]float64
 	niveauMine map[string]int64
+	enCours    map[ogame.ID]bool // améliorations en construction
 }
 
 func idMine(r string) ogame.ID {
@@ -250,13 +258,22 @@ func Analyser(jeu Jeu, par Parametres, progres Progres) (Resultat, error) {
 			avance("Planète " + nomPlanete(pl))
 			continue
 		}
-		pc := &planeteCalc{Planete: pl, prod: prod, ligneMine: map[string]float64{}, niveauMine: map[string]int64{}}
+		pc := &planeteCalc{Planete: pl, prod: prod, ligneMine: map[string]float64{}, niveauMine: map[string]int64{}, enCours: map[ogame.ID]bool{}}
 		for _, r := range ressources {
 			if l, ok := prod.Ligne(idMine(r)); ok {
 				pc.ligneMine[r] = l.Ressource(r)
 				pc.niveauMine[r] = l.Niveau
 			}
 		}
+		// File de construction illisible : la planète est comptée comme libre, le plan revérifie avant d'agir.
+		if ids, err := jeu.EnConstruction(pl.ID); err != nil {
+			log.Printf("Construire : constructions en cours illisibles sur %s : %v", nomPlanete(pl), err)
+		} else {
+			for _, id := range ids {
+				pc.enCours[id] = true
+			}
+		}
+		res.Appels++
 		planetes = append(planetes, pc)
 		avance("Planète " + nomPlanete(pl))
 	}
@@ -309,6 +326,7 @@ func Analyser(jeu Jeu, par Parametres, progres Progres) (Resultat, error) {
 		}
 		l := c.ligne
 		l.Cout = cout
+		l.EnConstruction = c.planete.enCours[l.ID]
 		l.CoutM, l.CoutC, l.CoutD = cout.Metal, cout.Crystal, cout.Deuterium
 		l.CoutEq = par.Equivalent(float64(cout.Metal), float64(cout.Crystal), float64(cout.Deuterium))
 		l.GainJourEq = 24 * par.Equivalent(c.gainH[0], c.gainH[1], c.gainH[2])
@@ -322,6 +340,7 @@ func Analyser(jeu Jeu, par Parametres, progres Progres) (Resultat, error) {
 		res.Lignes = append(res.Lignes, l)
 	}
 	sort.SliceStable(res.Lignes, func(i, j int) bool { return res.Lignes[i].Amortissement < res.Lignes[j].Amortissement })
+	res.Groupes = Grouper(res.Lignes)
 	avance("Classement")
 	return res, nil
 }

@@ -36,6 +36,7 @@ const page = `<!doctype html>
  #plan .boutons{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
  #plan ul.envois{margin:0;padding-left:18px}
  #plan td{white-space:normal;vertical-align:top}
+ #tab td.pl,#tab th:nth-child(2),#tab td:nth-child(2){white-space:normal}
  .etat-prevue{color:var(--clair)}.etat-en_route{color:var(--ambre)}.etat-lancee{color:var(--vert)}.etat-ecartee,.etat-arretee{color:var(--doux)}
  .alerte{color:var(--ambre)}
 </style>
@@ -44,7 +45,7 @@ const page = `<!doctype html>
 <!--HABILLAGE_BARRE-->
 <main class="cadre">
  <h1>Construire</h1>
- <p class="sub">Ce qui rapporte le plus pour ce que ça coûte : mines, Plasma, bâtiments et recherches de forme de vie (production et gains d'expédition), classés par temps d'amortissement. « Calculer le classement » lit vos planètes (une page de production par planète) et affiche une liste : ce calcul ne lance rien dans le jeu. Le bouton « Construire » d'une ligne agit tout de suite, sans confirmation : le robot lit les planètes, puis transporte les ressources par grands transporteurs et lance les constructions quand les ressources suffisent.</p>
+ <p class="sub">Ce qui rapporte le plus pour ce que ça coûte : mines, Plasma, bâtiments et recherches de forme de vie (production et gains d'expédition), classés par temps d'amortissement. « Calculer le classement » lit vos planètes (production et constructions en cours) et affiche une liste : ce calcul ne lance rien dans le jeu. Une ligne par amélioration : le but est d'avoir le même niveau partout, donc le niveau montré est le plus bas qui peut être monté, avec le coût et le gain de toutes les planètes à ce niveau. Le dernier classement est gardé, même après un redémarrage : recalculer sert à mettre les niveaux à jour. Le bouton « Construire » d'une ligne agit tout de suite, sans confirmation : le robot lit les planètes, puis transporte les ressources par grands transporteurs et lance les constructions quand les ressources suffisent.</p>
 
  <div class="panneau">
   <form id="f" autocomplete="off">
@@ -65,7 +66,6 @@ const page = `<!doctype html>
    <button id="calcul" class="go" type="button">Calculer le classement</button>
    <div class="champ"><label for="ftype">Type</label>
     <select id="ftype"><option value="">Tout</option><option value="mine">Mines</option><option value="plasma">Plasma</option><option value="batiment_lf">Bâtiments forme de vie</option><option value="tech_lf">Recherches forme de vie</option></select></div>
-   <div class="champ"><label for="fpla">Planète</label><select id="fpla"><option value="">Toutes</option></select></div>
    <div class="champ"><label for="fnb">Lignes</label>
     <select id="fnb"><option value="25">25</option><option value="50" selected>50</option><option value="100">100</option><option value="0">Toutes</option></select></div>
   </div>
@@ -87,7 +87,7 @@ const page = `<!doctype html>
   </div>
   <div id="expe" class="limites" hidden></div>
   <div class="tableau"><table id="tab" hidden>
-   <thead><tr><th class="n">#</th><th>Amélioration</th><th>Type</th><th>Planète</th><th class="n">Niveau</th><th class="n">Coût (éq. métal)</th><th class="n">Gain / jour (éq. métal)</th><th class="n">Amortissement</th><th>Action</th></tr></thead>
+   <thead><tr><th class="n">#</th><th>Amélioration</th><th>Type</th><th>Planètes</th><th class="n">Niveau</th><th class="n">Coût total (éq. métal)</th><th class="n">Gain / jour (éq. métal)</th><th class="n">Amortissement</th><th>Action</th></tr></thead>
    <tbody></tbody></table></div>
   <details id="non" hidden><summary id="nonres"></summary><ul id="nonliste" class="limites"></ul></details>
  </div>
@@ -133,15 +133,18 @@ function cellule(tr, texte, classe, titre){
 function dessiner(){
   const tab = $('tab'), tb = tab.querySelector('tbody'); tb.textContent = '';
   if (!res) { tab.hidden = true; return; }
-  const ft = $('ftype').value, fp = $('fpla').value, nb = parseInt($('fnb').value, 10);
-  let l = res.lignes.filter(x => (!ft || x.type === ft) && (!fp || String(x.planete) === fp || x.type === 'plasma'));
+  const ft = $('ftype').value, nb = parseInt($('fnb').value, 10);
+  let l = (res.groupes || []).filter(x => !ft || x.type === ft);
   const total = l.length; if (nb > 0) l = l.slice(0, nb);
   l.forEach((x, i) => {
     const tr = document.createElement('tr');
     cellule(tr, String(i + 1), 'n');
     cellule(tr, x.nom, '', x.note || '');
     const t = cellule(tr, '', ''); const s = document.createElement('span'); s.className = 'type'; s.textContent = NOMS[x.type] || x.type; t.append(s);
-    cellule(tr, x.planeteNom + (x.coord ? ' ' + x.coord : ''));
+    let pl = x.type === 'plasma' ? 'Tout le compte' : x.concernees + ' sur ' + res.planetes;
+    if (x.construction) pl = x.lancable ? pl + ' (' + (x.type === 'plasma' ? 'en cours' : x.construction + ' en construction') + ')' : 'Déjà en construction';
+    if (x.devant) pl += ' (' + x.devant + ' déjà plus haut)';
+    cellule(tr, pl, 'pl', x.type === 'plasma' ? '' : x.planetes.join(', '));
     cellule(tr, x.niveau + ' → ' + (x.niveau + 1), 'n');
     cellule(tr, abr(x.coutEq), 'n', 'Métal ' + abr(x.coutM) + ' · Cristal ' + abr(x.coutC) + ' · Deutérium ' + abr(x.coutD));
     cellule(tr, abr(x.gainJourEq), 'n', 'Métal ' + abr(x.gainJourM) + ' · Cristal ' + abr(x.gainJourC) + ' · Deutérium ' + abr(x.gainJourD) + (x.gainExpeJourEq ? ' · dont expéditions ' + abr(x.gainExpeJourEq) : ''));
@@ -150,7 +153,7 @@ function dessiner(){
     if (etatCourant && etatCourant.actionPossible) {
       const b = document.createElement('button'); b.type = 'button'; b.className = 'petit'; b.textContent = 'Construire';
       b.title = 'Lancer tout de suite : transports puis construction sur chaque planète sous le niveau visé, sans confirmation';
-      b.disabled = planActif();
+      b.disabled = planActif() || !x.lancable;
       b.addEventListener('click', () => preparer(x));
       ta.append(b);
     }
@@ -170,13 +173,6 @@ function dessiner(){
   const quand = new Date(res.date).toLocaleString('fr-FR', {timeZone:'Europe/Paris'});
   $('etat').className = '';
   $('etat').textContent = 'Calculé le ' + quand + ' sur ' + res.planetes + ' planète(s) : ' + total + ' améliorations classées' + (nb > 0 && total > nb ? ' (les ' + nb + ' premières affichées)' : '') + '.';
-}
-function planetes(){
-  if (!res) return;
-  const vus = new Map(); res.lignes.forEach(x => { if (x.type !== 'plasma') vus.set(String(x.planete), x.planeteNom + ' ' + x.coord); });
-  const sel = $('fpla'), cur = sel.value; sel.length = 1;
-  vus.forEach((n, id) => { const o = document.createElement('option'); o.value = id; o.textContent = n; sel.append(o); });
-  sel.value = cur;
 }
 function planActif(){ const p = etatCourant && etatCourant.plan; return !!p && (p.etape === 'calcul' || p.etape === 'en_cours'); }
 function ress(r){ const t = []; if (r.Metal) t.push('M ' + abr(r.Metal)); if (r.Crystal) t.push('C ' + abr(r.Crystal)); if (r.Deuterium) t.push('D ' + abr(r.Deuterium)); return t.join(' · ') || '–'; }
@@ -235,7 +231,7 @@ function afficher(s){
   else if (!s.connecte) { $('etat').className = 'ko'; $('etat').textContent = 'Le robot n’est pas connecté au jeu : onglet Compte.'; }
   const avant = etatCourant ? planActif() + '|' + etatCourant.actionPossible : '';
   etatCourant = s;
-  if (s.resultat && (!res || res.date !== s.resultat.date)) { res = s.resultat; planetes(); dessiner(); }
+  if (s.resultat && (!res || res.date !== s.resultat.date)) { res = s.resultat; dessiner(); }
   else if (avant !== planActif() + '|' + s.actionPossible) dessiner();
   dessinerPlan(s.plan);
   clearTimeout(timer);
@@ -255,7 +251,7 @@ $('f').addEventListener('submit', async ev => {
 $('calcul').addEventListener('click', async () => {
   try { afficher(await envoyer('/construire/api/calculer')); } catch(e) { $('etat').className = 'ko'; $('etat').textContent = e.message; }
 });
-['ftype','fpla','fnb'].forEach(i => $(i).addEventListener('change', dessiner));
+['ftype','fnb'].forEach(i => $(i).addEventListener('change', dessiner));
 charger();
 </script>
 </body>

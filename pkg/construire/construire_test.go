@@ -21,11 +21,16 @@ type jeuFaux struct {
 	lectures int // nombre de lectures du jeu (pages de production + bonus + expéditions)
 	expe     wrapper.ResultatsExpedition
 	expeErr  error
+	enCours  map[ogame.CelestialID][]ogame.ID
 }
 
 func (j *jeuFaux) Expeditions() (wrapper.ResultatsExpedition, error) {
 	j.lectures++
 	return j.expe, j.expeErr
+}
+
+func (j *jeuFaux) EnConstruction(id ogame.CelestialID) ([]ogame.ID, error) {
+	return j.enCours[id], nil
 }
 
 func (j *jeuFaux) Planetes() ([]Planete, error) { return j.planetes, nil }
