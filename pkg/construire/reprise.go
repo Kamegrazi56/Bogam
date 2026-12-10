@@ -256,7 +256,9 @@ func (c *Construire) Reprendre() error {
 		if ci.Etat != CiblePrevue && ci.Etat != CibleEnRoute {
 			continue
 		}
-		if a := ci.Arrivee.Add(margeArrivee); a.After(quand) {
+		// Même délai de grâce qu'à une arrivée normale : relire trop tôt ferait renvoyer des ressources
+		// qui sont en train d'arriver (vu en réel le 10/12/2026).
+		if a := ci.Arrivee.Add(graceArrivee); a.After(quand) {
 			quand = a
 		}
 		ci.Etat, ci.Envois = CibleAttente, nil

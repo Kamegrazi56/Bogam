@@ -170,7 +170,7 @@ func TestRepriseEnVol(t *testing.T) {
 	q := *copiePlan(c.plan)
 	c.mu.Unlock()
 	_ = c.arreter()
-	if q.ProchainEssai.Before(t0.Add(time.Hour)) {
+	if q.ProchainEssai.Before(t0.Add(time.Hour + graceArrivee)) {
 		t.Fatalf("doit attendre l'arrivée : %v", q.ProchainEssai)
 	}
 	f.livrer()
