@@ -94,6 +94,7 @@ func reessayer(jeu JeuAction, plan *Plan, maintenant time.Time) time.Duration {
 		plan.Message = "Aucune planète lisible. " + plan.Message
 		return repriseIllisible
 	}
+	plan.noterStock(lus, maintenant)
 	Replanifier(plan, lus, jeu)
 	plan.ProchainEssai = time.Time{}
 	if n := plan.compter(CiblePrevue); n > 0 {
@@ -154,6 +155,44 @@ func Replanifier(plan *Plan, lus []Lu, calc Calculs) {
 		plan.Cibles[i] = servir(parID[plan.Cibles[i].ID], donneurs, libres, cargos, calc)
 	}
 	plan.totaux()
+}
+
+// scanner relit tout de suite les ressources (bouton « Scanner les ressources »). Plan pas encore
+// confirmé : il est recalculé, rien n'est envoyé. Plan confirmé en attente : le prochain essai est avancé
+// à maintenant, et les planètes devenues payables sont servies comme à un essai automatique.
+func (c *Construire) scanner() error {
+	if c.jeuAction() == nil {
+		return errors.New("le robot n'est pas connecté au jeu")
+	}
+	repos := c.auRepos()
+	c.mu.Lock()
+	if c.plan == nil {
+		c.mu.Unlock()
+		return errors.New("aucun plan à scanner : cliquer d'abord « Construire » sur une ligne")
+	}
+	if c.plan.Etape == EtapePret || c.plan.Etape == EtapeErreur {
+		d := c.plan.Demande
+		c.mu.Unlock()
+		return c.preparerPlan(d)
+	}
+	defer c.mu.Unlock()
+	switch {
+	case c.plan.Etape != EtapeEnCours:
+		return errors.New("ce plan n'attend pas de ressources")
+	case c.plan.ScanEnCours:
+		return errors.New("un scan est déjà en cours")
+	case c.plan.ProchainEssai.IsZero():
+		return errors.New("le plan avance déjà (envois ou constructions en cours) : scan possible quand il attendra des ressources")
+	case repos:
+		return errors.New("robot en pause ou endormi : scan impossible pour le moment")
+	}
+	c.plan.ScanEnCours, c.plan.Message = true, "Scan des ressources en cours…"
+	log.Printf("Construire (plan %s) : scan manuel des ressources demandé.", c.plan.Demande.Nom)
+	select {
+	case c.reveil <- struct{}{}:
+	default:
+	}
+	return nil
 }
 
 // --- Enregistrement -------------------------------------------------------------------------------

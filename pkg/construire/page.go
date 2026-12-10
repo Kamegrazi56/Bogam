@@ -76,13 +76,15 @@ const page = `<!doctype html>
    <div class="tableau"><table id="ptab">
     <thead><tr><th>Planète</th><th class="n">Niveau</th><th class="n">Coût</th><th>Envois (grands transporteurs)</th><th>État</th></tr></thead>
     <tbody></tbody></table></div>
+   <div id="pquai" class="limites"></div>
    <div id="ptot" class="limites"></div>
    <div class="boutons">
     <button id="pconf" class="go" type="button" hidden>Confirmer</button>
+    <button id="pscan" type="button" hidden>Scanner les ressources</button>
     <button id="parr" type="button" hidden>Arrêter le plan</button>
     <button id="pann" type="button" hidden>Annuler</button>
    </div>
-   <small class="aide">Mines, bâtiments et recherches de forme de vie : chaque planète en dessous du niveau visé monte d'un niveau (son niveau + 1), payée par ses ressources puis par celles des autres planètes, sans réserve. Plasma : une seule recherche, sur une planète. Une planète n'est servie que si tout son coût (et le carburant) est couvert ; sinon rien ne part vers elle : elle reste en attente de ressources, et le robot relit les planètes toutes les X heures (réglage « Nouvel essai ») jusqu'à pouvoir la servir, même après un redémarrage, sans redemander de confirmation. Tant qu'un plan attend, aucun autre ne peut être lancé : « Arrêter le plan » pour y renoncer. Avant chaque envoi le robot relit le jeu ; il n'agit pas pendant la pause, le sommeil ou une attaque ; la construction n'est lancée qu'à l'arrivée des ressources. Risques : une planète vidée ne peut plus payer les autres tâches, et les ressources en vol sont exposées à une attaque. Les flottes déjà parties ne sont pas rappelées par « Arrêter le plan ».</small>
+   <small class="aide">Mines, bâtiments et recherches de forme de vie : chaque planète en dessous du niveau visé monte d'un niveau (son niveau + 1), payée par ses ressources puis par celles des autres planètes, sans réserve. Plasma : une seule recherche, sur une planète. Une planète n'est servie que si tout son coût (et le carburant) est couvert ; sinon rien ne part vers elle : elle reste en attente de ressources, et le robot relit les planètes toutes les X heures (réglage « Nouvel essai ») jusqu'à pouvoir la servir, même après un redémarrage, sans redemander de confirmation. « Scanner les ressources » fait cette lecture tout de suite (environ une minute) : sur un plan non confirmé, rien ne part ; sur un plan confirmé, ce qui peut être payé est envoyé et lancé. Le total à quai compte les planètes, pas les lunes ni les flottes en vol. Tant qu'un plan attend, aucun autre ne peut être lancé : « Arrêter le plan » pour y renoncer. Avant chaque envoi le robot relit le jeu ; il n'agit pas pendant la pause, le sommeil ou une attaque ; la construction n'est lancée qu'à l'arrivée des ressources. Risques : une planète vidée ne peut plus payer les autres tâches, et les ressources en vol sont exposées à une attaque. Les flottes déjà parties ne sont pas rappelées par « Arrêter le plan ».</small>
   </div>
   <div id="expe" class="limites" hidden></div>
   <div class="tableau"><table id="tab" hidden>
@@ -206,6 +208,12 @@ function dessinerPlan(p){
     const ts = cellule(tr, (ETATS[c.etat] || c.etat) + (c.message ? ' : ' + c.message : ''), 'etat-' + c.etat);
     tb.append(tr);
   });
+  const lu = p.dateScan && !p.dateScan.startsWith('0001');
+  $('pquai').textContent = lu ? 'À quai sur toutes les planètes le ' + new Date(p.dateScan).toLocaleString('fr-FR', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}) + ' : ' + ress(p.aQuai) : '';
+  const attend = p.etape === 'en_cours' && p.prochainEssai && !p.prochainEssai.startsWith('0001');
+  $('pscan').hidden = !(p.etape === 'pret' || p.etape === 'erreur' || attend);
+  $('pscan').disabled = !!p.scanEnCours;
+  $('pscan').textContent = p.scanEnCours ? 'Scan en cours…' : 'Scanner les ressources';
   $('ptot').textContent = p.cargos ? 'En tout : ' + p.cargos + ' grand(s) transporteur(s), ' + abr(p.carburant) + ' de deutérium de vol.' : '';
   $('pconf').hidden = p.etape !== 'pret' || !(p.cibles || []).some(c => c.etat === 'prevue' || c.etat === 'attente');
   $('parr').hidden = p.etape !== 'en_cours';
@@ -218,6 +226,7 @@ async function preparer(x){
 }
 async function action(url){ try { afficher(await envoyer(url)); } catch(e) { $('etat').className = 'ko'; $('etat').textContent = e.message; charger(); } }
 $('pconf').addEventListener('click', () => { const p = etatCourant.plan, n = p.cibles.filter(c => c.etat === 'attente').length; if (confirm('Envoyer les grands transporteurs et lancer les constructions de ce plan ?' + (n ? ' ' + n + ' planète(s) en attente de ressources : le robot réessaiera toutes les ' + p.repriseH + ' h et agira dès que possible, sans redemander.' : ''))) action('/construire/api/confirmer'); });
+$('pscan').addEventListener('click', () => action('/construire/api/scanner'));
 $('parr').addEventListener('click', () => action('/construire/api/arreter'));
 $('pann').addEventListener('click', () => action('/construire/api/arreter'));
 let rempli = false;

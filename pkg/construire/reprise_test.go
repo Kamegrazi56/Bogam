@@ -192,3 +192,70 @@ func TestRepriseEnVol(t *testing.T) {
 		t.Fatalf("envois %v, lancées %v, %s", f.envois, f.lancees, q.Etape)
 	}
 }
+
+// Scan manuel : plan non confirmé recalculé sans rien envoyer ; plan en attente réessayé tout de suite.
+func TestScanManuel(t *testing.T) {
+	pauseLecture = 0
+	f := pauvre()
+	a := f.etats[1]
+	a.Niveau, a.Ressources = 11, rs(100, 0, 0)
+	f.etats[1] = a
+	repos := false
+	c := New(t.TempDir(), nil)
+	e := echo.New()
+	c.Routes(e)
+	lire := func() Plan { c.mu.Lock(); defer c.mu.Unlock(); return *copiePlan(c.plan) }
+	scan := func(code int, attendu string) {
+		t.Helper()
+		w := requete(e, http.MethodPost, "/construire/api/scanner", "", ouiBogam)
+		if w.Code != code || !strings.Contains(w.Body.String(), attendu) {
+			t.Fatalf("scan : %d %s", w.Code, w.Body.String())
+		}
+	}
+	if w := requete(e, http.MethodPost, "/construire/api/scanner", "", nil); w.Code != http.StatusForbidden {
+		t.Fatal("sans X-Bogam", w.Code)
+	}
+	scan(http.StatusConflict, "connecté")
+	c.Brancher(func() JeuAction { return f }, func() bool { return repos })
+	scan(http.StatusConflict, "aucun plan")
+	if err := c.preparerPlan(demMine); err != nil {
+		t.Fatal(err)
+	}
+	attendre(t, func() bool { return lire().Etape == EtapePret })
+	premier := lire()
+	if premier.AQuai != rs(100, 0, 0) || premier.DateScan.IsZero() {
+		t.Fatalf("à quai : %+v", premier.AQuai)
+	}
+	scan(http.StatusOK, "plan")
+	attendre(t, func() bool { p := lire(); return p.Etape == EtapePret && p.DateScan.After(premier.DateScan) })
+	if len(f.envois)+len(f.lancees) != 0 {
+		t.Fatal("rien ne part avant « Confirmer »")
+	}
+	if err := c.confirmer(); err != nil {
+		t.Fatal(err)
+	}
+	attendre(t, func() bool { return !lire().ProchainEssai.IsZero() })
+	repos = true
+	scan(http.StatusConflict, "pause")
+	repos = false
+	// Toujours pas assez : B reste en attente, l'heure de lecture avance.
+	avant := lire().DateScan
+	scan(http.StatusOK, "scanEnCours")
+	attendre(t, func() bool { p := lire(); return !p.ScanEnCours && p.DateScan.After(avant) })
+	if p := lire(); cible(t, p, "B").Etat != CibleAttente || !p.ProchainEssai.After(time.Now().Add(time.Hour)) {
+		t.Fatalf("toujours pauvre : %+v", p)
+	}
+	// Assez de ressources : B est prévue dès le scan, sans attendre 2 h.
+	c.mu.Lock()
+	a.Ressources = rs(5000, 5000, 5000)
+	f.etats[1] = a
+	c.mu.Unlock()
+	scan(http.StatusOK, "scanEnCours")
+	attendre(t, func() bool { return cible(t, lire(), "B").Etat == CiblePrevue })
+	if p := lire(); p.AQuai != rs(5000, 5000, 5000) {
+		t.Fatalf("à quai : %+v", p.AQuai)
+	}
+	scan(http.StatusConflict, "avance déjà")
+	_ = c.arreter()
+	scan(http.StatusConflict, "n'attend pas")
+}

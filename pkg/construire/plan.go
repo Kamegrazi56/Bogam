@@ -159,6 +159,11 @@ type Plan struct {
 	// ProchainEssai : zéro tant que des planètes sont prévues ou en route.
 	RepriseH      int       `json:"repriseH"`
 	ProchainEssai time.Time `json:"prochainEssai"`
+	// AQuai : ressources présentes sur l'ensemble des planètes lues, à DateScan (dernière lecture).
+	AQuai    ogame.Resources `json:"aQuai"`
+	DateScan time.Time       `json:"dateScan"`
+	// ScanEnCours : scan manuel demandé, pas encore terminé.
+	ScanEnCours bool `json:"scanEnCours"`
 }
 
 func nomCoord(p Planete) string {
@@ -243,6 +248,7 @@ func manque(besoin, dispo ogame.Resources) ogame.Resources {
 func Planifier(dem Demande, lus []Lu, calc Calculs, maintenant time.Time) Plan {
 	plan := Plan{Demande: dem, Date: maintenant, Etape: EtapePret, Cibles: []CiblePlan{}}
 	plan.Lectures = len(lus)
+	plan.noterStock(lus, maintenant)
 	cible := dem.Cible()
 
 	libres := map[ogame.CelestialID]ogame.Resources{}
@@ -329,6 +335,19 @@ func rang(etat string) int {
 		return 2
 	}
 	return 0
+}
+
+// noterStock additionne les ressources des planètes lisibles.
+func (plan *Plan) noterStock(lus []Lu, quand time.Time) {
+	var r ogame.Resources
+	for _, l := range lus {
+		if l.Err == nil {
+			r.Metal += l.Etat.Ressources.Metal
+			r.Crystal += l.Etat.Ressources.Crystal
+			r.Deuterium += l.Etat.Ressources.Deuterium
+		}
+	}
+	plan.AQuai, plan.DateScan = r, quand
 }
 
 // totaux recompte les grands transporteurs et le carburant du plan.

@@ -204,7 +204,12 @@ func (c *Construire) executer(reveil chan struct{}) {
 		if jeu := c.jeuAction(); jeu == nil {
 			copie.Message = "En attente de la connexion au jeu."
 		} else {
-			attente = Avancer(jeu, copie, time.Now(), c.auRepos())
+			maintenant := time.Now()
+			if copie.ScanEnCours && maintenant.Before(copie.ProchainEssai) {
+				copie.ProchainEssai = maintenant // scan manuel : l'essai est avancé
+			}
+			attente = Avancer(jeu, copie, maintenant, c.auRepos())
+			copie.ScanEnCours = false
 		}
 
 		c.mu.Lock()
@@ -254,6 +259,15 @@ func (c *Construire) routesPlan(e *echo.Echo) {
 			return ctx.JSON(http.StatusForbidden, map[string]string{"error": "Action refusée."})
 		}
 		if err := c.confirmer(); err != nil {
+			return ctx.JSON(http.StatusConflict, map[string]string{"error": err.Error()})
+		}
+		return ctx.JSON(http.StatusOK, c.etatJSON())
+	})
+	e.POST("/construire/api/scanner", func(ctx echo.Context) error {
+		if !garde(ctx) {
+			return ctx.JSON(http.StatusForbidden, map[string]string{"error": "Action refusée."})
+		}
+		if err := c.scanner(); err != nil {
 			return ctx.JSON(http.StatusConflict, map[string]string{"error": err.Error()})
 		}
 		return ctx.JSON(http.StatusOK, c.etatJSON())
