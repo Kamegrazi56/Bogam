@@ -241,6 +241,13 @@ const css = `
  input[type=checkbox]{accent-color:var(--bleu-vif);width:20px;height:20px;margin:0;flex:none;cursor:pointer}
  small{display:block;color:var(--doux);font-size:var(--t-meta);line-height:1.5;margin-top:var(--sp-1);max-width:65ch}
 
+ /* Champs de durée et rythme : cases par unité de temps avec texte d'unité non modifiable */
+ .duree{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2) var(--sp-3)}
+ .duree-part{display:inline-flex;align-items:center;gap:var(--sp-2)}
+ .duree input[type=number]{width:60px;min-width:60px;padding:var(--sp-2);text-align:center;font-family:var(--mono);font-size:var(--t-corps);font-variant-numeric:tabular-nums;-moz-appearance:textfield}
+ .duree input[type=number]::-webkit-outer-spin-button,.duree input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+ .duree-u{color:var(--doux);font-family:var(--police);font-size:var(--t-meta);font-weight:600;user-select:none;-webkit-user-select:none;pointer-events:none;white-space:nowrap}
+
  /* États */
  .ok{color:var(--vert)}.ko{color:var(--rouge)}.att{color:var(--ambre)}
  .info-etat{display:block;padding:var(--sp-3) var(--sp-4);border-radius:var(--rayon-s);background:var(--creux);border:1px solid var(--bord);font-size:var(--t-corps)}

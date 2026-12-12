@@ -54,7 +54,18 @@ type Champ struct {
 	Position string `json:"position,omitempty"`
 	// CaseLune : avec PosCelesteCase, clé du champ « oui/non » de la même section qui dit si la cible est une lune.
 	CaseLune string `json:"caseLune,omitempty"`
+	// Duree : unité de stockage d'un champ entier de durée/rythme (« s », « min » ou « h »).
+	// La page affiche des cases séparées par unité de temps avec texte d'unité non modifiable ;
+	// la valeur enregistrée reste un entier dans cette unité.
+	Duree string `json:"duree,omitempty"`
 }
+
+// Valeurs possibles de Champ.Duree (unité de stockage de la valeur entière).
+const (
+	DureeSecondes = "s"
+	DureeMinutes  = "min"
+	DureeHeures   = "h"
+)
 
 // Valeurs possibles de Champ.Position (le format du texte est celui lu par la tâche).
 const (
@@ -174,9 +185,15 @@ func (c *Champ) convertir(v any) (any, error) {
 		}
 		n := int(f)
 		if c.Min != nil && n < *c.Min {
+			if c.Duree != "" {
+				return nil, fmt.Errorf("« %s » : au moins %s", c.Libelle, formaterDuree(*c.Min, c.Duree))
+			}
 			return nil, fmt.Errorf("« %s » : au moins %d", c.Libelle, *c.Min)
 		}
 		if c.Max != nil && n > *c.Max {
+			if c.Duree != "" {
+				return nil, fmt.Errorf("« %s » : au plus %s", c.Libelle, formaterDuree(*c.Max, c.Duree))
+			}
 			return nil, fmt.Errorf("« %s » : au plus %d", c.Libelle, *c.Max)
 		}
 		return n, nil
@@ -206,6 +223,51 @@ func (c *Champ) convertir(v any) (any, error) {
 		return s, nil
 	}
 	return nil, fmt.Errorf("« %s » : type inconnu", c.Libelle)
+}
+
+// formaterDuree écrit une durée entière (stockée en s, min ou h) de manière lisible (« 24 h », « 1 h 30 min », « 7 j »…).
+func formaterDuree(n int, unite string) string {
+	if n <= 0 {
+		return fmt.Sprintf("%d %s", n, unite)
+	}
+	var parts []string
+	switch unite {
+	case DureeSecondes:
+		h, m, s := n/3600, (n%3600)/60, n%60
+		if h > 0 {
+			parts = append(parts, fmt.Sprintf("%d h", h))
+		}
+		if m > 0 {
+			parts = append(parts, fmt.Sprintf("%d min", m))
+		}
+		if s > 0 {
+			parts = append(parts, fmt.Sprintf("%d s", s))
+		}
+	case DureeMinutes:
+		if n > 1440 {
+			j, h, m := n/1440, (n%1440)/60, n%60
+			if j > 0 {
+				parts = append(parts, fmt.Sprintf("%d j", j))
+			}
+			if h > 0 {
+				parts = append(parts, fmt.Sprintf("%d h", h))
+			}
+			if m > 0 {
+				parts = append(parts, fmt.Sprintf("%d min", m))
+			}
+		} else {
+			h, m := n/60, n%60
+			if h > 0 {
+				parts = append(parts, fmt.Sprintf("%d h", h))
+			}
+			if m > 0 {
+				parts = append(parts, fmt.Sprintf("%d min", m))
+			}
+		}
+	default:
+		parts = append(parts, fmt.Sprintf("%d h", n))
+	}
+	return strings.Join(parts, " ")
 }
 
 // fusionner applique les valeurs reçues sur une copie des valeurs actuelles.

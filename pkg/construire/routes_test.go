@@ -38,6 +38,11 @@ func TestPageEtEtat(t *testing.T) {
 	if !strings.Contains(w.Body.String(), "ne lance rien") {
 		t.Error("la page doit dire qu'elle ne lance rien dans le jeu")
 	}
+	for _, m := range []string{`class="duree"`, `class="duree-part"`, `class="duree-u"`, `id="rh"`, `aria-label="Nouvel essai (heures)"`} {
+		if !strings.Contains(w.Body.String(), m) {
+			t.Errorf("page /construire sans %q", m)
+		}
+	}
 
 	var s etatJSON
 	w = requete(e, http.MethodGet, "/construire/api", "", nil)

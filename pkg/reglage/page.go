@@ -246,7 +246,100 @@ function entete(id, c, lab){
 }
 
 // ---------- champs ----------
+function unitesDuree(unite, max){
+  if (unite === 's') return [{u: 'h', nom: 'heures', f: 3600}, {u: 'min', nom: 'minutes', f: 60}, {u: 's', nom: 'secondes', f: 1}];
+  if (unite === 'min') {
+    if (max > 1440) return [{u: 'j', nom: 'jours', f: 1440}, {u: 'h', nom: 'heures', f: 60}, {u: 'min', nom: 'minutes', f: 1}];
+    return [{u: 'h', nom: 'heures', f: 60}, {u: 'min', nom: 'minutes', f: 1}];
+  }
+  return [{u: 'h', nom: 'heures', f: 1}];
+}
+function decomposerDuree(val, unites){
+  let r = Math.max(0, Math.floor(Number(val) || 0));
+  return unites.map(p => { const q = Math.floor(r / p.f); r %= p.f; return q; });
+}
+function lireDureeCases(inputs, unites){
+  let tousVides = true, total = 0;
+  for (let k = 0; k < inputs.length; k++) {
+    if (inputs[k].validity && inputs[k].validity.badInput) return null;
+    const raw = inputs[k].value.trim();
+    if (raw === '') continue;
+    tousVides = false;
+    if (!/^\d+$/.test(raw)) return null;
+    const n = Number(raw);
+    if (!Number.isSafeInteger(n)) return null;
+    total += n * unites[k].f;
+  }
+  return tousVides ? null : total;
+}
+function fmtDuree(v, unite){
+  if (v === '' || v === null || v === undefined) return '—';
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < 0) return '—';
+  if (n === 0) return '0 ' + unite;
+  const parts = [];
+  if (unite === 's') {
+    const h = Math.floor(n / 3600), m = Math.floor((n % 3600) / 60), s = n % 60;
+    if (h) parts.push(fmtNb(h) + ' h');
+    if (m) parts.push(m + ' min');
+    if (s) parts.push(s + ' s');
+  } else if (unite === 'min') {
+    if (n > 1440) {
+      const j = Math.floor(n / 1440), h = Math.floor((n % 1440) / 60), m = n % 60;
+      if (j) parts.push(fmtNb(j) + ' j');
+      if (h) parts.push(h + ' h');
+      if (m) parts.push(m + ' min');
+    } else {
+      const h = Math.floor(n / 60), m = n % 60;
+      if (h) parts.push(fmtNb(h) + ' h');
+      if (m) parts.push(m + ' min');
+    }
+  } else {
+    parts.push(fmtNb(n) + ' h');
+  }
+  return parts.join(' ');
+}
+function dureeChamp(s, c, v){
+  const id = idc(s, c), w = el('div', 'champ champ-duree'); w.id = 'w_' + id;
+  const h = el('input'); h.type = 'hidden'; h.id = id; h.value = String(v);
+  const unites = unitesDuree(c.duree, c.max || 0);
+  const vals = decomposerDuree(v, unites);
+  const lab = el('label', '', c.libelle); lab.id = id + '_lab'; lab.htmlFor = id + '_' + unites[0].u;
+  const E = entete(id, c, lab), aide = E.aide, err = el('div', 'err'); err.id = id + '_err'; err.hidden = true;
+  const desc = (aide ? id + '_aide ' : '') + id + '_err';
+  const boite = el('div', 'duree'); boite.setAttribute('role', 'group'); boite.setAttribute('aria-labelledby', lab.id);
+  const inputs = [];
+  function majHidden(){
+    const tot = lireDureeCases(inputs, unites);
+    h.value = tot === null ? '' : String(tot);
+  }
+  unites.forEach((p, idx) => {
+    const part = el('span', 'duree-part');
+    const inp = el('input');
+    inp.id = id + '_' + p.u; inp.type = 'number'; inp.min = 0; inp.step = 1; inp.inputMode = 'numeric';
+    inp.placeholder = '0'; inp.value = String(vals[idx]);
+    inp.setAttribute('aria-label', c.libelle + ' (' + p.nom + ')');
+    inp.setAttribute('aria-describedby', desc);
+    inp.addEventListener('input', majHidden);
+    const u = el('span', 'duree-u', p.u); u.setAttribute('aria-hidden', 'true');
+    part.append(inp, u); boite.append(part); inputs.push(inp);
+  });
+  boite.addEventListener('focusout', ev => {
+    if (boite.contains(ev.relatedTarget)) return;
+    const tot = lireDureeCases(inputs, unites);
+    if (tot === null) return;
+    const nvals = decomposerDuree(tot, unites);
+    inputs.forEach((inp, idx) => { inp.value = String(nvals[idx]); });
+    const nv = String(tot);
+    if (h.value !== nv) { h.value = nv; majEtats(); }
+  });
+  w.append(h, E.ligne, boite);
+  if (aide) w.append(aide);
+  w.append(err);
+  return w;
+}
 function champ(s, c, v){
+  if (c.duree && c.type === 'entier') return dureeChamp(s, c, v);
   if (c.position === 'grille_vaisseaux' && c.type === 'texte') return grille(s, c, v);
   if (c.position === 'grille_semaine' && c.type === 'texte') return semaine(s, c, v);
   if (c.position === 'cases_departs' && c.type === 'texte') return departs(s, c, v);
@@ -793,7 +886,7 @@ function resumeGroupe(s, G){
   const parts = []; let nbOui = 0, nbBool = 0;
   const mn = champs.find(c => c.cle === 'intervalle_min'), mx = champs.find(c => c.cle === 'intervalle_max');
   champs.forEach(c => {
-    if (c === mn || c === mx) { if (c === mn && mx) parts.push('Contrôle toutes les ' + fmtNb(val(mn)) + ' à ' + fmtNb(val(mx)) + ' min'); return; }
+    if (c === mn || c === mx) { if (c === mn && mx) parts.push('Contrôle toutes les ' + fmtDuree(val(mn), mn.duree || 'min') + ' à ' + fmtDuree(val(mx), mx.duree || 'min')); return; }
     const v = val(c);
     if (c.type === 'booleen') { nbBool++; if (v) nbOui++; return; }
     if (c.position === 'grille_vaisseaux') {
@@ -815,6 +908,7 @@ function resumeGroupe(s, G){
       parts.push(courtLib(c) + ' : ' + (n > 1 ? n + ' éléments' : t.length > 20 ? 'renseigné' : t)); return;
     }
     if (RESUME_CLE[c.cle] && v !== '') { parts.push(RESUME_CLE[c.cle](v)); return; }
+    if (c.duree) { parts.push(courtLib(c) + ' : ' + fmtDuree(v, c.duree)); return; }
     parts.push(courtLib(c) + ' : ' + (v === '' ? '—' : fmtNb(v)) + uniteDe(c));
   });
   if (champs.length > 5) return pluriel(champs.length, 'réglage', 'réglages') + (nbBool ? ' · ' + nbOui + ' sur ' + nbBool + (nbBool > 1 ? ' options activées' : ' option activée') : '');
@@ -1029,7 +1123,8 @@ window.addEventListener('hashchange', () => { const k = decodeURIComponent(locat
 // ---------- enregistrement et erreurs ----------
 function effacerErreurs(){
   document.querySelectorAll('.champ.invalide').forEach(w => {
-    w.classList.remove('invalide'); const i = w.querySelector('input'); i.removeAttribute('aria-invalid');
+    w.classList.remove('invalide');
+    w.querySelectorAll('input').forEach(i => i.removeAttribute('aria-invalid'));
     const e = w.querySelector('.err'); e.hidden = true; e.textContent = '';
   });
 }
@@ -1037,9 +1132,9 @@ function valider(v){
   for (const s of sections) for (const c of s.champs) {
     const x = v[s.cle][c.cle]; let m = '';
     if (c.type === 'entier') {
-      if (x === null || Number.isNaN(x) || !Number.isInteger(x)) m = 'nombre entier attendu';
-      else if (c.min !== undefined && x < c.min) m = 'au moins ' + c.min;
-      else if (c.max !== undefined && x > c.max) m = 'au plus ' + c.max;
+      if (x === null || Number.isNaN(x) || !Number.isInteger(x)) m = c.duree ? 'durée attendue (nombres entiers positifs)' : 'nombre entier attendu';
+      else if (c.min !== undefined && x < c.min) m = 'au moins ' + (c.duree ? fmtDuree(c.min, c.duree) : c.min);
+      else if (c.max !== undefined && x > c.max) m = 'au plus ' + (c.duree ? fmtDuree(c.max, c.duree) : c.max);
     } else if (c.type === 'heure') {
       if (!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(x)) m = 'heure attendue au format HH:MM (par exemple 23:15)';
     } else if (c.type === 'texte') {
@@ -1066,8 +1161,12 @@ function montrerErreur(r){
   if (!r.c) return;
   const g = groupeDe[r.s.cle + '/' + r.c.cle]; if (g) { g.open = true; ouverts[g.dataset.cle] = true; if (g.reveler) g.reveler(r.c.cle); }
   const w = $('w_' + idc(r.s, r.c)), i = $(idc(r.s, r.c)), e = $(idc(r.s, r.c) + '_err');
-  w.classList.add('invalide'); i.setAttribute('aria-invalid', 'true'); e.hidden = false; e.textContent = '✕ ' + r.court;
-  w.scrollIntoView({block: 'center'}); i.focus({preventScroll: true});
+  w.classList.add('invalide');
+  const vis = w.querySelectorAll('input:not([type=hidden])');
+  if (vis.length) vis.forEach(x => x.setAttribute('aria-invalid', 'true'));
+  else i.setAttribute('aria-invalid', 'true');
+  e.hidden = false; e.textContent = '✕ ' + r.court;
+  w.scrollIntoView({block: 'center'}); (vis[0] || i).focus({preventScroll: true});
 }
 async function enregistrer(){
   effacerErreurs();

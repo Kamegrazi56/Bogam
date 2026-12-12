@@ -479,7 +479,7 @@ func TestSommeilSemaine(t *testing.T) {
 	// Minimum plus grand que le maximum : refusé, avec le champ cité, et rien ne change.
 	avant := r.Valeurs()["sommeil"]
 	err := r.Enregistrer(Valeurs{"sommeil": {"variation_min": float64(50), "variation_max": float64(10)}})
-	if err == nil || !strings.Contains(err.Error(), "« Variation au plus tôt (minutes) »") {
+	if err == nil || !strings.Contains(err.Error(), "« Variation au plus tôt »") || !strings.Contains(err.Error(), "10 min") {
 		t.Errorf("minimum > maximum : %v", err)
 	}
 	if err == nil {
@@ -552,5 +552,132 @@ func TestPlanningBanqueDansLeSommeil(t *testing.T) {
 	// Une grille illisible est refusée.
 	if err := r.Enregistrer(Valeurs{"banque": {"semaine": "pas du json"}}); err == nil {
 		t.Error("planning illisible accepté")
+	}
+}
+
+// Tous les champs de durée et de rythme du catalogue doivent déclarer leur unité (Duree), être des
+// entiers bornés, et aucun champ de durée ne doit être oublié.
+func TestChampsDureeDuCatalogue(t *testing.T) {
+	attendus := map[string]string{
+		"sommeil/variation_min":          DureeMinutes,
+		"sommeil/variation_max":          DureeMinutes,
+		"batiments/intervalle_min":       DureeMinutes,
+		"batiments/intervalle_max":       DureeMinutes,
+		"centre_controle/intervalle_min": DureeMinutes,
+		"centre_controle/intervalle_max": DureeMinutes,
+		"recherches/intervalle_min":      DureeMinutes,
+		"recherches/intervalle_max":      DureeMinutes,
+		"formes_de_vie/intervalle_min":   DureeMinutes,
+		"formes_de_vie/intervalle_max":   DureeMinutes,
+		"expeditions/duree":              DureeHeures,
+		"expeditions/attente_flotte_min": DureeSecondes,
+		"expeditions/attente_flotte_max": DureeSecondes,
+		"expeditions/attente_tour_min":   DureeSecondes,
+		"expeditions/attente_tour_max":   DureeSecondes,
+		"cargos/ecart_banque":            DureeMinutes,
+		"cargos/intervalle_min":          DureeMinutes,
+		"cargos/intervalle_max":          DureeMinutes,
+		"vaisseaux/intervalle_min":       DureeMinutes,
+		"vaisseaux/intervalle_max":       DureeMinutes,
+		"ferraillage/intervalle_min":     DureeMinutes,
+		"ferraillage/intervalle_max":     DureeMinutes,
+		"debris/intervalle_min":          DureeMinutes,
+		"debris/intervalle_max":          DureeMinutes,
+		"farm/garder_rapport":            DureeMinutes,
+		"farm/duree_vol_max":             DureeMinutes,
+		"farm/intervalle_min":            DureeMinutes,
+		"farm/intervalle_max":            DureeMinutes,
+		"banque/rapat_fenetre_min":       DureeMinutes,
+		"banque/rapat_arrivee_marge_s":   DureeSecondes,
+		"banque/rapat_avance_max_min":    DureeMinutes,
+		"banque/rapat_pose_marge_s":      DureeSecondes,
+		"defense/intervalle_min":         DureeMinutes,
+		"defense/intervalle_max":         DureeMinutes,
+		"colonisation/intervalle_min":    DureeMinutes,
+		"colonisation/intervalle_max":    DureeMinutes,
+		"decouverte/intervalle_min":      DureeMinutes,
+		"decouverte/intervalle_max":      DureeMinutes,
+	}
+	vus := 0
+	for _, s := range Catalogue() {
+		for _, c := range s.Champs {
+			cle := s.Cle + "/" + c.Cle
+			for _, mot := range []string{"(minutes)", "(secondes)", "(heures)"} {
+				if strings.Contains(c.Libelle, mot) {
+					t.Errorf("%s : libellé %q contient encore %s (l'unité est affichée à côté des cases)", cle, c.Libelle, mot)
+				}
+			}
+			if c.Duree == "" {
+				if _, ok := attendus[cle]; ok {
+					t.Errorf("%s : unité de durée non déclarée", cle)
+				}
+				continue
+			}
+			vus++
+			if attendus[cle] != c.Duree {
+				t.Errorf("%s : unité %q inattendue (%q attendu)", cle, c.Duree, attendus[cle])
+			}
+			if c.Type != Entier || c.Min == nil || c.Max == nil {
+				t.Errorf("%s : un champ de durée doit être un entier borné", cle)
+			}
+		}
+	}
+	if vus != len(attendus) {
+		t.Errorf("%d champs de durée, %d attendus", vus, len(attendus))
+	}
+}
+
+func TestFormaterDureeEtErreurs(t *testing.T) {
+	cas := []struct {
+		n     int
+		unite string
+		want  string
+	}{
+		{0, DureeSecondes, "0 s"},
+		{5, DureeSecondes, "5 s"},
+		{300, DureeSecondes, "5 min"},
+		{3600, DureeSecondes, "1 h"},
+		{3665, DureeSecondes, "1 h 1 min 5 s"},
+		{86400, DureeSecondes, "24 h"},
+		{0, DureeMinutes, "0 min"},
+		{1, DureeMinutes, "1 min"},
+		{60, DureeMinutes, "1 h"},
+		{90, DureeMinutes, "1 h 30 min"},
+		{1440, DureeMinutes, "24 h"},
+		{1500, DureeMinutes, "1 j 1 h"},
+		{10080, DureeMinutes, "7 j"},
+		{1, DureeHeures, "1 h"},
+		{18, DureeHeures, "18 h"},
+	}
+	for _, tc := range cas {
+		if got := formaterDuree(tc.n, tc.unite); got != tc.want {
+			t.Errorf("formaterDuree(%d, %q) = %q, attendu %q", tc.n, tc.unite, got, tc.want)
+		}
+	}
+
+	r := New(t.TempDir())
+	erreurs := []struct {
+		sec, cle string
+		val      float64
+		contient string
+	}{
+		{"batiments", "intervalle_min", 0, "au moins 1 min"},
+		{"batiments", "intervalle_max", 1441, "au plus 24 h"},
+		{"farm", "garder_rapport", 10081, "au plus 7 j"},
+		{"expeditions", "attente_flotte_max", 3601, "au plus 1 h"},
+		{"expeditions", "duree", 19, "au plus 18 h"},
+	}
+	for _, tc := range erreurs {
+		err := r.Enregistrer(Valeurs{tc.sec: {tc.cle: tc.val}})
+		if err == nil || !strings.Contains(err.Error(), tc.contient) {
+			t.Errorf("%s/%s=%v : erreur %v, attendu %q", tc.sec, tc.cle, tc.val, err, tc.contient)
+		}
+	}
+
+	// La page servie embarque bien le composant de saisie par unités de temps.
+	for _, m := range []string{"dureeChamp", "unitesDuree", "decomposerDuree", "fmtDuree", "duree-part", "duree-u"} {
+		if !strings.Contains(string(pageHTML), m) {
+			t.Errorf("page sans %q", m)
+		}
 	}
 }

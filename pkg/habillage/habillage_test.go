@@ -21,6 +21,11 @@ func TestHabillerRemplaceLesMarqueurs(t *testing.T) {
 	if !strings.Contains(h, `rel="icon"`) || !strings.Contains(h, "Chakra Petch") {
 		t.Fatal("favicon officiel ou police de la charte absents")
 	}
+	for _, m := range []string{".duree{", ".duree-part{", ".duree-u{", "user-select:none"} {
+		if !strings.Contains(h, m) {
+			t.Errorf("style commun sans %q", m)
+		}
+	}
 }
 
 func TestBarreMetEnAvantLaPageCourante(t *testing.T) {

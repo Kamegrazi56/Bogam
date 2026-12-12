@@ -17,10 +17,12 @@ const page = `<!doctype html>
  p.sub{max-width:none}
  .rangee{display:flex;flex-wrap:wrap;gap:var(--sp-3) var(--sp-4);align-items:flex-end}
  .rangee .champ{flex:0 1 152px}
+ .rangee .champ.champ-duree{flex:0 0 auto}
  .rangee label{display:inline-flex;align-items:center;gap:var(--sp-2);margin:0 0 var(--sp-2);font-size:var(--t-meta);color:var(--doux)}
  .rangee label svg{width:16px;height:16px;flex:none}
  .lab-m svg{color:var(--res-metal)}.lab-c svg{color:var(--res-cristal)}.lab-d svg{color:var(--res-deuterium)}
  .rangee input,.rangee select{width:100%}
+ .rangee .duree input{width:60px}
  .panneau + .panneau{margin-top:var(--sp-4)}
  #etat{margin-top:var(--sp-3);font-size:var(--t-corps);color:var(--doux)}
  #etat.ko{color:var(--rouge)}
@@ -69,7 +71,7 @@ const page = `<!doctype html>
     <div class="champ"><label class="lab-c" for="tc"><!--ICO_CRISTAL-->Taux cristal</label><input id="tc" type="number" min="0.01" max="1000" step="any" required></div>
     <div class="champ"><label class="lab-d" for="td"><!--ICO_DEUT-->Taux deutérium</label><input id="td" type="number" min="0.01" max="1000" step="any" required></div>
     <div class="champ"><label for="bx">Autres bonus expéditions (%)</label><input id="bx" type="number" min="0" max="1000" step="any" required></div>
-    <div class="champ"><label for="rh">Nouvel essai (heures)</label><input id="rh" type="number" min="0" max="48" step="1" required></div>
+    <div class="champ champ-duree"><label id="rh_lab" for="rh">Nouvel essai</label><div class="duree" role="group" aria-labelledby="rh_lab"><span class="duree-part"><input id="rh" type="number" min="0" max="48" step="1" inputmode="numeric" placeholder="0" aria-label="Nouvel essai (heures)" required><span class="duree-u" aria-hidden="true">h</span></span></div></div>
     <button id="enreg" type="submit">Enregistrer</button>
    </div>
    <small class="aide">Taux d'échange du marchand (par défaut 3 : 2 : 1) : ils servent à tout compter en équivalent métal. « Autres bonus expéditions » : bonus de ressources d'expédition qui ne viennent pas de la forme de vie (classe du personnage, objets…), en pourcentage ; 0 s'il n'y en a pas. Le jeu ne les donne pas : à saisir à la main. « Nouvel essai » : quand les ressources manquent pour un plan, le robot réessaie toutes les X heures (2 par défaut, 0 pour ne jamais réessayer) ; un changement vaut pour les prochains plans.</small>
