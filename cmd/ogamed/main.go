@@ -20,6 +20,7 @@ import (
 	"github.com/alaingilbert/ogame/pkg/ferraillage"
 	"github.com/alaingilbert/ogame/pkg/formesdevie"
 	"github.com/alaingilbert/ogame/pkg/gameforge/solvers"
+	"github.com/alaingilbert/ogame/pkg/habillage"
 	"github.com/alaingilbert/ogame/pkg/jeu"
 	"github.com/alaingilbert/ogame/pkg/journal"
 	"github.com/alaingilbert/ogame/pkg/ogame"
@@ -316,6 +317,7 @@ func start(ctx context.Context, c *cli.Command) error {
 	e.HideBanner = true
 	e.HidePort = true
 	e.Debug = false
+	habillage.Routes(e)
 	comptes.Routes(e)
 	ecranNav.Routes(e)
 	jrn.Routes(e)

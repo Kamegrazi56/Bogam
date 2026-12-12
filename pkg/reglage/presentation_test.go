@@ -93,4 +93,20 @@ func TestPageContientPresentation(t *testing.T) {
 	if len(p.Familles) != 4 || len(p.Rubriques) != 14 {
 		t.Fatalf("familles %d, rubriques %d", len(p.Familles), len(p.Rubriques))
 	}
+	if strings.Contains(h, marqueIcones) {
+		t.Fatal("les icônes officielles n'ont pas été insérées dans la page")
+	}
+	j := strings.Index(h, "const ICONES = ")
+	if j < 0 {
+		t.Fatal("ICONES absent")
+	}
+	var icones map[string]string
+	if err := json.NewDecoder(strings.NewReader(h[j+len("const ICONES = "):])).Decode(&icones); err != nil {
+		t.Fatalf("icônes illisibles dans la page : %v", err)
+	}
+	for cle := range correspondanceIcones {
+		if !strings.Contains(icones[cle], `width="24" height="24"`) {
+			t.Errorf("icône %q manquante ou mauvaise taille : %q", cle, icones[cle])
+		}
+	}
 }

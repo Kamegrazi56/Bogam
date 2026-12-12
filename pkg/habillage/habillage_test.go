@@ -1,18 +1,25 @@
 package habillage
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/labstack/echo/v4"
 )
 
 func TestHabillerRemplaceLesMarqueurs(t *testing.T) {
-	modele := "<style>" + MarqueStyle + "</style><body>" + MarqueBarre + "</body>"
+	modele := "<head></head><style>" + MarqueStyle + "</style><body>" + MarqueBarre + "</body>"
 	h := Habiller(modele, "/journal")
 	if strings.Contains(h, MarqueStyle) || strings.Contains(h, MarqueBarre) {
 		t.Fatal("un marqueur n'a pas été remplacé")
 	}
-	if !strings.Contains(h, "--fond:") || !strings.Contains(h, `<header class="haut">`) {
+	if !strings.Contains(h, "--fond:#080C12") || !strings.Contains(h, `<header class="haut">`) {
 		t.Fatal("style ou barre absents")
+	}
+	if !strings.Contains(h, `rel="icon"`) || !strings.Contains(h, "Chakra Petch") {
+		t.Fatal("favicon officiel ou police de la charte absents")
 	}
 }
 
@@ -51,5 +58,37 @@ func TestBarreAUnBoutonOnOffDeLaMemeForme(t *testing.T) {
 	}
 	if strings.Contains(css, ".onoff.on") || strings.Contains(css, ".onoff.off") {
 		t.Fatal("les classes on/off entrent en conflit avec button.on du style commun")
+	}
+}
+
+func TestPolicesEtIconesEmbarquees(t *testing.T) {
+	e := echo.New()
+	Routes(e)
+
+	for _, f := range []string{
+		"chakra-petch-600-latin.woff2",
+		"chakra-petch-700-latin.woff2",
+		"ibm-plex-sans-latin.woff2",
+		"jetbrains-mono-latin.woff2",
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/habillage/polices/"+f, nil)
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "font/woff2" || rec.Body.Len() < 1000 {
+			t.Fatalf("police %s : code=%d type=%q len=%d", f, rec.Code, rec.Header().Get("Content-Type"), rec.Body.Len())
+		}
+	}
+	for _, bad := range []string{"../habillage.go", "inconnue.woff2", "LICENCES.txt"} {
+		req := httptest.NewRequest(http.MethodGet, "/habillage/polices/"+bad, nil)
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("chemin refusé %s : code=%d", bad, rec.Code)
+		}
+	}
+
+	svg := Icone("nav-reglage", 24)
+	if !strings.Contains(svg, `width="24" height="24"`) || !strings.Contains(svg, `aria-hidden="true"`) {
+		t.Fatalf("icône 24 px invalide : %s", svg)
 	}
 }

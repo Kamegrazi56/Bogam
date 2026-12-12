@@ -209,15 +209,38 @@ func presentationPage() presentation {
 	}
 }
 
-// pageHTML est la page servie : le modèle HTML (page.go) avec la présentation insérée.
+// pageHTML est la page servie : le modèle HTML (page.go) avec la présentation et les icônes officielles insérées.
 var pageHTML = construirePage()
 
-const marquePresentation = "/*PRESENTATION*/null"
+const (
+	marquePresentation = "/*PRESENTATION*/null"
+	marqueIcones       = "/*ICONES_SVG*/{}"
+)
+
+var correspondanceIcones = map[string]string{
+	"sommeil":         "reg-sommeil",
+	"batiments":       "reg-batiments",
+	"centre_controle": "reg-centre-controle",
+	"recherches":      "reg-recherches",
+	"formes_de_vie":   "reg-formes-de-vie",
+	"expeditions":     "reg-expeditions",
+	"cargos":          "reg-cargos",
+	"ferraillage":     "reg-ferraillage",
+	"debris":          "reg-debris",
+	"farm":            "reg-farm",
+	"banque":          "reg-banque",
+	"defense":         "reg-defense",
+	"colonisation":    "reg-colonisation",
+	"decouverte":      "reg-decouverte",
+	"_alerte":         "ui-alerte",
+}
 
 func construirePage() []byte {
 	b, err := json.Marshal(presentationPage()) // les < > & sont échappés : sûr dans une balise script
 	if err != nil {
 		panic(err)
 	}
-	return []byte(habillage.Habiller(strings.Replace(page, marquePresentation, string(b), 1), "/reglage"))
+	p := strings.Replace(page, marquePresentation, string(b), 1)
+	p = strings.Replace(p, marqueIcones, habillage.IconesJSON(correspondanceIcones, 24), 1)
+	return []byte(habillage.Habiller(p, "/reglage"))
 }

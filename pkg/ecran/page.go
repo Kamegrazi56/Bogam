@@ -10,24 +10,25 @@ const page = `<!doctype html>
 <title>Bogam – Écran</title>
 <style>
 /*HABILLAGE_CSS*/
- .commandes{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 12px;padding:10px 14px;background:var(--carte);border:1px solid var(--bord);border-radius:var(--rayon)}
- .commandes label.vue{display:inline-flex;align-items:center;gap:10px;min-height:44px;font-weight:550;font-size:.95rem;cursor:pointer;flex:1 1 320px}
- #boutons{display:flex;flex-wrap:wrap;gap:10px}
- #etat{margin:0 0 12px;font-size:.95rem;min-height:1.5em}
- #gpu{margin:0 0 12px;font-size:.9rem;color:var(--doux)}
- #gpu .ko{color:inherit;font-weight:550}
- #ecran{display:block;width:100%;height:auto;background:#070d19;border:1px solid var(--bord);border-radius:var(--rayon);outline:2px solid transparent;outline-offset:2px;cursor:default}
+ .commandes{display:flex;flex-wrap:wrap;gap:var(--sp-3);align-items:center;margin:0 0 var(--sp-3);padding:var(--sp-3) var(--sp-4);background:var(--carte);border:1px solid var(--bord);border-radius:var(--rayon);box-shadow:var(--ombre)}
+ .commandes label.vue{display:inline-flex;align-items:center;gap:var(--sp-3);min-height:44px;font-weight:500;font-size:var(--t-corps);cursor:pointer;flex:1 1 320px}
+ .commandes .doux{color:var(--doux);font-weight:400;font-size:var(--t-meta)}
+ #boutons{display:flex;flex-wrap:wrap;gap:var(--sp-2)}
+ #etat{margin:0 0 var(--sp-3);font-size:var(--t-corps);min-height:1.5em}
+ #gpu{margin:0 0 var(--sp-3);font-size:var(--t-meta);color:var(--doux);font-family:var(--mono)}
+ #gpu .ko{color:var(--rouge);font-weight:500}
+ #ecran{display:block;width:100%;height:auto;background:var(--creux);border:1px solid var(--bord);border-radius:var(--rayon);box-shadow:var(--ombre-creux);outline:2px solid transparent;outline-offset:2px;cursor:default}
  #ecran:focus{outline-color:var(--clair)}
- #aide{margin-top:12px;max-width:80ch}
+ #aide{margin-top:var(--sp-3);max-width:65ch}
 </style>
 </head>
 <body>
 <!--HABILLAGE_BARRE-->
-<main class="cadre">
+<main class="cadre large">
  <h1>Écran</h1>
  <p class="sub">Voir le navigateur de Bogam et le piloter à la main (connexion, captcha).</p>
  <div class="commandes">
-  <label class="vue"><input type="checkbox" id="vue"> Vue en direct <span class="doux" style="color:var(--doux);font-weight:400">(éteinte : aucune image calculée ni envoyée, le serveur est moins sollicité)</span></label>
+  <label class="vue"><input type="checkbox" id="vue"> Vue en direct <span class="doux">(éteinte : aucune image calculée ni envoyée, le serveur est moins sollicité)</span></label>
   <div id="boutons">
    <button id="ouvrir" class="go" type="button">Ouvrir le navigateur</button>
    <button id="reprendre" type="button" hidden>Utiliser cette connexion pour le robot</button>

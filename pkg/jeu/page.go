@@ -28,19 +28,22 @@ const page = `<!doctype html>
 <style>
 /*HABILLAGE_CSS*/
  body{display:flex;flex-direction:column;min-height:100vh}
- .cadre{flex:1;width:100%;display:flex;flex-direction:column;padding-top:20px;padding-bottom:20px}
- .barre{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;margin:0 0 10px;padding:10px 14px;background:var(--carte);border:1px solid var(--bord);border-radius:var(--rayon)}
- .barre h1{font-size:1.25rem;margin:0}
- #etat{font-size:.95rem;flex:1;min-width:200px}
- details{color:var(--doux);font-size:.9rem;margin:0 0 12px}
- summary{cursor:pointer;min-height:36px;display:flex;align-items:center;width:max-content;color:var(--clair);font-weight:550}
- ul{line-height:1.55;padding-left:20px;margin:6px 0;max-width:80ch}
- #jeu{flex:1;width:100%;min-height:700px;border:1px solid var(--bord);border-radius:var(--rayon);background:#070d19}
+ .cadre{flex:1;width:100%;display:flex;flex-direction:column;padding-top:var(--sp-5);padding-bottom:var(--sp-5)}
+ .barre{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-3) var(--sp-4);margin:0 0 var(--sp-3);padding:var(--sp-3) var(--sp-4);background:var(--carte);border:1px solid var(--bord);border-radius:var(--rayon);box-shadow:var(--ombre)}
+ .barre h1{font-size:var(--t-h2);margin:0}
+ #etat{font-size:var(--t-corps);flex:1;min-width:200px}
+ details{color:var(--doux);font-size:var(--t-meta);margin:0 0 var(--sp-3);max-width:65ch}
+ summary{cursor:pointer;list-style:none;min-height:44px;display:inline-flex;align-items:center;gap:var(--sp-2);width:max-content;color:var(--clair);font-weight:600}
+ summary::-webkit-details-marker{display:none}
+ summary::after{content:"";width:7px;height:7px;margin-top:-3px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);transition:transform .2s ease-out}
+ details[open]>summary::after{transform:rotate(-135deg);margin-top:3px}
+ ul{line-height:1.55;padding-left:var(--sp-5);margin:var(--sp-2) 0;max-width:65ch}
+ #jeu{flex:1;width:100%;min-height:700px;border:1px solid var(--bord);border-radius:var(--rayon);background:var(--creux);box-shadow:var(--ombre-creux)}
 </style>
 </head>
 <body>
 <!--HABILLAGE_BARRE-->
-<main class="cadre">
+<main class="cadre large">
  <div class="barre">
   <h1>Jeu</h1>
   <div id="etat" role="status">Vérification…</div>

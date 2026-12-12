@@ -10,17 +10,20 @@ const page = `<!doctype html>
 <title>Bogam – Compte</title>
 <style>
 /*HABILLAGE_CSS*/
- .champ{margin:0 0 18px}
- .champ label{display:block;margin:0 0 6px;font-size:.95rem}
- .mdp{display:flex;gap:8px}
+ .champ{margin:0 0 var(--sp-5)}
+ .champ label{display:block;margin:0 0 var(--sp-2);font-size:var(--t-corps)}
+ .mdp{display:flex;gap:var(--sp-2)}
  .mdp button{flex:none}
- #go{width:100%;margin-top:6px;min-height:48px;font-size:1rem}
- #etat{margin-top:18px;padding:12px 14px;border-radius:var(--rayon-s);background:#0b1424;border:1px solid var(--bord);font-size:.95rem}
+ #go{width:100%;margin-top:var(--sp-2);min-height:48px}
+ #etat{margin-top:var(--sp-5);padding:var(--sp-3) var(--sp-4);border-radius:var(--rayon-s);background:var(--creux);border:1px solid var(--bord);box-shadow:var(--ombre-creux);font-size:var(--t-corps)}
+ #etat.ok{background:var(--vert-fond);border-color:var(--vert-bord)}
+ #etat.att{background:var(--ambre-fond);border-color:var(--ambre-bord)}
+ #etat.ko{background:var(--rouge-fond);border-color:var(--rouge-bord)}
  #etat:empty{display:none}
- #diag{margin-top:18px;padding-top:16px;border-top:1px solid var(--bord);font-size:.875rem;color:var(--doux)}
+ #diag{margin-top:var(--sp-5);padding-top:var(--sp-4);border-top:1px solid var(--bord);font-size:var(--t-meta);color:var(--doux)}
  #diag:empty{display:none}
- #diag b{color:var(--texte);font-weight:600}
- #diag div{padding:2px 0}
+ #diag b{font-family:var(--mono);color:var(--texte);font-weight:500}
+ #diag div{padding:var(--sp-1) 0}
 </style>
 </head>
 <body>

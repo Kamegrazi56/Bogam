@@ -1,6 +1,10 @@
 package construire
 
-import "github.com/alaingilbert/ogame/pkg/habillage"
+import (
+	"strings"
+
+	"github.com/alaingilbert/ogame/pkg/habillage"
+)
 
 const page = `<!doctype html>
 <html lang="fr">
@@ -10,35 +14,46 @@ const page = `<!doctype html>
 <title>Bogam – Construire</title>
 <style>
 /*HABILLAGE_CSS*/
- .rangee{display:flex;flex-wrap:wrap;gap:12px 18px;align-items:flex-end}
- .rangee .champ{flex:0 1 130px}
- .rangee label{display:block;margin:0 0 6px;font-size:.9rem;color:var(--doux)}
+ p.sub{max-width:none}
+ .rangee{display:flex;flex-wrap:wrap;gap:var(--sp-3) var(--sp-4);align-items:flex-end}
+ .rangee .champ{flex:0 1 152px}
+ .rangee label{display:inline-flex;align-items:center;gap:var(--sp-2);margin:0 0 var(--sp-2);font-size:var(--t-meta);color:var(--doux)}
+ .rangee label svg{width:16px;height:16px;flex:none}
+ .lab-m svg{color:var(--res-metal)}.lab-c svg{color:var(--res-cristal)}.lab-d svg{color:var(--res-deuterium)}
  .rangee input,.rangee select{width:100%}
- .panneau + .panneau{margin-top:16px}
- #etat{margin-top:12px;font-size:.95rem;color:var(--doux)}
+ .panneau + .panneau{margin-top:var(--sp-4)}
+ #etat{margin-top:var(--sp-3);font-size:var(--t-corps);color:var(--doux)}
  #etat.ko{color:var(--rouge)}
- .tableau{overflow-x:auto;margin-top:14px;border:1px solid var(--bord);border-radius:var(--rayon)}
- table{border-collapse:collapse;width:100%;font-size:.9rem}
- th,td{padding:9px 12px;text-align:left;white-space:nowrap;border-bottom:1px solid var(--bord)}
- th{position:sticky;top:0;background:var(--carte2);color:var(--doux);font-weight:600}
+ .tableau{overflow-x:auto;margin-top:var(--sp-4);border:1px solid var(--bord);border-radius:var(--rayon);background:var(--carte)}
+ .tableau:has(>table[hidden]){display:none}
+ table{border-collapse:collapse;width:100%;font-size:var(--t-meta)}
+ th,td{padding:var(--sp-3);text-align:left;white-space:nowrap;border-bottom:1px solid var(--bord)}
+ th{position:sticky;top:0;background:var(--carte2);color:var(--doux);font-family:var(--police-titre);font-weight:600;letter-spacing:.04em;text-transform:uppercase;font-size:var(--t-meta)}
  td.n,th.n{text-align:right}
+ td.n{font-family:var(--mono);font-variant-numeric:tabular-nums}
  tr:last-child td{border-bottom:0}
- tr:hover td{background:rgba(255,255,255,.03)}
- .type{display:inline-block;padding:1px 8px;border-radius:999px;font-size:.78rem;background:var(--bleu-fond);color:var(--clair)}
- .bon{color:var(--vert)}.moyen{color:var(--ambre)}.long{color:var(--rouge)}
- details{margin-top:16px}
- summary{cursor:pointer;color:var(--clair);min-height:44px;display:flex;align-items:center}
- .limites{margin:0;padding-left:20px;color:var(--doux);font-size:.9rem}
- .limites li{margin:4px 0}
- small.aide{display:block;margin-top:6px;color:var(--discret)}
- td button.petit{min-height:32px;padding:4px 12px;font-size:.85rem}
- #plan h2{margin:0 0 6px;font-size:1.1rem}
- #plan .boutons{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
- #plan ul.envois{margin:0;padding-left:18px}
+ tbody tr:hover td{background:rgba(77,196,255,.05)}
+ .type{display:inline-block;padding:2px var(--sp-2);border-radius:var(--r-xs);font-family:var(--police-titre);font-size:var(--t-meta);font-weight:600;letter-spacing:.03em;background:var(--bleu-fond);border:1px solid var(--bord-actif);color:var(--clair)}
+ .type.type-lf{background:var(--violet-fond);border-color:var(--violet-bord);color:var(--violet)}
+ .bon{color:var(--vert);font-weight:600}.moyen{color:var(--ambre);font-weight:600}.long{color:var(--rouge);font-weight:600}
+ details{margin-top:var(--sp-4);max-width:65ch}
+ summary{cursor:pointer;list-style:none;color:var(--clair);min-height:44px;display:inline-flex;align-items:center;gap:var(--sp-2);font-weight:600}
+ summary::-webkit-details-marker{display:none}
+ summary::after{content:"";width:7px;height:7px;margin-top:-3px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);transition:transform .2s ease-out}
+ details[open]>summary::after{transform:rotate(-135deg);margin-top:3px}
+ .limites{margin:var(--sp-2) 0 0;padding-left:var(--sp-5);color:var(--doux);font-size:var(--t-meta);max-width:65ch}
+ .limites li{margin:var(--sp-1) 0}
+ small.aide{display:block;margin-top:var(--sp-2);color:var(--discret);max-width:65ch}
+ td button.petit{min-height:36px;padding:var(--sp-1) var(--sp-3);font-size:var(--t-meta)}
+ #plan{margin-top:var(--sp-4);padding:var(--sp-4);background:var(--creux);border:1px solid var(--bord-actif);border-radius:var(--rayon);box-shadow:var(--ombre-creux)}
+ #plan h2{margin:0 0 var(--sp-2);font-size:var(--t-h3)}
+ #plan .boutons{display:flex;flex-wrap:wrap;gap:var(--sp-2);margin-top:var(--sp-3)}
+ #plan ul.envois{margin:0;padding-left:var(--sp-4)}
  #plan td{white-space:normal;vertical-align:top}
  #tab td.pl,#tab th:nth-child(2),#tab td:nth-child(2){white-space:normal}
  .etat-prevue{color:var(--clair)}.etat-en_route{color:var(--ambre)}.etat-lancee{color:var(--vert)}.etat-ecartee,.etat-arretee{color:var(--doux)}
  .alerte{color:var(--ambre)}
+ @media(max-width:639px){.rangee .champ{flex:1 1 140px}}
 </style>
 </head>
 <body>
@@ -50,9 +65,9 @@ const page = `<!doctype html>
  <div class="panneau">
   <form id="f" autocomplete="off">
    <div class="rangee">
-    <div class="champ"><label for="tm">Taux métal</label><input id="tm" type="number" min="0.01" max="1000" step="any" required></div>
-    <div class="champ"><label for="tc">Taux cristal</label><input id="tc" type="number" min="0.01" max="1000" step="any" required></div>
-    <div class="champ"><label for="td">Taux deutérium</label><input id="td" type="number" min="0.01" max="1000" step="any" required></div>
+    <div class="champ"><label class="lab-m" for="tm"><!--ICO_METAL-->Taux métal</label><input id="tm" type="number" min="0.01" max="1000" step="any" required></div>
+    <div class="champ"><label class="lab-c" for="tc"><!--ICO_CRISTAL-->Taux cristal</label><input id="tc" type="number" min="0.01" max="1000" step="any" required></div>
+    <div class="champ"><label class="lab-d" for="td"><!--ICO_DEUT-->Taux deutérium</label><input id="td" type="number" min="0.01" max="1000" step="any" required></div>
     <div class="champ"><label for="bx">Autres bonus expéditions (%)</label><input id="bx" type="number" min="0" max="1000" step="any" required></div>
     <div class="champ"><label for="rh">Nouvel essai (heures)</label><input id="rh" type="number" min="0" max="48" step="1" required></div>
     <button id="enreg" type="submit">Enregistrer</button>
@@ -70,7 +85,7 @@ const page = `<!doctype html>
     <select id="fnb"><option value="25">25</option><option value="50" selected>50</option><option value="100">100</option><option value="0">Toutes</option></select></div>
   </div>
   <div id="etat" role="status"></div>
-  <div id="plan" class="panneau" hidden aria-live="polite">
+  <div id="plan" hidden aria-live="polite">
    <h2 id="ptitre"></h2>
    <div id="pmsg"></div>
    <div class="tableau"><table id="ptab">
@@ -140,7 +155,7 @@ function dessiner(){
     const tr = document.createElement('tr');
     cellule(tr, String(i + 1), 'n');
     cellule(tr, x.nom, '', x.note || '');
-    const t = cellule(tr, '', ''); const s = document.createElement('span'); s.className = 'type'; s.textContent = NOMS[x.type] || x.type; t.append(s);
+    const t = cellule(tr, '', ''); const s = document.createElement('span'); s.className = 'type' + (x.type === 'batiment_lf' || x.type === 'tech_lf' ? ' type-lf' : ''); s.textContent = NOMS[x.type] || x.type; t.append(s);
     let pl = x.type === 'plasma' ? 'Tout le compte' : x.concernees + ' sur ' + res.planetes;
     if (x.construction) pl = x.lancable ? pl + ' (' + (x.type === 'plasma' ? 'en cours' : x.construction + ' en construction') + ')' : 'Déjà en construction';
     if (x.devant) pl += ' (' + x.devant + ' déjà plus haut)';
@@ -257,5 +272,11 @@ charger();
 </body>
 </html>`
 
-// pageHTML est la page servie : le modèle avec l'apparence commune.
-var pageHTML = []byte(habillage.Habiller(page, "/construire"))
+// pageHTML est la page servie : le modèle avec l'apparence commune et les icônes de ressources.
+var pageHTML = func() []byte {
+	p := page
+	p = strings.Replace(p, "<!--ICO_METAL-->", habillage.Icone("res-metal", 16), 1)
+	p = strings.Replace(p, "<!--ICO_CRISTAL-->", habillage.Icone("res-cristal", 16), 1)
+	p = strings.Replace(p, "<!--ICO_DEUT-->", habillage.Icone("res-deuterium", 16), 1)
+	return []byte(habillage.Habiller(p, "/construire"))
+}()

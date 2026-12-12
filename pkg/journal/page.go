@@ -11,16 +11,16 @@ const page = `<!doctype html>
 <style>
 /*HABILLAGE_CSS*/
  .cadre{display:flex;flex-direction:column;min-height:calc(100vh - 64px)}
- .barre{display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;margin:0 0 12px;padding:10px 14px;background:var(--carte);border:1px solid var(--bord);border-radius:var(--rayon)}
- .barre label{display:inline-flex;align-items:center;gap:9px;min-height:44px;font-weight:550;font-size:.95rem;cursor:pointer}
+ .barre{display:flex;flex-wrap:wrap;gap:var(--sp-3) var(--sp-5);align-items:center;margin:0 0 var(--sp-3);padding:var(--sp-3) var(--sp-4);background:var(--carte);border:1px solid var(--bord);border-radius:var(--rayon);box-shadow:var(--ombre)}
+ .barre label{display:inline-flex;align-items:center;gap:var(--sp-2);min-height:44px;font-weight:500;font-size:var(--t-corps);cursor:pointer}
  .barre input[type=text]{flex:1 1 220px;width:auto;max-width:360px;margin-left:auto}
- #log{flex:1;min-height:420px;height:calc(100vh - 280px);overflow:auto;background:#070d19;border:1px solid var(--bord);border-radius:var(--rayon);padding:12px 14px;font:13px/1.55 var(--mono);white-space:pre-wrap;word-break:break-word}
- .l{display:block;padding:1px 0}
- .l:hover{background:rgba(255,255,255,.035)}
- .h{color:var(--discret);margin-right:10px}
- .ERRO,.CRIT{color:var(--rouge)}.WARN{color:var(--ambre)}.INFO{color:#79d7ea}.DEBU{color:#c6a0f0}
- #etat{margin-top:10px;font-size:.875rem;color:var(--doux)}
- @media(max-width:560px){.barre input[type=text]{margin-left:0;max-width:none}#log{height:calc(100vh - 360px)}}
+ #log{flex:1;min-height:420px;height:calc(100vh - 280px);overflow:auto;background:var(--creux);border:1px solid var(--bord);border-radius:var(--rayon);box-shadow:var(--ombre-creux);padding:var(--sp-3) var(--sp-4);font-family:var(--mono);font-size:var(--t-meta);line-height:1.55;white-space:pre-wrap;word-break:break-word}
+ .l{display:block;padding:2px var(--sp-1);border-radius:var(--r-xs)}
+ .l:hover{background:rgba(77,196,255,.06)}
+ .h{color:var(--discret);margin-right:var(--sp-3)}
+ .ERRO,.CRIT{color:var(--rouge)}.WARN{color:var(--ambre)}.INFO{color:var(--clair)}.DEBU{color:var(--violet)}
+ #etat{margin-top:var(--sp-3);font-size:var(--t-meta);color:var(--doux)}
+ @media(max-width:639px){.barre input[type=text]{margin-left:0;max-width:none}#log{height:calc(100vh - 360px)}}
 </style>
 </head>
 <body>

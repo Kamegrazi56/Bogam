@@ -239,7 +239,8 @@ func TestReglageAccessibleSansCompte(t *testing.T) {
 	_, e, _ := serveur(t, func(ctx context.Context, c Config) (*wrapper.OGame, error) { return &wrapper.OGame{}, nil })
 	e.GET("/reglage", func(c echo.Context) error { return c.String(200, "reglage") })
 	e.GET("/reglage/api", func(c echo.Context) error { return c.String(200, "{}") })
-	for _, p := range []string{"/reglage", "/reglage/api"} {
+	e.GET("/habillage/polices/test.woff2", func(c echo.Context) error { return c.String(200, "ok") })
+	for _, p := range []string{"/reglage", "/reglage/api", "/habillage/polices/test.woff2"} {
 		if w := appel(e, "GET", p, "", ""); w.Code != 200 {
 			t.Errorf("%s sans compte : attendu 200, reçu %d", p, w.Code)
 		}

@@ -1,0 +1,5 @@
+Polices embarquées localement dans Bogam (fonctionnement 100 % hors ligne) :
+
+- Chakra Petch (600, 700 — latin & latin-ext) — Cadson Demak — SIL Open Font License 1.1
+- IBM Plex Sans (variable 400..700 — latin & latin-ext) — IBM Corp. — SIL Open Font License 1.1
+- JetBrains Mono (variable 400..700 — latin & latin-ext) — JetBrains s.r.o. — SIL Open Font License 1.1

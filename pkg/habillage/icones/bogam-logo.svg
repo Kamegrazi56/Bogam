@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
+  <defs>
+    <linearGradient id="bogam-bg" x1="3" y1="2" x2="21" y2="22" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1868A6"/>
+      <stop offset="100%" stop-color="#0B2239"/>
+    </linearGradient>
+  </defs>
+  <polygon points="12,2 21,7 21,17 12,22 3,17 3,7" fill="url(#bogam-bg)" stroke="#4DC4FF" stroke-width="1.5" stroke-linejoin="miter"/>
+  <polygon points="12,4.5 18.5,8.2 18.5,15.8 12,19.5 5.5,15.8 5.5,8.2" stroke="#4DC4FF" stroke-opacity="0.35" stroke-width="1"/>
+  <path d="M8.5 7.5H13.8L15.8 9.2V10.8L14.2 12L16.2 13.4V15L14.2 16.5H8.5V7.5Z" stroke="#EDF3FA" stroke-width="1.75" stroke-linejoin="miter"/>
+  <line x1="8.5" y1="12" x2="14.2" y2="12" stroke="#4DC4FF" stroke-width="1.75"/>
+  <rect x="11.25" y="1.25" width="1.5" height="2" fill="#4DC4FF"/>
+</svg>
