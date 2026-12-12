@@ -271,12 +271,15 @@ function champ(s, c, v){
 }
 
 
-// ---------- grille « planètes choisies et cases à garder » (ferraillage) ----------
+// ---------- grille « planètes choisies et cases par vaisseau » (ferraillage et vaisseaux) ----------
 function grille(s, c, v){
   const id = idc(s, c), w = el('div', 'champ grille'); w.id = 'w_' + id;
   const h = el('input'); h.type = 'hidden'; h.id = id; h.value = v;
   const E = entete(id, c, el('div', 'lab-titre', c.libelle));
-  const types = s.champs.filter(x => x.cle.indexOf('garder_') === 0).map(x => ({id: x.cle.slice(7), nom: x.libelle.replace(/ à garder$/, '')}));
+  const estCible = s.champs.some(x => x.cle.indexOf('cible_') === 0);
+  const pref = estCible ? 'cible_' : 'garder_';
+  const suf = estCible ? ' à avoir' : ' à garder';
+  const types = s.champs.filter(x => x.cle.indexOf(pref) === 0).map(x => ({id: x.cle.slice(pref.length), nom: x.libelle.endsWith(suf) ? x.libelle.slice(0, -suf.length) : x.libelle}));
   let etat = {};
   try {
     const j = JSON.parse(v || '{}');
@@ -299,7 +302,7 @@ function grille(s, c, v){
   function rendu(){
     liste.textContent = '';
     const ks = Object.keys(etat).sort(ordre);
-    if (!ks.length) liste.append(el('div', 'grille-vide', 'Aucune planète choisie : rien ne sera ferraillé.'));
+    if (!ks.length) liste.append(el('div', 'grille-vide', estCible ? 'Aucune planète choisie : aucun vaisseau ne sera envoyé ni construit.' : 'Aucune planète choisie : rien ne sera ferraillé.'));
     ks.forEach(coord => {
       const carte = el('div', 'grille-planete'), tete = el('div', 'grille-entete');
       tete.append(el('b', '', nomDe(coord) + ' — ' + coord));
@@ -311,7 +314,7 @@ function grille(s, c, v){
       act.append(cp, rt); tete.append(act); carte.append(tete);
       const cases = el('div', 'grille-cases');
       types.forEach(t => {
-        const d = el('div'), l = el('label', '', t.nom + ' à garder'), i = el('input');
+        const d = el('div'), l = el('label', '', t.nom + suf), i = el('input');
         const iid = id + '_' + coord.replace(/:/g, '_') + '_' + t.id; i.id = iid; l.htmlFor = iid;
         i.type = 'text'; i.inputMode = 'numeric'; i.maxLength = 12; i.placeholder = 'vide = jamais touché';
         i.value = etat[coord][t.id] || '';
@@ -779,8 +782,8 @@ function resumeGroupe(s, G){
     const n = champs.filter(c => plein(c) && String(val(c)).trim() !== '0').length;
     return n ? pluriel(n, 'type de vaisseau choisi', 'types de vaisseaux choisis') : 'Aucun vaisseau sélectionné';
   }
-  if (champs.some(c => c.cle.indexOf('garder_') === 0)) {
-    const tp = champs.find(c => c.cle === 'toutes_planetes'), n = champs.filter(c => c.cle.indexOf('garder_') === 0 && plein(c)).length;
+  if (champs.some(c => c.cle.indexOf('garder_') === 0 || c.cle.indexOf('cible_') === 0)) {
+    const tp = champs.find(c => c.cle === 'toutes_planetes'), n = champs.filter(c => (c.cle.indexOf('garder_') === 0 || c.cle.indexOf('cible_') === 0) && plein(c)).length;
     return tp && val(tp) ? 'Toutes les planètes · ' + (n ? pluriel(n, 'type réglé', 'types réglés') : 'aucune case remplie') : 'Mode « toutes les planètes » éteint';
   }
   if (champs.length >= 3 && champs.every(c => c.type === 'entier' && c.min === 0)) {

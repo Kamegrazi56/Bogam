@@ -43,7 +43,7 @@ func presentationPage() presentation {
 		Familles: []famille{
 			{Titre: "Rythme", Cles: []string{"sommeil"}},
 			{Titre: "Développement", Cles: []string{"batiments", "centre_controle", "recherches", "formes_de_vie"}},
-			{Titre: "Flotte et ressources", Cles: []string{"expeditions", "cargos", "ferraillage", "debris", "farm"}},
+			{Titre: "Flotte et ressources", Cles: []string{"expeditions", "cargos", "vaisseaux", "ferraillage", "debris", "farm"}},
 			{Titre: "Protection et exploration", Cles: []string{"banque", "defense", "colonisation", "decouverte"}},
 		},
 		Rubriques: map[string]rubrique{
@@ -127,6 +127,17 @@ func presentationPage() presentation {
 					{Titre: "Deutérium à laisser", Cles: []string{"deut_a_laisser", "deut_lunes_seulement"}},
 					{Titre: "Parcours et exclusions", Cles: []string{"ordre_hasard", "exclure"}},
 					{Titre: "Rythme et emplacements", Cles: []string{"slots_libres", "intervalle_min", "intervalle_max"}},
+				},
+			},
+			"vaisseaux": {
+				Intro:        "Choisissez, par type de vaisseau, le nombre à avoir sur chaque planète.",
+				Risque:       "Vrais vaisseaux déplacés, carburant et ressources dépensés.",
+				Consequences: "Compte les vaisseaux à quai, les flottes en vol rattachées à la planète et le chantier spatial. S'il en manque, le robot envoie d'abord en Stationner les surplus d'une autre planète réglée (carburant consommé), puis construit le reste au chantier (vraies ressources dépensées). Une case vide = ce type n'est jamais touché. Les lunes ne sont jamais touchées. Les heures de sommeil et la pause sont respectées.",
+				Groupes: []groupe{
+					{Titre: "Mode « toutes les planètes » : mêmes cases partout", Note: "Allumez l'interrupteur pour que toutes vos planètes (hors exclusions, jamais les lunes) visent les mêmes nombres. Les cases ci-dessous ne servent que dans ce mode.", Cles: []string{"toutes_planetes", "cible_202", "cible_203", "cible_208", "cible_209", "cible_210", "cible_212", "cible_217", "cible_219", "cible_204", "cible_205", "cible_206", "cible_207", "cible_211", "cible_213", "cible_214", "cible_215", "cible_218"}},
+					{Titre: "Mode « planète par planète »", Note: "Interrupteur « Toutes les planètes » éteint : choisissez vos planètes et remplissez les cases de chacune.", Cles: []string{"par_planete"}},
+					{Titre: "Transferts en Stationner et construction", Cles: []string{"transferer_stationnaire", "construire_manquants", "vitesse", "deut_a_laisser", "max_construire"}},
+					{Titre: "Rythme, emplacements et exclusions", Cles: []string{"slots_libres", "exclure", "intervalle_min", "intervalle_max"}},
 				},
 			},
 			"ferraillage": {
@@ -225,6 +236,7 @@ var correspondanceIcones = map[string]string{
 	"formes_de_vie":   "reg-formes-de-vie",
 	"expeditions":     "reg-expeditions",
 	"cargos":          "reg-cargos",
+	"vaisseaux":       "reg-vaisseaux",
 	"ferraillage":     "reg-ferraillage",
 	"debris":          "reg-debris",
 	"farm":            "reg-farm",

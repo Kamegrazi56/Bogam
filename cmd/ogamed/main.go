@@ -29,6 +29,7 @@ import (
 	"github.com/alaingilbert/ogame/pkg/reglage"
 	"github.com/alaingilbert/ogame/pkg/scanplanetes"
 	"github.com/alaingilbert/ogame/pkg/sommeil"
+	"github.com/alaingilbert/ogame/pkg/vaisseaux"
 	"github.com/alaingilbert/ogame/pkg/wrapper"
 	"github.com/labstack/echo/v4"
 	"github.com/labstack/echo/v4/middleware"
@@ -512,6 +513,17 @@ func start(ctx context.Context, c *cli.Command) error {
 	}, auRepos)
 	ferraillageTache.Routes(e)
 	go ferraillageTache.Lancer(ctx.Done())
+	// Tâche Vaisseaux par planète : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas
+	// allumé ; envoie d'abord les surplus entre planètes en Stationner puis construit les vaisseaux
+	// manquants au chantier spatial (en comptant les flottes en vol et le chantier en cours).
+	vaisseauxTache := vaisseaux.New(reglages, func() vaisseaux.Jeu {
+		if b := comptes.Bot(); b != nil {
+			return vaisseaux.JeuOgame{Bot: b}
+		}
+		return nil
+	}, auRepos)
+	vaisseauxTache.Routes(e)
+	go vaisseauxTache.Lancer(ctx.Done())
 	// Tâche Défense contre les attaques : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas
 	// allumé ; ne lit que la liste des événements, et n'envoie une flotte que si une planète ou lune
 	// de repli est choisie. Elle surveille aussi pendant le sommeil sauf si le réglage dit non.

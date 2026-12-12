@@ -28,14 +28,14 @@ func catalogueTest() []Section {
 
 func TestToutesLesTachesDuCatalogueSontDesactiveesParDefaut(t *testing.T) {
 	r := New(t.TempDir())
-	if len(r.catalogue) != 14 {
+	if len(r.catalogue) != 15 {
 		t.Fatalf("%d sections", len(r.catalogue))
 	}
 	for _, s := range Catalogue() {
 		if r.Actif(s.Cle) {
 			t.Errorf("%s actif par défaut", s.Cle)
 		}
-		if s.Disponible && s.Cle != "sommeil" && s.Cle != "batiments" && s.Cle != "centre_controle" && s.Cle != "recherches" && s.Cle != "formes_de_vie" && s.Cle != "decouverte" && s.Cle != "colonisation" && s.Cle != "farm" && s.Cle != "debris" && s.Cle != "cargos" && s.Cle != "ferraillage" && s.Cle != "expeditions" && s.Cle != "defense" && s.Cle != "banque" {
+		if s.Disponible && s.Cle != "sommeil" && s.Cle != "batiments" && s.Cle != "centre_controle" && s.Cle != "recherches" && s.Cle != "formes_de_vie" && s.Cle != "decouverte" && s.Cle != "colonisation" && s.Cle != "farm" && s.Cle != "debris" && s.Cle != "cargos" && s.Cle != "vaisseaux" && s.Cle != "ferraillage" && s.Cle != "expeditions" && s.Cle != "defense" && s.Cle != "banque" {
 			t.Errorf("%s annoncée disponible alors que rien n'est branché", s.Cle)
 		}
 	}
@@ -376,6 +376,8 @@ func TestChampsPositionDuCatalogue(t *testing.T) {
 		"centre_controle/exclure": PosListePlanetes,
 		"cargos/cible":            PosCelesteCase,
 		"cargos/exclure":          PosListePlanetes,
+		"vaisseaux/par_planete":   PosGrilleVaisseaux,
+		"vaisseaux/exclure":       PosListePlanetes,
 		"ferraillage/par_planete": PosGrilleVaisseaux,
 		"expeditions/origines":    PosCasesDeparts,
 		"recherches/planete":      PosPlanete,
@@ -416,9 +418,33 @@ func TestChampsPositionDuCatalogue(t *testing.T) {
 }
 
 func TestPageProposeLeScan(t *testing.T) {
-	for _, m := range []string{"/reglage/scan", "scan_go", "choixScan", "celeste_case", "liste_celestes", "grille_vaisseaux", "majGrilles", "grille_semaine"} {
+	for _, m := range []string{"/reglage/scan", "scan_go", "choixScan", "celeste_case", "liste_celestes", "grille_vaisseaux", "majGrilles", "grille_semaine", "cible_"} {
 		if !strings.Contains(string(pageHTML), m) {
 			t.Errorf("page sans %q", m)
+		}
+	}
+}
+
+func TestVaisseauxDuCatalogue(t *testing.T) {
+	r := New(t.TempDir())
+	if r.Actif("vaisseaux") || r.Booleen("vaisseaux", "toutes_planetes") || r.Texte("vaisseaux", "cible_203") != "" || r.Texte("vaisseaux", "par_planete") != "" {
+		t.Fatalf("tout doit être éteint et vide par défaut : %+v", r.Valeurs()["vaisseaux"])
+	}
+	if !r.Booleen("vaisseaux", "transferer_stationnaire") || !r.Booleen("vaisseaux", "construire_manquants") ||
+		r.Entier("vaisseaux", "vitesse") != 100 || r.Entier("vaisseaux", "deut_a_laisser") != 0 ||
+		r.Entier("vaisseaux", "max_construire") != 0 || r.Entier("vaisseaux", "slots_libres") != 1 ||
+		r.Entier("vaisseaux", "intervalle_min") != 30 || r.Entier("vaisseaux", "intervalle_max") != 60 {
+		t.Fatalf("valeurs par défaut inattendues : %+v", r.Valeurs()["vaisseaux"])
+	}
+	if err := r.Enregistrer(Valeurs{"vaisseaux": {"actif": true, "toutes_planetes": true, "cible_203": "5000", "vitesse": float64(80)}}); err != nil {
+		t.Fatal(err)
+	}
+	if !r.Actif("vaisseaux") || !r.Booleen("vaisseaux", "toutes_planetes") || r.Texte("vaisseaux", "cible_203") != "5000" || r.Entier("vaisseaux", "vitesse") != 80 {
+		t.Fatalf("valeurs non conservées : %+v", r.Valeurs()["vaisseaux"])
+	}
+	for _, mauvais := range []map[string]any{{"vitesse": float64(5)}, {"vitesse": float64(101)}, {"deut_a_laisser": float64(-1)}, {"max_construire": float64(-1)}, {"slots_libres": float64(21)}, {"intervalle_min": float64(0)}} {
+		if err := r.Enregistrer(Valeurs{"vaisseaux": mauvais}); err == nil {
+			t.Errorf("%v accepté", mauvais)
 		}
 	}
 }
