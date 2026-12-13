@@ -52,8 +52,8 @@ const page = `<!doctype html>
  #plan .boutons{display:flex;flex-wrap:wrap;gap:var(--sp-2);margin-top:var(--sp-3)}
  .pbarre{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2);margin-top:var(--sp-3);font-size:var(--t-meta);color:var(--doux)}
  .pbarre button{min-height:36px;padding:var(--sp-1) var(--sp-3);font-size:var(--t-meta)}
- .pgrille{min-width:980px;font-size:var(--t-meta)}
- .pent,.cible>.ctete{display:grid;grid-template-columns:150px 80px 330px minmax(260px,1fr) 190px;gap:var(--sp-3);align-items:center;padding:var(--sp-3)}
+ .pgrille{min-width:1090px;font-size:var(--t-meta)}
+ .pent,.cible>.ctete{display:grid;grid-template-columns:160px 70px 300px minmax(170px,1fr) 300px;gap:var(--sp-3);align-items:center;padding:var(--sp-3)}
  .pent{background:var(--carte2);color:var(--doux);font-family:var(--police-titre);font-weight:600;letter-spacing:.04em;text-transform:uppercase;border-bottom:1px solid var(--bord)}
  .cible{margin:0;max-width:none;border-bottom:1px solid var(--bord)}
  .cible:last-child{border-bottom:0}
@@ -67,6 +67,8 @@ const page = `<!doctype html>
  .cible svg{flex:none}
  .ico-m{color:var(--res-metal)}.ico-c{color:var(--res-cristal)}.ico-d{color:var(--res-deuterium)}
  .cible .refus{color:var(--rouge);font-weight:600}
+ .cible .etatcol{display:flex;flex-direction:column;gap:var(--sp-1)}
+ .cible .manque{display:flex;flex-wrap:wrap;align-items:center;gap:0 var(--sp-1)}
  .cible .detail{padding:0 var(--sp-3) var(--sp-3) var(--sp-8);overflow-x:auto}
  .cible .detail table{border:1px solid var(--bord);border-radius:var(--rayon-s)}
  .cible .detail th,.cible .detail td{padding:var(--sp-1) var(--sp-3);white-space:nowrap;vertical-align:middle}
@@ -231,6 +233,14 @@ function ressIcones(r){
   return s;
 }
 const ETAT_ENVOI = {parti:'parti', refuse:'refusé'};
+// manques lit, dans un message du plan, ce qui manque (« manque métal 1 000, cristal 2 000 ») ; null si absent.
+function manques(msg){
+  const m = /manque(?:rait)?\s+((?:(?:métal|cristal|deutérium)\s+[\d ]+(?:,\s*)?)+)/.exec(msg || '');
+  if (!m) return null;
+  const r = {Metal:0, Crystal:0, Deuterium:0}, cle = {'métal':'Metal', 'cristal':'Crystal', 'deutérium':'Deuterium'}, re = /(métal|cristal|deutérium)\s+([\d ]+)/g;
+  let x; while ((x = re.exec(m[1]))) r[cle[x[1]]] = parseInt(x[2].replace(/ /g, ''), 10) || 0;
+  return r.Metal || r.Crystal || r.Deuterium ? r : null;
+}
 function tableEnvois(env){
   const wrap = noeud('div', 'detail'), t = noeud('table'), th = noeud('thead'), tr = noeud('tr');
   [['Origine',''],['Métal','n','metal'],['Cristal','n','cristal'],['Deut.','n','deut'],['GT','n'],['Carburant','n'],['Durée','n'],['État','']].forEach(([lib, cl, ic]) => {
@@ -263,7 +273,12 @@ function ligneCible(c){
     if (refus) re.append(noeud('span', 'refus', ' · ' + refus + ' refusé' + (refus > 1 ? 's' : '')));
   } else re.textContent = c.etat === 'ecartee' || c.etat === 'attente' ? '–' : 'aucun';
   tete.append(re);
-  tete.append(noeud('span', 'etat-' + c.etat, (ETATS[c.etat] || c.etat) + (c.message ? ' : ' + c.message : '')));
+  const manq = (c.etat === 'attente' || c.etat === 'en_route') ? manques(c.message) : null;
+  if (manq) {
+    const et = noeud('span', 'etat-' + c.etat, (ETATS[c.etat] || c.etat) + ' · manque'); et.title = c.message;
+    const mq = noeud('span', 'manque'); mq.append(ressIcones(manq));
+    const bloc = noeud('span', 'etatcol'); bloc.append(et, mq); tete.append(bloc);
+  } else tete.append(noeud('span', 'etat-' + c.etat, (ETATS[c.etat] || c.etat) + (c.message ? ' : ' + c.message : '')));
   d.append(tete);
   if (env.length) {
     d.append(tableEnvois(env));
