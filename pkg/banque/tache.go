@@ -1,6 +1,7 @@
 package banque
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -54,17 +55,19 @@ type Etat struct {
 	TransportsPlanete []Vol
 }
 
-// Jeu : ce que la tâche fait dans le jeu. Seul Envoyer agit (une flotte part).
+// Jeu : ce que la tâche fait dans le jeu. Seul EnvoyerTout agit (une flotte part).
 type Jeu interface {
 	Lunes() ([]Cible, error)
 	Etat() (Etat, error)
-	Inventaire(c Cible, types []ogame.ID) (Inventaire, error)
+	// Vaisseaux lit les vaisseaux des types cochés posés sur une lune (sans lire les ressources).
+	Vaisseaux(c Cible, types []ogame.ID) (ogame.ShipsInfos, error)
 	// HeureServeur donne l'heure du serveur de jeu (lecture seule) : le planning s'y règle.
 	HeureServeur() (time.Time, error)
-	// Vol : durée et carburant du vol (aucune action dans le jeu).
-	Vol(c Cible, dest ogame.Coordinate, ships ogame.ShipsInfos, vitesse ogame.Speed) (time.Duration, int64)
-	// Envoyer envoie la flotte « Stationner » vers dest, avec la charge donnée.
-	Envoyer(c Cible, dest ogame.Coordinate, ships ogame.ShipsInfos, vitesse ogame.Speed, charge ogame.Resources) error
+	// Vols : durée et carburant estimés pour toutes les vitesses vers une lune (aucune action dans le jeu).
+	Vols(c Cible, dest ogame.Coordinate, ships ogame.ShipsInfos) []Option
+	// EnvoyerTout envoie la flotte « Stationner » vers dest à la vitesse choisie, en lisant les
+	// ressources de la lune au moment de l'envoi (« Tout emporter »), et renvoie la charge embarquée.
+	EnvoyerTout(c Cible, dest ogame.Coordinate, ships ogame.ShipsInfos, vitesse ogame.Speed) (ogame.Resources, error)
 }
 
 const (
@@ -281,12 +284,11 @@ func (t *Tache) passe(jeu Jeu, lunes []ogame.Coordinate, types []ogame.ID, sem s
 		if t.arret() {
 			return attenteErr, "Arrêt demandé pendant le passage."
 		}
-		inv, err := jeu.Inventaire(c, types)
+		flotte, err := jeu.Vaisseaux(c, types)
 		if err != nil {
 			t.erreur("inventaire"+c.String(), "Banque : "+c.String()+" illisible ("+err.Error()+").")
 			continue
 		}
-		flotte := inv.Vaisseaux
 		if NombreVaisseaux(flotte) == 0 {
 			continue
 		}
@@ -305,40 +307,59 @@ func (t *Tache) passe(jeu Jeu, lunes []ogame.Coordinate, types []ogame.ID, sem s
 		if v, ok := t.venue[c.Coord]; ok {
 			venue = &v
 		}
-		options, charges, raison := t.options(jeu, c, coords, flotte, inv)
+		// Destination et vitesse d'abord : les ressources ne sont lues qu'ensuite, en direct au moment de l'envoi.
+		options := t.options(jeu, c, coords, flotte)
 		if len(options) == 0 {
-			t.erreur("charge"+c.String(), "Banque : envoi depuis "+c.String()+" impossible : "+raison+".")
+			t.erreur("charge"+c.String(), "Banque : envoi depuis "+c.String()+" impossible : aucune autre lune dans le trajet.")
 			continue
 		}
-		choix, ok := ChoisirVol(options, maintenant, sem, venue, t.tirer)
-		if !ok {
-			// Aucune durée ne tombe dans une heure autorisée : on cherche le prochain créneau.
-			depart, o, arrivee, trouve := ProchainDepart(options, maintenant, sem)
-			if !trouve {
-				t.erreur("creneau"+c.String(), "Banque : aucun créneau du planning dans les 8 jours pour la flotte posée sur "+c.String()+".")
-				continue
-			}
-			attente := depart.Sub(maintenant) + time.Duration(t.tirer(6))*time.Second
-			msg := fmt.Sprintf("Aucun vol depuis %s n'arrive dans une heure autorisée maintenant : prochain départ possible à %s (vers %s, vitesse %d %%, arrivée à %s, heure du serveur).",
-				c, depart.Format("15:04"), texteLune(o.Destination), int(o.Vitesse)*10, arrivee.Format("15:04"))
-			t.erreur("creneau"+c.String(), "Banque : "+msg)
-			attendre(attente, msg)
-			continue
-		}
-		dest, vitesse, duree, charge := choix.Destination, choix.Vitesse, choix.Duree, charges[choix]
-		if err := jeu.Envoyer(c, dest, flotte, vitesse, charge); err != nil {
-			refus++
-			t.erreur("envoi"+c.String(), fmt.Sprintf("Banque : envoi depuis %s vers [%d:%d:%d] refusé (%v).", c, dest.Galaxy, dest.System, dest.Position, err))
-			if refus >= maxRefus {
+		restantes := options
+		var envoye bool
+		var dernierErrDeut error
+		for essai := 0; essai < maxRefus; essai++ {
+			choix, ok := ChoisirVol(restantes, maintenant, sem, venue, t.tirer)
+			if !ok {
+				if dernierErrDeut == nil {
+					// Aucune durée ne tombe dans une heure autorisée : on cherche le prochain créneau.
+					depart, o, arrivee, trouve := ProchainDepart(options, maintenant, sem)
+					if !trouve {
+						t.erreur("creneau"+c.String(), "Banque : aucun créneau du planning dans les 8 jours pour la flotte posée sur "+c.String()+".")
+						break
+					}
+					attente := depart.Sub(maintenant) + time.Duration(t.tirer(6))*time.Second
+					msg := fmt.Sprintf("Aucun vol depuis %s n'arrive dans une heure autorisée maintenant : prochain départ possible à %s (vers %s, vitesse %d %%, arrivée à %s, heure du serveur).",
+						c, depart.Format("15:04"), texteLune(o.Destination), int(o.Vitesse)*10, arrivee.Format("15:04"))
+					t.erreur("creneau"+c.String(), "Banque : "+msg)
+					attendre(attente, msg)
+				}
 				break
 			}
-			continue
+			dest, vitesse, duree := choix.Destination, choix.Vitesse, choix.Duree
+			charge, err := jeu.EnvoyerTout(c, dest, flotte, vitesse)
+			if err != nil {
+				if errors.Is(err, ogame.ErrNotEnoughDeuterium) {
+					dernierErrDeut = err
+					restantes = exclurePlusGourmands(restantes, choix)
+					continue
+				}
+				refus++
+				t.erreur("envoi"+c.String(), fmt.Sprintf("Banque : envoi depuis %s vers [%d:%d:%d] refusé (%v).", c, dest.Galaxy, dest.System, dest.Position, err))
+				break
+			}
+			places--
+			envois++
+			envoye = true
+			t.venue[dest] = c.Coord
+			log.Printf("Banque : %d vaisseau(x) envoyé(s) de %s vers %s (Stationner, vitesse %d %%, durée %s, arrivée à %s heure du serveur) avec %s.",
+				NombreVaisseaux(flotte), c, texteLune(dest), int(vitesse)*10, arrondi(duree), maintenant.Add(duree).Format("15:04"), charge)
+			break
 		}
-		places--
-		envois++
-		t.venue[dest] = c.Coord
-		log.Printf("Banque : %d vaisseau(x) envoyé(s) de %s vers %s (Stationner, vitesse %d %%, durée %s, arrivée à %s heure du serveur) avec %s.",
-			NombreVaisseaux(flotte), c, texteLune(dest), int(vitesse)*10, arrondi(duree), maintenant.Add(duree).Format("15:04"), charge)
+		if !envoye && dernierErrDeut != nil {
+			t.erreur("charge"+c.String(), "Banque : envoi depuis "+c.String()+" impossible : "+dernierErrDeut.Error()+".")
+		}
+		if refus >= maxRefus {
+			break
+		}
 	}
 	t.mu.Lock()
 	t.envois += envois
@@ -363,30 +384,33 @@ func (t *Tache) passe(jeu Jeu, lunes []ogame.Coordinate, types []ogame.ID, sem s
 	return t.controle(), "Aucune banque en vol ni posée sur les lunes choisies."
 }
 
-// options calcule, pour chaque autre lune du trajet et chaque vitesse, la durée du vol, le carburant et
-// la charge emportée (aucune action dans le jeu). Les vols impossibles (pas assez de deutérium pour le
-// carburant) sont écartés ; raison dit pourquoi quand il n'en reste aucun.
-func (t *Tache) options(jeu Jeu, c Cible, coords []ogame.Coordinate, flotte ogame.ShipsInfos, inv Inventaire) ([]Option, map[Option]ogame.Resources, string) {
+// options calcule, pour chaque autre lune du trajet et chaque vitesse, la durée et le carburant
+// estimés (aucune lecture de ressources ni action dans le jeu).
+func (t *Tache) options(jeu Jeu, c Cible, coords []ogame.Coordinate, flotte ogame.ShipsInfos) []Option {
 	var options []Option
-	charges := map[Option]ogame.Resources{}
-	raison := "aucune autre lune dans le trajet"
 	for _, dest := range coords {
 		if MemeLune(dest, c.Coord) {
 			continue
 		}
-		for _, v := range Vitesses() {
-			duree, carburant := jeu.Vol(c, dest, flotte, v)
-			charge, ok, r := Charge(inv.Ressources, inv.Capacite, carburant)
-			if !ok {
-				raison = r
-				continue
-			}
-			o := Option{Destination: dest, Vitesse: v, Duree: duree, Carburant: carburant}
-			options = append(options, o)
-			charges[o] = charge
-		}
+		options = append(options, jeu.Vols(c, dest, flotte)...)
 	}
-	return options, charges, raison
+	return options
+}
+
+// exclurePlusGourmands écarte le vol refusé par manque de deutérium ainsi que tout vol au moins aussi
+// gourmand en carburant (ou plus rapide vers la même lune).
+func exclurePlusGourmands(options []Option, refuse Option) []Option {
+	var out []Option
+	for _, o := range options {
+		if MemeLune(o.Destination, refuse.Destination) && o.Vitesse >= refuse.Vitesse {
+			continue
+		}
+		if refuse.Carburant > 0 && o.Carburant >= refuse.Carburant {
+			continue
+		}
+		out = append(out, o)
+	}
+	return out
 }
 
 // rapatriement donne, parmi les transports de ressources en route vers la lune, le temps avant l'arrivée

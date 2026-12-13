@@ -31,40 +31,64 @@ type envoi struct {
 
 // jeuFaux : aucune requête réelle ; compte les lectures et les envois demandés.
 type jeuFaux struct {
-	lunes     []Cible
-	etat      Etat
-	inv       map[ogame.CelestialID]Inventaire
-	carburant int64
-	duree     func(dest ogame.Coordinate, v ogame.Speed) time.Duration // durée du vol (2 h par défaut)
-	heure     time.Time                                                // heure du serveur
-	heureErr  error
-	refuser   bool
-	envois    []envoi
-	lectures  int // lectures de lunes (Inventaire)
-	etats     int
+	lunes         []Cible
+	etat          Etat
+	inv           map[ogame.CelestialID]Inventaire
+	carburant     int64
+	carburantVol  func(dest ogame.Coordinate, v ogame.Speed) int64 // si nil : utilise carburant
+	duree         func(dest ogame.Coordinate, v ogame.Speed) time.Duration
+	avantEnvoi    func(c Cible, dest ogame.Coordinate, v ogame.Speed) // exécuté juste avant la lecture live des ressources
+	heure         time.Time                                           // heure du serveur
+	heureErr      error
+	refuser       bool
+	envois        []envoi
+	lectures      int // lectures de vaisseaux sur les lunes (Vaisseaux)
+	lecturesRes   int // lectures de ressources (uniquement dans EnvoyerTout)
+	appelsVols    int // nombre d'appels à Vols (doit être 1 par lune destination, pas 10)
+	etats         int
 }
 
 func (j *jeuFaux) Lunes() ([]Cible, error) { return append([]Cible{}, j.lunes...), nil }
 func (j *jeuFaux) Etat() (Etat, error)     { j.etats++; return j.etat, nil }
-func (j *jeuFaux) Inventaire(c Cible, types []ogame.ID) (Inventaire, error) {
+func (j *jeuFaux) Vaisseaux(c Cible, types []ogame.ID) (ogame.ShipsInfos, error) {
 	j.lectures++
-	inv := j.inv[c.ID]
-	inv.Vaisseaux = Flotte(inv.Vaisseaux, types) // comme le vrai jeu : seuls les types cochés
-	return inv, nil
+	return Flotte(j.inv[c.ID].Vaisseaux, types), nil
 }
-func (j *jeuFaux) Vol(_ Cible, dest ogame.Coordinate, _ ogame.ShipsInfos, v ogame.Speed) (time.Duration, int64) {
-	if j.duree != nil {
-		return j.duree(dest, v), j.carburant
+func (j *jeuFaux) fuelPour(dest ogame.Coordinate, v ogame.Speed) int64 {
+	if j.carburantVol != nil {
+		return j.carburantVol(dest, v)
 	}
-	return 2 * time.Hour, j.carburant
+	return j.carburant
+}
+func (j *jeuFaux) Vols(_ Cible, dest ogame.Coordinate, _ ogame.ShipsInfos) []Option {
+	j.appelsVols++
+	out := make([]Option, 0, len(Vitesses()))
+	for _, v := range Vitesses() {
+		d := 2 * time.Hour
+		if j.duree != nil {
+			d = j.duree(dest, v)
+		}
+		out = append(out, Option{Destination: dest, Vitesse: v, Duree: d, Carburant: j.fuelPour(dest, v)})
+	}
+	return out
 }
 func (j *jeuFaux) HeureServeur() (time.Time, error) { return j.heure, j.heureErr }
-func (j *jeuFaux) Envoyer(c Cible, dest ogame.Coordinate, f ogame.ShipsInfos, v ogame.Speed, charge ogame.Resources) error {
-	if j.refuser {
-		return errors.New("refusé")
+func (j *jeuFaux) EnvoyerTout(c Cible, dest ogame.Coordinate, f ogame.ShipsInfos, v ogame.Speed) (ogame.Resources, error) {
+	if j.avantEnvoi != nil {
+		j.avantEnvoi(c, dest, v)
 	}
+	j.lecturesRes++
+	if j.refuser {
+		return ogame.Resources{}, errors.New("refusé")
+	}
+	inv := j.inv[c.ID]
+	fuel := j.fuelPour(dest, v)
+	if inv.Ressources.Deuterium < fuel {
+		return ogame.Resources{}, ogame.ErrNotEnoughDeuterium
+	}
+	charge, _, _ := Charge(inv.Ressources, inv.Capacite, fuel)
 	j.envois = append(j.envois, envoi{c, dest, f, v, charge})
-	return nil
+	return charge, nil
 }
 
 func cible(id int, s int64) Cible { return Cible{ID: ogame.CelestialID(id), Coord: lune(3, s, 8)} }
@@ -424,5 +448,76 @@ func TestLuneInconnueDuRobot(t *testing.T) {
 	tache.Controler()
 	if len(j.envois) != 0 || j.lectures != 0 {
 		t.Fatal("la tâche a agi avec moins de deux lunes connues")
+	}
+}
+
+// Les ressources ne sont lues qu'APRÈS le choix de destination et de vitesse, en direct au moment
+// de l'envoi : des ressources arrivées juste avant le départ sont bien emportées, et le carburant
+// exact de la vitesse choisie est retiré.
+func TestRessourcesLuesApresChoixDestinationEtVitesse(t *testing.T) {
+	tache, _, j := nouveau()
+	j.carburantVol = func(_ ogame.Coordinate, v ogame.Speed) int64 {
+		return int64(v) * 10_000 // 10 % -> 10 000, 100 % -> 100 000
+	}
+	// Au moment de l'envoi (après le choix destination + vitesse), un rapatriement vient d'ajouter des ressources.
+	j.avantEnvoi = func(c Cible, _ ogame.Coordinate, _ ogame.Speed) {
+		inv := j.inv[c.ID]
+		inv.Ressources.Metal += 500_000
+		inv.Ressources.Crystal += 250_000
+		inv.Ressources.Deuterium += 100_000
+		j.inv[c.ID] = inv
+	}
+	tache.Controler()
+	if len(j.envois) != 1 {
+		t.Fatalf("envois : %+v", j.envois)
+	}
+	if j.lecturesRes != 1 {
+		t.Errorf("lecturesRes = %d, attendu 1 (uniquement au moment de l'envoi)", j.lecturesRes)
+	}
+	// 3 lunes choisies -> 2 autres lunes -> exactement 2 appels Vols (1 par lune, pas 20).
+	if j.appelsVols != 2 {
+		t.Errorf("appelsVols = %d, attendu 2", j.appelsVols)
+	}
+	// Vitesse choisie = 10 % (carburant = 10 000) ; toutes les ressources à jour partent moins 10 000 deut.
+	attendu := ogame.Resources{Metal: 4_500_000, Crystal: 2_250_000, Deuterium: 1_090_000}
+	if j.envois[0].charge != attendu {
+		t.Errorf("charge = %+v, attendu %+v", j.envois[0].charge, attendu)
+	}
+}
+
+// Quand aucun créneau n'est ouvert maintenant, le robot attend sans même lire les ressources.
+func TestAucuneLectureRessourcesSiHorsCreneau(t *testing.T) {
+	tache, p, j := nouveau()
+	p.textes[CleSemaine] = planningJour("18:00", "20:00")
+	tache.Controler()
+	if len(j.envois) != 0 || j.lecturesRes != 0 {
+		t.Fatalf("envois = %d, lecturesRes = %d : aucune ressource ne devait être lue hors créneau", len(j.envois), j.lecturesRes)
+	}
+}
+
+// Si la vitesse tirée consomme plus de deutérium que disponible sur la lune, le robot se replie sur
+// un vol autorisé moins gourmand au lieu d'abandonner.
+func TestRepliSurVitesseMoinsGourmandeSiManqueDeuterium(t *testing.T) {
+	tache, _, j := nouveau()
+	// On tire la dernière option d'abord (vitesse 100 %, la plus gourmande).
+	tache.tirer = func(n int) int { return n - 1 }
+	inv := j.inv[1]
+	inv.Ressources.Deuterium = 50_000
+	j.inv[1] = inv
+	j.carburantVol = func(_ ogame.Coordinate, v ogame.Speed) int64 {
+		if v == ogame.TenPercent {
+			return 10_000 // seule la vitesse 10 % passe avec 50 000 deut
+		}
+		return 200_000
+	}
+	tache.Controler()
+	if len(j.envois) != 1 {
+		t.Fatalf("la banque devait se replier sur la vitesse 10 %% : %+v", j.envois)
+	}
+	if j.envois[0].vitesse != ogame.TenPercent {
+		t.Errorf("vitesse = %v, attendu 10 %%", j.envois[0].vitesse)
+	}
+	if j.envois[0].charge.Deuterium != 40_000 {
+		t.Errorf("deutérium embarqué = %d, attendu 40000", j.envois[0].charge.Deuterium)
 	}
 }

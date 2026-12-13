@@ -3438,11 +3438,14 @@ func (b *OGame) checkTarget(ships ogame.ShipsInfos, where ogame.Coordinate, opts
 	if err := json.Unmarshal(by, &out); err != nil {
 		return out, err
 	}
+	if out.NewAjaxToken != "" {
+		b.cache.token = out.NewAjaxToken
+	}
 	return
 }
 
 func (b *OGame) sendFleet(celestialID ogame.CelestialID, ships ogame.ShipsInfos, speed ogame.Speed, where ogame.Coordinate,
-	mission ogame.MissionID, resources ogame.Resources, holdingTime, unionID int64, ensure bool) (ogame.Fleet, error) {
+	mission ogame.MissionID, resources ogame.Resources, holdingTime, unionID int64, ensure, allResources bool) (ogame.Fleet, error) {
 	zeroFleet := ogame.MakeFleet()
 
 	// Get existing fleet, so we can ensure new fleet ID is greater
@@ -3572,22 +3575,76 @@ func (b *OGame) sendFleet(celestialID ogame.CelestialID, ships ogame.ShipsInfos,
 		return zeroFleet, errors.New("target is not ok")
 	}
 
-	lfBonuses, err := b.getCachedLfBonuses()
-	if err != nil {
-		return zeroFleet, err
+	if checkRes.NewAjaxToken != "" {
+		b.cache.token = checkRes.NewAjaxToken
 	}
+
 	serverData := b.getServerData()
-	multiplier := float64(serverData.CargoHyperspaceTechMultiplier) / 100.0
-	cargo := ships.Cargo(b.getCachedResearch(), lfBonuses, b.cache.characterClass, multiplier, b.server.OGameSettings().ProbeRaidsEnabled())
 	newResources := ogame.Resources{}
-	if resources.Total() > cargo {
-		newResources.Deuterium = utils.Clamp(resources.Deuterium, 0, cargo)
-		cargo -= newResources.Deuterium
-		newResources.Crystal = utils.Clamp(resources.Crystal, 0, cargo)
-		cargo -= newResources.Crystal
-		newResources.Metal = utils.Clamp(resources.Metal, 0, cargo)
+	if allResources {
+		pageData := parseFleetDispatchPage(pageHTML)
+		liveRes := pageData.Resources
+		if !pageData.HasResources {
+			if extracted, err := b.extractor.ExtractResources(pageHTML); err == nil {
+				liveRes = extracted
+			} else if fetched, err := b.getResources(celestialID); err == nil {
+				liveRes = fetched
+			} else {
+				return zeroFleet, err
+			}
+		}
+		origin := pageData.CurrentPlanet
+		if !pageData.HasCurrentPlanet {
+			for _, c := range myCelestials {
+				if c.GetID() == celestialID {
+					origin = c.GetCoordinate()
+					break
+				}
+			}
+		}
+		var systemsSkip int64
+		if serverData.FleetIgnoreEmptySystems {
+			systemsSkip += checkRes.EmptySystems
+		}
+		if serverData.FleetIgnoreInactiveSystems {
+			systemsSkip += checkRes.InactiveSystems
+		}
+		cargo, fuel, ok := calcFleetDispatchCargoAndFuel(pageData, origin, where, speed, ships, mission, holdingTime, systemsSkip, serverData)
+		if !ok {
+			lfBonuses, err := b.getCachedLfBonuses()
+			if err != nil {
+				return zeroFleet, err
+			}
+			allianceClass, _ := b.getCachedAllianceClass()
+			researches := b.getCachedResearch()
+			_, fuel = CalcFlightTime(origin, where, serverData.Galaxies, serverData.Systems, serverData.DonutGalaxy,
+				serverData.DonutSystem, serverData.GlobalDeuteriumSaveFactor, float64(speed)/10,
+				GetFleetSpeedForMission(serverData, mission), ships, researches, lfBonuses,
+				b.cache.characterClass, allianceClass, systemsSkip, holdingTime)
+			multiplier := float64(serverData.CargoHyperspaceTechMultiplier) / 100.0
+			cargo = ships.Cargo(researches, lfBonuses, b.cache.characterClass, multiplier, b.server.OGameSettings().ProbeRaidsEnabled())
+		}
+		var loadErr error
+		newResources, loadErr = computeAllResourcesLoad(liveRes, cargo, fuel)
+		if loadErr != nil {
+			return zeroFleet, loadErr
+		}
 	} else {
-		newResources = resources
+		lfBonuses, err := b.getCachedLfBonuses()
+		if err != nil {
+			return zeroFleet, err
+		}
+		multiplier := float64(serverData.CargoHyperspaceTechMultiplier) / 100.0
+		cargo := ships.Cargo(b.getCachedResearch(), lfBonuses, b.cache.characterClass, multiplier, b.server.OGameSettings().ProbeRaidsEnabled())
+		if resources.Total() > cargo {
+			newResources.Deuterium = utils.Clamp(resources.Deuterium, 0, cargo)
+			cargo -= newResources.Deuterium
+			newResources.Crystal = utils.Clamp(resources.Crystal, 0, cargo)
+			cargo -= newResources.Crystal
+			newResources.Metal = utils.Clamp(resources.Metal, 0, cargo)
+		} else {
+			newResources = resources
+		}
 	}
 
 	// Page 3 : select coord, mission, speed
@@ -3657,6 +3714,9 @@ func (b *OGame) sendFleet(celestialID ogame.CelestialID, ships ogame.ShipsInfos,
 		return zeroFleet, err
 	}
 	if maxV, err := getLastFleetFor(fleets, originCoords, where, mission); err == nil && maxV.ID > maxInitialFleetID {
+		if allResources && maxV.Resources.Total() == 0 {
+			maxV.Resources = newResources
+		}
 		return maxV, nil
 	}
 

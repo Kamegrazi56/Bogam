@@ -64,6 +64,7 @@ type Prioritizable interface {
 	Done()
 	FastFlightTime(origin, destination ogame.Coordinate, speed ogame.Speed, ships ogame.ShipsInfos, mission ogame.MissionID, holdingTime int64) (secs, fuel int64)
 	FlightTime(origin, destination ogame.Coordinate, speed ogame.Speed, ships ogame.ShipsInfos, mission ogame.MissionID, holdingTime int64) (secs, fuel int64)
+	FlightTimeForSpeeds(origin, destination ogame.Coordinate, speeds []ogame.Speed, ships ogame.ShipsInfos, mission ogame.MissionID, holdingTime int64) []FlightEstimate
 	FreeResetTree(planetID ogame.PlanetID, tier int64) error
 	GalaxyInfos(galaxy, system int64, opts ...Option) (ogame.SystemInfos, error)
 	GetActiveItems(ogame.CelestialID) ([]ogame.ActiveItem, error)
@@ -141,6 +142,7 @@ type Prioritizable interface {
 	CancelResearch(ogame.CelestialID) error
 	ConstructionsBeingBuilt(ogame.CelestialID) (ogame.Constructions, error)
 	EnsureFleet(celestialID ogame.CelestialID, ships ogame.ShipsInfos, speed ogame.Speed, where ogame.Coordinate, mission ogame.MissionID, resources ogame.Resources, holdingTime, unionID int64) (ogame.Fleet, error)
+	EnsureFleetAllResources(celestialID ogame.CelestialID, ships ogame.ShipsInfos, speed ogame.Speed, where ogame.Coordinate, mission ogame.MissionID, holdingTime, unionID int64) (ogame.Fleet, error)
 	FastMiniFleetSpy(coordinate ogame.Coordinate, nbShips int64, opts ...Option) (ogame.MinifleetResponse, error)
 	GetDefense(ogame.CelestialID, ...Option) (ogame.DefensesInfos, error)
 	GetFacilities(ogame.CelestialID, ...Option) (ogame.Facilities, error)

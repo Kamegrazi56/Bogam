@@ -47,43 +47,42 @@ func (j JeuOgame) Etat() (Etat, error) {
 	return e, nil
 }
 
-// Inventaire lit les vaisseaux d'une lune (lecture seule) : seuls ceux des types cochés sont gardés,
-// avec leur capacité de chargement et les ressources de la lune.
-func (j JeuOgame) Inventaire(c Cible, types []ogame.ID) (Inventaire, error) {
-	var inv Inventaire
+// Vaisseaux lit les vaisseaux des types cochés posés sur une lune (lecture seule, sans lire les
+// ressources : elles sont lues en direct au moment de l'envoi après le choix de destination et vitesse).
+func (j JeuOgame) Vaisseaux(c Cible, types []ogame.ID) (ogame.ShipsInfos, error) {
 	ships, err := j.Bot.GetShips(c.ID)
 	if err != nil {
-		return inv, err
+		return ogame.ShipsInfos{}, err
 	}
-	inv.Vaisseaux = Flotte(ships, types)
-	if inv.Ressources, err = j.Bot.GetResources(c.ID); err != nil {
-		return inv, err
+	return Flotte(ships, types), nil
+}
+
+// Vols calcule la durée et le carburant estimés pour toutes les vitesses vers une lune (au plus une
+// vérification de cible par lune, aucune action dans le jeu).
+func (j JeuOgame) Vols(c Cible, dest ogame.Coordinate, ships ogame.ShipsInfos) []Option {
+	estimes := j.Bot.FlightTimeForSpeeds(c.Coord, dest, Vitesses(), ships, Mission, 0)
+	out := make([]Option, 0, len(estimes))
+	for _, e := range estimes {
+		out = append(out, Option{
+			Destination: dest,
+			Vitesse:     e.Speed,
+			Duree:       time.Duration(e.Secs) * time.Second,
+			Carburant:   e.Fuel,
+		})
 	}
-	if NombreVaisseaux(inv.Vaisseaux) == 0 {
-		return inv, nil
-	}
-	techs, err := j.Bot.GetResearch()
+	return out
+}
+
+// EnvoyerTout envoie la flotte « Stationner » vers dest à la vitesse choisie, en lisant en direct
+// les ressources et données exactes de la page Flotte d'OGame (« Tout emporter »). C'est le seul
+// appel qui agit dans le jeu. EnsureFleetAllResources refuse l'envoi si les vaisseaux ne sont pas
+// tous là ou s'il manque du deutérium.
+func (j JeuOgame) EnvoyerTout(c Cible, dest ogame.Coordinate, ships ogame.ShipsInfos, vitesse ogame.Speed) (ogame.Resources, error) {
+	fleet, err := j.Bot.EnsureFleetAllResources(c.ID, ships, vitesse, dest, Mission, 0, 0)
 	if err != nil {
-		return inv, err
+		return ogame.Resources{}, err
 	}
-	bonuses, _ := j.Bot.GetCachedLfBonuses()
-	multiplier := float64(j.Bot.GetServerData().CargoHyperspaceTechMultiplier) / 100
-	probeRaids := j.Bot.GetServer().OGameSettings().ProbeRaidsEnabled()
-	inv.Capacite = inv.Vaisseaux.Cargo(techs, bonuses, j.Bot.CharacterClass(), multiplier, probeRaids)
-	return inv, nil
-}
-
-// Vol calcule la durée et le carburant du vol (aucune action dans le jeu).
-func (j JeuOgame) Vol(c Cible, dest ogame.Coordinate, ships ogame.ShipsInfos, vitesse ogame.Speed) (time.Duration, int64) {
-	secs, fuel := j.Bot.FlightTime(c.Coord, dest, vitesse, ships, Mission, 0)
-	return time.Duration(secs) * time.Second, fuel
-}
-
-// Envoyer envoie la flotte « Stationner » vers dest : c'est le seul appel qui agit dans le jeu.
-// EnsureFleet refuse l'envoi si les vaisseaux ne sont pas tous là.
-func (j JeuOgame) Envoyer(c Cible, dest ogame.Coordinate, ships ogame.ShipsInfos, vitesse ogame.Speed, charge ogame.Resources) error {
-	_, err := j.Bot.EnsureFleet(c.ID, ships, vitesse, dest, Mission, charge, 0, 0)
-	return err
+	return fleet.Resources, nil
 }
 
 // HeureServeur donne l'heure du serveur de jeu (lecture seule) : le planning de la banque s'y règle.

@@ -496,7 +496,7 @@ func (b *Prioritize) SendFleet(celestialID ogame.CelestialID, ships ogame.ShipsI
 	mission ogame.MissionID, resources ogame.Resources, holdingTime, unionID int64) (ogame.Fleet, error) {
 	b.begin("SendFleet")
 	defer b.done()
-	return b.bot.sendFleet(celestialID, ships, speed, where, mission, resources, holdingTime, unionID, false)
+	return b.bot.sendFleet(celestialID, ships, speed, where, mission, resources, holdingTime, unionID, false, false)
 }
 
 // FastMiniFleetSpy sends a minifleet spy mission
@@ -539,7 +539,16 @@ func (b *Prioritize) EnsureFleet(celestialID ogame.CelestialID, ships ogame.Ship
 	mission ogame.MissionID, resources ogame.Resources, holdingTime, unionID int64) (ogame.Fleet, error) {
 	b.begin("EnsureFleet")
 	defer b.done()
-	return b.bot.sendFleet(celestialID, ships, speed, where, mission, resources, holdingTime, unionID, true)
+	return b.bot.sendFleet(celestialID, ships, speed, where, mission, resources, holdingTime, unionID, true, false)
+}
+
+// EnsureFleetAllResources sends all requested ships with all available resources computed live on
+// the fleetdispatch page after destination and speed are validated ("Tout emporter").
+func (b *Prioritize) EnsureFleetAllResources(celestialID ogame.CelestialID, ships ogame.ShipsInfos, speed ogame.Speed, where ogame.Coordinate,
+	mission ogame.MissionID, holdingTime, unionID int64) (ogame.Fleet, error) {
+	b.begin("EnsureFleetAllResources")
+	defer b.done()
+	return b.bot.sendFleet(celestialID, ships, speed, where, mission, ogame.Resources{}, holdingTime, unionID, true, true)
 }
 
 // DestroyRockets destroys anti-ballistic & inter-planetary missiles
@@ -663,6 +672,45 @@ func (b *Prioritize) FastFlightTime(origin, destination ogame.Coordinate, speed 
 	return b.flightTime(origin, destination, speed, ships, missionID, holdingTime, false)
 }
 
+// FlightEstimate holds the estimated duration and fuel consumption for one speed.
+type FlightEstimate struct {
+	Speed ogame.Speed
+	Secs  int64
+	Fuel  int64
+}
+
+// FlightTimeForSpeeds calculates flight time and fuel needed for several speeds to the same
+// destination with at most one checkTarget call.
+func (b *Prioritize) FlightTimeForSpeeds(origin, destination ogame.Coordinate, speeds []ogame.Speed, ships ogame.ShipsInfos, missionID ogame.MissionID, holdingTime int64) []FlightEstimate {
+	b.begin("FlightTimeForSpeeds")
+	defer b.done()
+	serverData := b.bot.cache.serverData
+	researches := b.bot.getCachedResearch()
+	lfBonuses, _ := b.bot.getCachedLfBonuses()
+	allianceClass, _ := b.bot.getCachedAllianceClass()
+	var systemsSkip int64
+	fleetIgnoreEmptySystems := serverData.FleetIgnoreEmptySystems
+	fleetIgnoreInactiveSystems := serverData.FleetIgnoreInactiveSystems
+	if fleetIgnoreEmptySystems || fleetIgnoreInactiveSystems {
+		opts := make([]Option, 0)
+		if originCelestial, err := b.bot.GetCachedCelestial(origin); err == nil {
+			opts = append(opts, ChangePlanet(originCelestial.GetID()))
+		}
+		res, _ := b.bot.checkTarget(ships, destination, opts...)
+		systemsSkip += utils.TernaryOrZero(fleetIgnoreEmptySystems, res.EmptySystems)
+		systemsSkip += utils.TernaryOrZero(fleetIgnoreInactiveSystems, res.InactiveSystems)
+	}
+	fleetSpeed := GetFleetSpeedForMission(serverData, missionID)
+	out := make([]FlightEstimate, 0, len(speeds))
+	for _, sp := range speeds {
+		secs, fuel := CalcFlightTime(origin, destination, serverData.Galaxies, serverData.Systems,
+			serverData.DonutGalaxy, serverData.DonutSystem, serverData.GlobalDeuteriumSaveFactor,
+			float64(sp)/10, fleetSpeed, ships, researches, lfBonuses, b.bot.cache.characterClass, allianceClass, systemsSkip, holdingTime)
+		out = append(out, FlightEstimate{Speed: sp, Secs: secs, Fuel: fuel})
+	}
+	return out
+}
+
 func (b *Prioritize) flightTime(origin, destination ogame.Coordinate, speed ogame.Speed, ships ogame.ShipsInfos, missionID ogame.MissionID, holdingTime int64, checkTarget bool) (secs, fuel int64) {
 	serverData := b.bot.cache.serverData
 	researches := b.bot.getCachedResearch()
@@ -672,13 +720,15 @@ func (b *Prioritize) flightTime(origin, destination ogame.Coordinate, speed ogam
 	if checkTarget {
 		fleetIgnoreEmptySystems := serverData.FleetIgnoreEmptySystems
 		fleetIgnoreInactiveSystems := serverData.FleetIgnoreInactiveSystems
-		opts := make([]Option, 0)
-		if originCelestial, err := b.bot.GetCachedCelestial(origin); err == nil {
-			opts = append(opts, ChangePlanet(originCelestial.GetID()))
+		if fleetIgnoreEmptySystems || fleetIgnoreInactiveSystems {
+			opts := make([]Option, 0)
+			if originCelestial, err := b.bot.GetCachedCelestial(origin); err == nil {
+				opts = append(opts, ChangePlanet(originCelestial.GetID()))
+			}
+			res, _ := b.bot.checkTarget(ships, destination, opts...)
+			systemsSkip += utils.TernaryOrZero(fleetIgnoreEmptySystems, res.EmptySystems)
+			systemsSkip += utils.TernaryOrZero(fleetIgnoreInactiveSystems, res.InactiveSystems)
 		}
-		res, _ := b.bot.checkTarget(ships, destination, opts...)
-		systemsSkip += utils.TernaryOrZero(fleetIgnoreEmptySystems, res.EmptySystems)
-		systemsSkip += utils.TernaryOrZero(fleetIgnoreInactiveSystems, res.InactiveSystems)
 	}
 	return CalcFlightTime(origin, destination, serverData.Galaxies, serverData.Systems,
 		serverData.DonutGalaxy, serverData.DonutSystem, serverData.GlobalDeuteriumSaveFactor,

@@ -170,6 +170,12 @@ func TestCharge(t *testing.T) {
 	if !ok || c.Total() != 0 {
 		t.Errorf("sans place : %v %v", c, ok)
 	}
+	// Grands stocks en milliards : la réduction proportionnelle ne doit pas déborder en int64.
+	gros := ogame.Resources{Metal: 10_000_000_000, Crystal: 5_000_000_000, Deuterium: 3_100_000_000}
+	c, ok, _ = Charge(gros, 6_100_000_000, 100_000_000) // place = 6G pour 18G -> un tiers chacun
+	if !ok || c.Metal != 3_333_333_333 || c.Crystal != 1_666_666_666 || c.Deuterium != 1_000_000_000 {
+		t.Errorf("grands stocks : %+v %v", c, ok)
+	}
 }
 
 func TestAttente(t *testing.T) {

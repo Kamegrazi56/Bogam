@@ -43,6 +43,7 @@ package banque
 
 import (
 	"fmt"
+	"math/bits"
 	"math/rand"
 	"strconv"
 	"strings"
@@ -265,12 +266,22 @@ func Charge(res ogame.Resources, capacite, carburant int64) (ogame.Resources, bo
 	total := envoi.Metal + envoi.Crystal + envoi.Deuterium
 	if total > place {
 		envoi = ogame.Resources{ // trop pour la soute : chaque ressource est réduite dans la même proportion
-			Metal:     envoi.Metal * place / total,
-			Crystal:   envoi.Crystal * place / total,
-			Deuterium: envoi.Deuterium * place / total,
+			Metal:     mulDivInt64(envoi.Metal, place, total),
+			Crystal:   mulDivInt64(envoi.Crystal, place, total),
+			Deuterium: mulDivInt64(envoi.Deuterium, place, total),
 		}
 	}
 	return envoi, true, ""
+}
+
+// mulDivInt64 calcule (v * num) / den sans débordement d'entier 64 bits (attend 0 <= num < den et 0 <= v <= den).
+func mulDivInt64(v, num, den int64) int64 {
+	if v <= 0 || num <= 0 || den <= 0 {
+		return 0
+	}
+	hi, lo := bits.Mul64(uint64(v), uint64(num))
+	q, _ := bits.Div64(hi, lo, uint64(den))
+	return int64(q)
 }
 
 // Attente donne le délai avant le prochain passage : entre min et max secondes (tiré au hasard).

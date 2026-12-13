@@ -573,6 +573,13 @@ func (b *OGame) EnsureFleet(celestialID ogame.CelestialID, ships ogame.ShipsInfo
 	return b.WithPriority(taskRunner.Normal).EnsureFleet(celestialID, ships, speed, where, mission, resources, holdingTime, unionID)
 }
 
+// EnsureFleetAllResources sends all the requested ships with all available resources computed live
+// from the fleetdispatch page after destination and speed are validated ("Tout emporter").
+func (b *OGame) EnsureFleetAllResources(celestialID ogame.CelestialID, ships ogame.ShipsInfos, speed ogame.Speed, where ogame.Coordinate,
+	mission ogame.MissionID, holdingTime, unionID int64) (ogame.Fleet, error) {
+	return b.WithPriority(taskRunner.Normal).EnsureFleetAllResources(celestialID, ships, speed, where, mission, holdingTime, unionID)
+}
+
 // FastMiniFleetSpy sends a minifleet spy mission
 func (b *OGame) FastMiniFleetSpy(coordinate ogame.Coordinate, nbShips int64, options ...Option) (ogame.MinifleetResponse, error) {
 	return b.WithPriority(taskRunner.Normal).FastMiniFleetSpy(coordinate, nbShips, options...)
@@ -662,6 +669,12 @@ func (b *OGame) GetResourcesProductionsLight(resBuildings ogame.ResourcesBuildin
 // FlightTime calculate flight time and fuel needed
 func (b *OGame) FlightTime(origin, destination ogame.Coordinate, speed ogame.Speed, ships ogame.ShipsInfos, missionID ogame.MissionID, holdingTime int64) (secs, fuel int64) {
 	return b.WithPriority(taskRunner.Normal).FlightTime(origin, destination, speed, ships, missionID, holdingTime)
+}
+
+// FlightTimeForSpeeds calculates flight time and fuel needed for several speeds to the same
+// destination with at most one checkTarget call.
+func (b *OGame) FlightTimeForSpeeds(origin, destination ogame.Coordinate, speeds []ogame.Speed, ships ogame.ShipsInfos, missionID ogame.MissionID, holdingTime int64) []FlightEstimate {
+	return b.WithPriority(taskRunner.Normal).FlightTimeForSpeeds(origin, destination, speeds, ships, missionID, holdingTime)
 }
 
 // FastFlightTime calculate flight time and fuel needed. Does not call ogame for TargetCheck to get empty/inactive systems
