@@ -38,18 +38,25 @@ const page = `<!doctype html>
  .type{display:inline-block;padding:2px var(--sp-2);border-radius:var(--r-xs);font-family:var(--police-titre);font-size:var(--t-meta);font-weight:600;letter-spacing:.03em;background:var(--bleu-fond);border:1px solid var(--bord-actif);color:var(--clair)}
  .type.type-lf{background:var(--violet-fond);border-color:var(--violet-bord);color:var(--violet)}
  .bon{color:var(--vert);font-weight:600}.moyen{color:var(--ambre);font-weight:600}.long{color:var(--rouge);font-weight:600}
- details{margin-top:var(--sp-4);max-width:65ch}
+ details{margin-top:var(--sp-4);max-width:none}
  summary{cursor:pointer;list-style:none;color:var(--clair);min-height:44px;display:inline-flex;align-items:center;gap:var(--sp-2);font-weight:600}
  summary::-webkit-details-marker{display:none}
  summary::after{content:"";width:7px;height:7px;margin-top:-3px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);transition:transform .2s ease-out}
  details[open]>summary::after{transform:rotate(-135deg);margin-top:3px}
- .limites{margin:var(--sp-2) 0 0;padding-left:var(--sp-5);color:var(--doux);font-size:var(--t-meta);max-width:65ch}
+ .limites{margin:var(--sp-2) 0 0;padding-left:var(--sp-5);color:var(--doux);font-size:var(--t-meta);max-width:none}
  .limites li{margin:var(--sp-1) 0}
- small.aide{display:block;margin-top:var(--sp-2);color:var(--discret);max-width:65ch}
+ small.aide{display:block;margin-top:var(--sp-2);color:var(--discret);max-width:none}
  td button.petit{min-height:36px;padding:var(--sp-1) var(--sp-3);font-size:var(--t-meta)}
  #plan{margin-top:var(--sp-4);padding:var(--sp-4);background:var(--creux);border:1px solid var(--bord-actif);border-radius:var(--rayon);box-shadow:var(--ombre-creux)}
  #plan h2{margin:0 0 var(--sp-2);font-size:var(--t-h3)}
  #plan .boutons{display:flex;flex-wrap:wrap;gap:var(--sp-2);margin-top:var(--sp-3)}
+ .pbilan{display:flex;flex-wrap:wrap;gap:var(--sp-2) var(--sp-6);margin-top:var(--sp-3);padding:var(--sp-3) var(--sp-4);background:var(--carte);border:1px solid var(--bord);border-radius:var(--rayon);font-size:var(--t-meta);color:var(--doux)}
+ .pligne{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-1) var(--sp-3)}
+ .pligne:empty{display:none}
+ .pligne .res{display:inline-flex;align-items:center;gap:var(--sp-1);margin-right:var(--sp-2);font-family:var(--mono);font-variant-numeric:tabular-nums;color:var(--texte)}
+ .pligne svg{flex:none}
+ .aide-dep{margin-top:var(--sp-3)}
+ .aide-dep .risque{color:var(--ambre)}
  .pbarre{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2);margin-top:var(--sp-3);font-size:var(--t-meta);color:var(--doux)}
  .pbarre button{min-height:36px;padding:var(--sp-1) var(--sp-3);font-size:var(--t-meta)}
  .pgrille{min-width:1090px;font-size:var(--t-meta)}
@@ -118,14 +125,25 @@ const page = `<!doctype html>
     <div class="tableau"><div class="pgrille" role="table" aria-label="Plan de construction">
      <div class="pent" role="row"><span>Planète</span><span>Niveau</span><span>Coût</span><span>Envois (grands transporteurs)</span><span>État</span></div>
      <div id="pcorps"></div></div></div>
-   <div id="pquai" class="limites"></div>
-   <div id="ptot" class="limites"></div>
+   <div id="pbilan" class="pbilan" hidden><div id="pquai" class="pligne"></div><div id="ptot" class="pligne"></div></div>
    <div class="boutons">
     <button id="pscan" type="button" hidden>Scanner les ressources</button>
     <button id="parr" type="button" hidden>Arrêter le plan</button>
     <button id="pann" type="button" hidden>Annuler</button>
    </div>
-   <small class="aide">Mines, bâtiments et recherches de forme de vie : chaque planète en dessous du niveau visé monte d'un niveau (son niveau + 1), payée par ses ressources puis par celles des autres planètes, sans réserve. Plasma : une seule recherche, sur une planète. Une planète n'est servie que si tout son coût (et le carburant) est couvert ; sinon rien ne part vers elle : elle reste en attente de ressources, et le robot relit les planètes toutes les X heures (réglage « Nouvel essai ») jusqu'à pouvoir la servir, même après un redémarrage. « Scanner les ressources » fait cette lecture tout de suite (environ une minute) : ce qui peut être payé est envoyé et lancé. Le robot ne demande pas de confirmation ; pendant la lecture des planètes (environ une minute après le clic), « Annuler » empêche tout envoi. Le total à quai compte les planètes, pas les lunes ni les flottes en vol. Tant qu'un plan attend, aucun autre ne peut être lancé : « Arrêter le plan » pour y renoncer. Avant chaque envoi le robot relit le jeu ; il n'agit pas pendant la pause, le sommeil ou une attaque ; la construction n'est lancée qu'à l'arrivée des ressources. Risques : une planète vidée ne peut plus payer les autres tâches, et les ressources en vol sont exposées à une attaque. Les flottes déjà parties ne sont pas rappelées par « Arrêter le plan ».</small>
+   <details class="aide-dep">
+    <summary>Comment fonctionne le plan (et ses risques)</summary>
+    <ul class="limites">
+     <li>Chaque planète en dessous du niveau visé monte d'un niveau (son niveau + 1). Plasma : une seule recherche, sur une planète.</li>
+     <li>Elle est payée par ses ressources, puis par celles des autres planètes, sans réserve.</li>
+     <li>Une planète n'est servie que si tout son coût (et le carburant) est couvert. Sinon rien ne part : elle attend, et le robot relit les planètes toutes les X heures (réglage « Nouvel essai »), même après un redémarrage.</li>
+     <li>« Scanner les ressources » fait cette lecture tout de suite (environ une minute) : ce qui peut être payé est envoyé et lancé, sans confirmation. Pendant la lecture, « Annuler » empêche tout envoi.</li>
+     <li>Le total à quai compte les planètes, pas les lunes ni les flottes en vol.</li>
+     <li>Un seul plan à la fois : « Arrêter le plan » pour y renoncer. Les flottes déjà parties ne sont pas rappelées.</li>
+     <li>Avant chaque envoi le robot relit le jeu ; il n'agit pas pendant la pause, le sommeil ou une attaque. La construction n'est lancée qu'à l'arrivée des ressources.</li>
+     <li class="risque">Risques : une planète vidée ne peut plus payer les autres tâches, et les ressources en vol sont exposées à une attaque.</li>
+    </ul>
+   </details>
   </div>
   <div id="expe" class="limites" hidden></div>
   <div class="tableau"><table id="tab" hidden>
@@ -301,12 +319,20 @@ function dessinerPlan(p){
   const corps = $('pcorps'); corps.textContent = '';
   (p.cibles || []).forEach(c => corps.append(ligneCible(c)));
   const lu = p.dateScan && !p.dateScan.startsWith('0001');
-  $('pquai').textContent = lu ? 'À quai sur toutes les planètes le ' + new Date(p.dateScan).toLocaleString('fr-FR', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}) + ' : ' + ress(p.aQuai) : '';
+  const quai = $('pquai'); quai.textContent = '';
+  if (lu) {
+    quai.append(noeud('span', '', 'À quai sur les planètes le ' + new Date(p.dateScan).toLocaleString('fr-FR', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}) + ' :'), ressIcones(p.aQuai));
+  }
   const attend = p.etape === 'en_cours' && p.prochainEssai && !p.prochainEssai.startsWith('0001');
   $('pscan').hidden = !(p.etape === 'erreur' || attend);
   $('pscan').disabled = !!p.scanEnCours;
   $('pscan').textContent = p.scanEnCours ? 'Scan en cours…' : 'Scanner les ressources';
-  $('ptot').textContent = p.cargos ? 'En tout : ' + p.cargos + ' grand(s) transporteur(s), ' + abr(p.carburant) + ' de deutérium de vol.' : '';
+  const tot = $('ptot'); tot.textContent = '';
+  if (p.cargos) {
+    const de = noeud('span', 'res'); de.innerHTML = iconeRes('deut'); de.append(abr(p.carburant));
+    tot.append(noeud('span', '', 'En tout : ' + nombre(p.cargos) + ' grand' + (p.cargos > 1 ? 's' : '') + ' transporteur' + (p.cargos > 1 ? 's' : '') + ' ·'), de, noeud('span', '', 'de deutérium de vol'));
+  }
+  $('pbilan').hidden = !lu && !p.cargos;
   $('parr').hidden = p.etape !== 'en_cours';
   $('pann').hidden = p.etape === 'en_cours';
   $('pann').textContent = p.etape === 'calcul' ? 'Annuler' : 'Effacer';
