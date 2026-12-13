@@ -161,6 +161,7 @@ var zero, cent = 0, 100
 func batiments() []Champ {
 	un, jour := 1, 1440
 	return []Champ{
+		{Cle: "echange_ressources", Libelle: "Échanger des ressources entre planètes", Aide: "Oui : si une planète n'a pas assez de ressources sur place pour le bâtiment choisi, le robot envoie ce qui manque depuis vos autres planètes par grands transporteurs (minimum 2, mission Transporter), puis lance la construction à l'arrivée. Rien ne part si l'ensemble des planètes ne couvre pas tout le coût (carburant compris), ni pendant la pause, le sommeil ou une attaque. Planètes uniquement : les lunes ne donnent et ne reçoivent jamais de ressources. Coordonné avec l'onglet Construire (la construction payable la plus coûteuse en ressources passe devant). Dépense du carburant et engage de vrais transporteurs.", Type: Booleen, Defaut: false},
 		niveauMax("mine_metal", "Mine de métal"),
 		niveauMax("mine_cristal", "Mine de cristal"),
 		niveauMax("synthetiseur_deuterium", "Synthétiseur de deutérium"),

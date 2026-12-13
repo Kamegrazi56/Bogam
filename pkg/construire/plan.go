@@ -21,8 +21,8 @@ import (
 	"sort"
 	"time"
 
-	"github.com/alaingilbert/ogame/pkg/banque"
 	"github.com/alaingilbert/ogame/pkg/ogame"
+	"github.com/alaingilbert/ogame/pkg/transport"
 )
 
 // Demande est la ligne du classement sur laquelle l'utilisateur a cliqué « Construire ».
@@ -108,9 +108,8 @@ const (
 	EtapeFini     = "fini"
 	EtapeArrete   = "arrete"
 	EtapeCalcul   = "calcul" // lecture des planètes en cours
-	EtapeErreur   = "erreur"
-	MinCargos     = banque.MinCargos
-	maxIterations = 6
+	EtapeErreur = "erreur"
+	MinCargos   = transport.MinCargos
 )
 
 // Envoi est un vol de grands transporteurs d'une planète vers une autre.
@@ -166,86 +165,73 @@ type Plan struct {
 	ScanEnCours bool `json:"scanEnCours"`
 }
 
-func nomCoord(p Planete) string {
-	n := nomPlanete(p)
-	if c := coordTexte(p.Coord); c != "" && c != n {
-		n += " " + c
-	}
-	return n
-}
+func nomCoord(p Planete) string { return transport.NomCoord(versPlaneteTransport(p)) }
 
-func res3(r ogame.Resources) ogame.Resources {
-	return ogame.Resources{Metal: r.Metal, Crystal: r.Crystal, Deuterium: r.Deuterium}
-}
+func res3(r ogame.Resources) ogame.Resources { return transport.Res3(r) }
 
-func min64(a, b int64) int64 {
-	if a < b {
-		return a
-	}
-	return b
-}
+func min64(a, b int64) int64 { return transport.Min64(a, b) }
 
-func positif(r ogame.Resources) bool { return r.Metal > 0 || r.Crystal > 0 || r.Deuterium > 0 }
+func positif(r ogame.Resources) bool { return transport.Positif(r) }
 
-func total3(r ogame.Resources) int64 { return r.Metal + r.Crystal + r.Deuterium }
+func total3(r ogame.Resources) int64 { return transport.Total(r) }
 
 // texteRes écrit des ressources pour un message (seules les non nulles).
-func texteRes(r ogame.Resources) string {
-	s := ""
-	add := func(nom string, v int64) {
-		if v <= 0 {
-			return
-		}
-		if s != "" {
-			s += ", "
-		}
-		s += fmt.Sprintf("%s %s", nom, milliers(v))
-	}
-	add("métal", r.Metal)
-	add("cristal", r.Crystal)
-	add("deutérium", r.Deuterium)
-	if s == "" {
-		return "rien"
-	}
-	return s
+func texteRes(r ogame.Resources) string { return transport.TexteRes(r) }
+
+func milliers(v int64) string { return transport.Milliers(v) }
+
+// manque : ce qui manque à dispo pour couvrir besoin (zéro partout si rien ne manque).
+func manque(besoin, dispo ogame.Resources) ogame.Resources { return transport.Manque(besoin, dispo) }
+
+func versPlaneteTransport(p Planete) transport.Planete {
+	return transport.Planete{ID: p.ID, Nom: p.Nom, Coord: p.Coord}
 }
 
-func milliers(v int64) string {
-	s := fmt.Sprintf("%d", v)
-	neg := false
-	if v < 0 {
-		neg, s = true, s[1:]
-	}
-	out := ""
-	for i, ch := range s {
-		if i > 0 && (len(s)-i)%3 == 0 {
-			out += " "
+func versPlaneteConstruire(p transport.Planete) Planete {
+	return Planete{ID: p.ID, Nom: p.Nom, Coord: p.Coord}
+}
+
+func versDonneursTransport(lus []Lu) []transport.Donneur {
+	out := make([]transport.Donneur, 0, len(lus))
+	for _, l := range lus {
+		if l.Err != nil {
+			continue
 		}
-		out += string(ch)
-	}
-	if neg {
-		out = "-" + out
+		out = append(out, transport.Donneur{
+			Planete:    versPlaneteTransport(l.Planete),
+			Ressources: res3(l.Etat.Ressources),
+			Cargos:     l.Etat.Cargos,
+			CapCargo:   l.Etat.CapCargo,
+		})
 	}
 	return out
 }
 
-// manque : ce qui manque à dispo pour couvrir besoin (zéro partout si rien ne manque).
-func manque(besoin, dispo ogame.Resources) ogame.Resources {
-	var m ogame.Resources
-	if besoin.Metal > dispo.Metal {
-		m.Metal = besoin.Metal - dispo.Metal
+func versEnvoisTransport(envois []Envoi) []transport.Envoi {
+	out := make([]transport.Envoi, 0, len(envois))
+	for _, e := range envois {
+		out = append(out, transport.Envoi{
+			De:        versPlaneteTransport(e.De),
+			Vers:      versPlaneteTransport(e.Vers),
+			DeNom:     e.DeNom,
+			VersNom:   e.VersNom,
+			N:         e.N,
+			Charge:    e.Charge,
+			Carburant: e.Carburant,
+			Duree:     e.Duree,
+		})
 	}
-	if besoin.Crystal > dispo.Crystal {
-		m.Crystal = besoin.Crystal - dispo.Crystal
-	}
-	if besoin.Deuterium > dispo.Deuterium {
-		m.Deuterium = besoin.Deuterium - dispo.Deuterium
-	}
-	return m
+	return out
 }
 
 // Planifier prépare le plan à partir de l'état lu de chaque planète. Rien n'est envoyé.
 func Planifier(dem Demande, lus []Lu, calc Calculs, maintenant time.Time) Plan {
+	return PlanifierAvecCoord(dem, lus, calc, maintenant, nil)
+}
+
+// PlanifierAvecCoord prépare le plan en tenant compte des réservations actives éventuelles du
+// coordinateur partagé avec Bâtiments. Rien n'est envoyé.
+func PlanifierAvecCoord(dem Demande, lus []Lu, calc Calculs, maintenant time.Time, coord *transport.Coordinateur) Plan {
 	plan := Plan{Demande: dem, Date: maintenant, Etape: EtapePret, Cibles: []CiblePlan{}}
 	plan.Lectures = len(lus)
 	plan.noterStock(lus, maintenant)
@@ -262,8 +248,22 @@ func Planifier(dem Demande, lus []Lu, calc Calculs, maintenant time.Time) Plan {
 			plan.Cibles = append(plan.Cibles, cp)
 			continue
 		}
-		libres[l.Planete.ID] = res3(l.Etat.Ressources)
-		cargos[l.Planete.ID] = l.Etat.Cargos
+		if transport.EstLune(l.Planete.Coord) {
+			cp.Message = "lune ignorée : échanges entre planètes uniquement"
+			plan.Cibles = append(plan.Cibles, cp)
+			continue
+		}
+		resLibres := res3(l.Etat.Ressources)
+		cargosLibres := l.Etat.Cargos
+		if coord != nil {
+			resLibres = transport.Deduit(resLibres, coord.RessourcesReservees(l.Planete.ID, ""))
+			cargosLibres -= coord.CargosReserves(l.Planete.ID, "")
+			if cargosLibres < 0 {
+				cargosLibres = 0
+			}
+		}
+		libres[l.Planete.ID] = resLibres
+		cargos[l.Planete.ID] = cargosLibres
 		donneurs = append(donneurs, l)
 		e := l.Etat
 		cp.De, cp.Vers, cp.Cout = e.Niveau, e.Niveau+1, res3(e.Cout)
@@ -379,168 +379,39 @@ func choisirLabo(c []Lu, libres map[ogame.CelestialID]ogame.Resources) ([]Lu, []
 	return []Lu{c[meilleur]}, autres
 }
 
-// servir essaie de couvrir le coût d'une planète : d'abord ses propres ressources, puis des envois des
-// autres planètes. Si tout le coût ne peut pas être couvert, rien n'est réservé et la planète
-// est mise en attente de ressources.
+// servir essaie de couvrir le coût d'une planète via le moteur partagé pkg/transport : d'abord ses
+// propres ressources, puis des envois des autres planètes. Si tout le coût ne peut pas être couvert,
+// rien n'est réservé et la planète est mise en attente de ressources.
 func servir(l Lu, donneurs []Lu, libres map[ogame.CelestialID]ogame.Resources, cargos map[ogame.CelestialID]int64, calc Calculs) CiblePlan {
 	e := l.Etat
 	cp := CiblePlan{Planete: l.Planete, ID: l.Planete.ID, Nom: nomCoord(l.Planete), De: e.Niveau, Vers: e.Niveau + 1, Cout: res3(e.Cout), Etat: CibleAttente}
-	cout := res3(e.Cout)
-	ici := libres[l.Planete.ID]
-	propre := ogame.Resources{Metal: min64(ici.Metal, cout.Metal), Crystal: min64(ici.Crystal, cout.Crystal), Deuterium: min64(ici.Deuterium, cout.Deuterium)}
-	besoin := manque(cout, propre)
-
-	// Contrôle global d'abord : les ressources libres de toutes les planètes couvrent-elles le coût ?
-	var somme ogame.Resources
-	for _, d := range donneurs {
-		r := libres[d.Planete.ID]
-		somme.Metal += r.Metal
-		somme.Crystal += r.Crystal
-		somme.Deuterium += r.Deuterium
-	}
-	if m := manque(cout, somme); positif(m) {
-		cp.Message = "les ressources encore libres de toutes les planètes ne suffisent pas (manque " + texteRes(m) + ")"
+	res := transport.CalculerEnvois(versPlaneteTransport(l.Planete), res3(e.Cout), versDonneursTransport(donneurs), libres, cargos, calc)
+	if !res.Couvert {
+		cp.Message = res.Raison
 		return cp
 	}
-
-	// Copies : rien n'est réservé tant que la planète n'est pas entièrement couverte.
-	lib := map[ogame.CelestialID]ogame.Resources{}
-	for k, v := range libres {
-		lib[k] = v
+	if len(res.Envois) > 0 {
+		cp.Envois = make([]Envoi, 0, len(res.Envois))
+		for _, env := range res.Envois {
+			cp.Envois = append(cp.Envois, Envoi{
+				De:        versPlaneteConstruire(env.De),
+				Vers:      versPlaneteConstruire(env.Vers),
+				DeNom:     env.DeNom,
+				VersNom:   env.VersNom,
+				N:         env.N,
+				Charge:    env.Charge,
+				Carburant: env.Carburant,
+				Duree:     env.Duree,
+				DureeS:    int64(env.Duree / time.Second),
+				Etat:      EnvoiPrevu,
+			})
+		}
 	}
-	car := map[ogame.CelestialID]int64{}
-	for k, v := range cargos {
-		car[k] = v
-	}
-	lib[l.Planete.ID] = ogame.Resources{Metal: ici.Metal - propre.Metal, Crystal: ici.Crystal - propre.Crystal, Deuterium: ici.Deuterium - propre.Deuterium}
-
-	var envois []Envoi
-	raisons := map[string]bool{}
-	for positif(besoin) {
-		// Le donneur qui apporte le plus de ce qui manque (moins de vols).
-		best, bestApport := -1, int64(0)
-		for i, d := range donneurs {
-			if d.Planete.ID == l.Planete.ID {
-				continue
-			}
-			r := lib[d.Planete.ID]
-			a := min64(r.Metal, besoin.Metal) + min64(r.Crystal, besoin.Crystal) + min64(r.Deuterium, besoin.Deuterium)
-			if a > bestApport {
-				best, bestApport = i, a
-			}
-		}
-		if best < 0 {
-			break
-		}
-		d := donneurs[best]
-		env, raison := envoiDepuis(d, l.Planete, lib[d.Planete.ID], car[d.Planete.ID], besoin, calc)
-		if raison != "" {
-			raisons[nomCoord(d.Planete)+" : "+raison] = true
-			// Ce donneur ne peut rien apporter : on le retire pour cette planète.
-			lib[d.Planete.ID] = ogame.Resources{}
-			continue
-		}
-		r := lib[d.Planete.ID]
-		lib[d.Planete.ID] = ogame.Resources{Metal: r.Metal - env.Charge.Metal, Crystal: r.Crystal - env.Charge.Crystal, Deuterium: r.Deuterium - env.Charge.Deuterium - env.Carburant}
-		car[d.Planete.ID] -= env.N
-		besoin = manque(besoin, env.Charge)
-		envois = append(envois, env)
-	}
-	if positif(besoin) {
-		cp.Message = "les ressources existent mais ne peuvent pas toutes être transportées (manque " + texteRes(besoin) + ")"
-		for r := range raisons {
-			cp.Message += " ; " + r
-		}
-		return cp
-	}
-	// Couverte : on réserve pour de bon. Les ressources des donneurs retirés pour cette planète leur
-	// sont rendues (seuls les envois retenus comptent).
-	for _, d := range donneurs {
-		id := d.Planete.ID
-		if id == l.Planete.ID {
-			libres[id] = lib[id]
-			continue
-		}
-		r := libres[id]
-		for _, env := range envois {
-			if env.De.ID == id {
-				r.Metal -= env.Charge.Metal
-				r.Crystal -= env.Charge.Crystal
-				r.Deuterium -= env.Charge.Deuterium + env.Carburant
-				cargos[id] -= env.N
-			}
-		}
-		libres[id] = r
-	}
-	cp.Envois = envois
 	cp.Etat = CiblePrevue
-	if len(envois) == 0 {
+	if len(cp.Envois) == 0 {
 		cp.Message = "payée sur place, aucun envoi"
 	} else {
-		cp.Message = fmt.Sprintf("%d envoi(s), construction lancée à l'arrivée", len(envois))
+		cp.Message = fmt.Sprintf("%d envoi(s), construction lancée à l'arrivée", len(cp.Envois))
 	}
 	return cp
-}
-
-// envoiDepuis calcule un vol du donneur vers la planète : ce qu'il porte (au plus ce qui manque), le
-// nombre de grands transporteurs (au moins MinCargos) et le carburant, pris sur le deutérium du donneur
-// et qui occupe de la place dans la soute. Raison non vide si le donneur ne peut rien envoyer.
-func envoiDepuis(d Lu, vers Planete, libre ogame.Resources, cargos int64, besoin ogame.Resources, calc Calculs) (Envoi, string) {
-	capU := d.Etat.CapCargo
-	if capU <= 0 {
-		return Envoi{}, "capacité d'un grand transporteur inconnue"
-	}
-	if cargos < MinCargos {
-		return Envoi{}, fmt.Sprintf("moins de %d grands transporteurs libres", MinCargos)
-	}
-	prendre := ogame.Resources{Metal: min64(libre.Metal, besoin.Metal), Crystal: min64(libre.Crystal, besoin.Crystal), Deuterium: min64(libre.Deuterium, besoin.Deuterium)}
-	var n, fuel int64
-	for i := 0; i < maxIterations; i++ {
-		// Nombre de cargos pour la charge + le carburant, borné par ceux à quai.
-		besoinN := (total3(prendre) + fuel + capU - 1) / capU
-		if besoinN < MinCargos {
-			besoinN = MinCargos
-		}
-		if besoinN > cargos {
-			besoinN = cargos
-		}
-		n = besoinN
-		fuel = calc.Carburant(d.Planete.Coord, vers.Coord, n)
-		// Le carburant est pris sur le deutérium du donneur.
-		if libre.Deuterium < fuel {
-			return Envoi{}, fmt.Sprintf("pas assez de deutérium pour le vol (%s nécessaire)", milliers(fuel))
-		}
-		if prendre.Deuterium > libre.Deuterium-fuel {
-			prendre.Deuterium = libre.Deuterium - fuel
-		}
-		// La soute : n × capacité − carburant. Trop de charge : on garde dans l'ordre deutérium, cristal, métal.
-		place := n*capU - fuel
-		if place <= 0 {
-			return Envoi{}, "pas de place dans la soute après le carburant"
-		}
-		if total3(prendre) > place && n < cargos {
-			continue // trop de charge : on recalcule avec plus de cargos
-		}
-		break
-	}
-	// Dernier contrôle : jamais plus que la soute (deutérium, puis cristal, puis métal).
-	if place := n*capU - fuel; total3(prendre) > place {
-		if place < 0 {
-			place = 0
-		}
-		reste := place
-		pr := ogame.Resources{}
-		pr.Deuterium = min64(prendre.Deuterium, reste)
-		reste -= pr.Deuterium
-		pr.Crystal = min64(prendre.Crystal, reste)
-		reste -= pr.Crystal
-		pr.Metal = min64(prendre.Metal, reste)
-		prendre = pr
-	}
-	if !positif(prendre) {
-		return Envoi{}, "rien à charger après le carburant"
-	}
-	duree := calc.Duree(d.Planete.Coord, vers.Coord)
-	return Envoi{De: d.Planete, Vers: vers, DeNom: nomCoord(d.Planete), VersNom: nomCoord(vers), N: n, Charge: prendre,
-		Carburant: fuel, Duree: duree, DureeS: int64(duree / time.Second), Etat: EnvoiPrevu}, ""
 }

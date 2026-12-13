@@ -20,10 +20,11 @@ import (
 
 // Section est la clé de la section dans l'onglet Réglage (voir pkg/reglage/catalogue.go).
 const (
-	Section          = "batiments"
-	CleIntervalleMin = "intervalle_min"
-	CleIntervalleMax = "intervalle_max"
-	CleExclure       = "exclure"
+	Section              = "batiments"
+	CleIntervalleMin     = "intervalle_min"
+	CleIntervalleMax     = "intervalle_max"
+	CleExclure           = "exclure"
+	CleEchangeRessources = "echange_ressources"
 )
 
 // Niveau décrit un réglage « niveau maximum » : sa clé dans Réglage, le bâtiment visé,
@@ -83,6 +84,7 @@ func Nom(id ogame.ID) string {
 // Cible est une planète ou une lune du joueur.
 type Cible struct {
 	ID    ogame.CelestialID
+	Nom   string
 	Coord ogame.Coordinate
 	Lune  bool
 }

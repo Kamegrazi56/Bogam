@@ -29,6 +29,7 @@ import (
 	"github.com/alaingilbert/ogame/pkg/reglage"
 	"github.com/alaingilbert/ogame/pkg/scanplanetes"
 	"github.com/alaingilbert/ogame/pkg/sommeil"
+	"github.com/alaingilbert/ogame/pkg/transport"
 	"github.com/alaingilbert/ogame/pkg/vaisseaux"
 	"github.com/alaingilbert/ogame/pkg/wrapper"
 	"github.com/labstack/echo/v4"
@@ -362,6 +363,9 @@ func start(ctx context.Context, c *cli.Command) error {
 	go pauseRobot.Lancer(ctx.Done()) // termine les pauses avec durée
 	pauseRobot.Routes(e)             // bouton On/Off de la barre du haut
 	auRepos := pauseRobot.OuDort(gardien.Dort)
+	// Coordinateur partagé entre Bâtiments et Construire : évite d'utiliser en même temps les mêmes
+	// ressources ou transporteurs et arbitre la priorité (premier payable, puis le plus coûteux).
+	coordTransport := transport.NewCoordinateur()
 	// Tâche Construction des bâtiments : éteinte tant que l'interrupteur de l'onglet Réglage
 	// n'est pas allumé ; ne construit rien pendant le sommeil du robot.
 	constructeur := batiments.New(reglages, func() batiments.Jeu {
@@ -370,6 +374,7 @@ func start(ctx context.Context, c *cli.Command) error {
 		}
 		return nil
 	}, auRepos)
+	constructeur.Coordonner(coordTransport)
 	constructeur.Routes(e)
 	go constructeur.Lancer(ctx.Done())
 	// Tâche Centre de contrôle (Scanner d'IA) : éteinte tant que l'interrupteur de l'onglet Réglage
@@ -404,6 +409,7 @@ func start(ctx context.Context, c *cli.Command) error {
 		}
 		return nil
 	}, auRepos)
+	quoiConstruire.Coordonner(coordTransport)
 	// Un plan qui attendait des ressources reprend après un redémarrage (GRAZI-221).
 	if err := quoiConstruire.Reprendre(); err != nil {
 		log.Println("Plan de construction enregistré illisible, non repris :", err)

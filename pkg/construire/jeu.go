@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/alaingilbert/ogame/pkg/ogame"
+	"github.com/alaingilbert/ogame/pkg/transport"
 	"github.com/alaingilbert/ogame/pkg/wrapper"
 )
 
@@ -157,67 +158,39 @@ func (j JeuOgame) Lire(p Planete, d Demande) (EtatPlanete, error) {
 
 // Stock lit les ressources et les grands transporteurs à quai d'une planète (lecture seule).
 func (j JeuOgame) Stock(p Planete) (ogame.Resources, int64, error) {
-	ships, err := j.Bot.GetShips(p.ID)
-	if err != nil {
-		return ogame.Resources{}, 0, err
-	}
-	r, err := j.Bot.GetResources(p.ID)
-	if err != nil {
-		return ogame.Resources{}, 0, err
-	}
-	return r, ships.LargeCargo, nil
+	return transport.StockPlanete(j.Bot, p.ID)
 }
 
-// capaciteGT : capacité d'un grand transporteur (même calcul que la Banque), 0 si illisible.
-func (j JeuOgame) capaciteGT() int64 {
-	techs, err := j.Bot.GetResearch()
-	if err != nil {
-		return 0
-	}
-	bonuses, _ := j.Bot.GetCachedLfBonuses()
-	multiplier := float64(j.Bot.GetServerData().CargoHyperspaceTechMultiplier) / 100
-	probeRaids := j.Bot.GetServer().OGameSettings().ProbeRaidsEnabled()
-	return ogame.ShipsInfos{LargeCargo: 1}.Cargo(techs, bonuses, j.Bot.CharacterClass(), multiplier, probeRaids)
-}
+// CapaciteGT : capacité d'un grand transporteur (même calcul que Bâtiments et Banque), 0 si illisible.
+func (j JeuOgame) CapaciteGT() int64 { return transport.CapaciteGT(j.Bot) }
 
-func planeteCoord(c ogame.Coordinate) ogame.Coordinate {
-	c.Type = ogame.PlanetType
-	return c
-}
+func (j JeuOgame) capaciteGT() int64 { return j.CapaciteGT() }
 
 // Carburant : deutérium d'un vol de n grands transporteurs à 100 % (calcul local, sans appel au jeu ;
 // il compte les systèmes vides, donc jamais moins que le vrai vol).
 func (j JeuOgame) Carburant(de, vers ogame.Coordinate, n int64) int64 {
-	_, fuel := j.Bot.FastFlightTime(planeteCoord(de), planeteCoord(vers), ogame.HundredPercent, ogame.ShipsInfos{LargeCargo: n}, ogame.Transport, 0)
-	return fuel
+	return transport.Carburant(j.Bot, de, vers, n)
 }
 
 // Duree : durée d'un vol de grands transporteurs à 100 % (calcul local, jamais plus court que le vrai vol).
 func (j JeuOgame) Duree(de, vers ogame.Coordinate) time.Duration {
-	secs, _ := j.Bot.FastFlightTime(planeteCoord(de), planeteCoord(vers), ogame.HundredPercent, ogame.ShipsInfos{LargeCargo: 1}, ogame.Transport, 0)
-	return time.Duration(secs) * time.Second
+	return transport.Duree(j.Bot, de, vers)
 }
 
 // Attaques : nombre de flottes hostiles en route (liste des événements, lecture seule).
 func (j JeuOgame) Attaques() (int, error) {
-	a, err := j.Bot.GetAttacks()
-	return len(a), err
+	return transport.Attaques(j.Bot)
 }
 
 // EmplacementsLibres : emplacements de flotte libres (page Flotte, lecture seule).
 func (j JeuOgame) EmplacementsLibres() (int64, error) {
-	_, slots, err := j.Bot.GetFleets()
-	if err != nil {
-		return 0, err
-	}
-	return slots.Total - slots.InUse, nil
+	return transport.EmplacementsLibres(j.Bot)
 }
 
 // Transporter envoie n grands transporteurs chargés en mission Transporter, à 100 %. EnsureFleet refuse
 // l'envoi si les cargos ne sont pas tous là. Agit dans le jeu.
 func (j JeuOgame) Transporter(de Planete, vers Planete, n int64, charge ogame.Resources) error {
-	_, err := j.Bot.EnsureFleet(de.ID, ogame.ShipsInfos{LargeCargo: n}, ogame.HundredPercent, planeteCoord(vers.Coord), ogame.Transport, charge, 0, 0)
-	return err
+	return transport.Transporter(j.Bot, versPlaneteTransport(de), versPlaneteTransport(vers), n, charge)
 }
 
 // Lancer lance l'amélioration avec les mêmes appels que les tâches Bâtiments, Formes de vie et

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/alaingilbert/ogame/pkg/ogame"
+	"github.com/alaingilbert/ogame/pkg/transport"
 )
 
 // JeuAction est ce que le plan lit et fait dans le jeu. Seuls Transporter et Lancer agissent.
@@ -47,6 +48,11 @@ const (
 // Avancer fait un tour du plan et renvoie le délai avant le suivant. repos dit si le robot est
 // en pause ou dort. Le plan est modifié en place.
 func Avancer(jeu JeuAction, plan *Plan, maintenant time.Time, repos bool) time.Duration {
+	return AvancerAvecCoord(jeu, plan, maintenant, repos, nil)
+}
+
+// AvancerAvecCoord est identique à Avancer, relié au coordinateur partagé avec la tâche Bâtiments.
+func AvancerAvecCoord(jeu JeuAction, plan *Plan, maintenant time.Time, repos bool, coord *transport.Coordinateur) time.Duration {
 	if plan.Etape != EtapeEnCours {
 		return tourAttente
 	}
@@ -71,7 +77,7 @@ func Avancer(jeu JeuAction, plan *Plan, maintenant time.Time, repos bool) time.D
 		return tourAttente
 	}
 	if !plan.ProchainEssai.IsZero() {
-		return reessayer(jeu, plan, maintenant)
+		return reessayer(jeu, plan, maintenant, coord)
 	}
 	// 1. Les planètes dont les ressources sont en route : lancement à l'arrivée.
 	attente := tourAttente
@@ -80,7 +86,7 @@ func Avancer(jeu JeuAction, plan *Plan, maintenant time.Time, repos bool) time.D
 		if c.Etat != CibleEnRoute {
 			continue
 		}
-		if d := arrivee(jeu, plan, c, maintenant); d < attente {
+		if d := arrivee(jeu, plan, c, maintenant, coord); d < attente {
 			attente = d
 		}
 	}
@@ -92,7 +98,7 @@ func Avancer(jeu JeuAction, plan *Plan, maintenant time.Time, repos bool) time.D
 			if c.Etat != CiblePrevue {
 				continue
 			}
-			if d := preparer(jeu, plan, c, maintenant); d < attente {
+			if d := preparer(jeu, plan, c, maintenant, coord); d < attente {
 				attente = d
 			}
 			break
@@ -162,9 +168,65 @@ func controle(plan *Plan, c *CiblePlan, e EtatPlanete) string {
 	return ""
 }
 
+func resIDConstruire(id ogame.CelestialID) string {
+	return fmt.Sprintf("construire:%d", id)
+}
+
+func reservationCible(d Demande, c CiblePlan) transport.Reservation {
+	return transport.Reservation{
+		ID:             resIDConstruire(c.ID),
+		Source:         transport.SourceConstruire,
+		CibleID:        c.ID,
+		OccupeBatiment: d.Type == "mine",
+		Ressources:     map[ogame.CelestialID]ogame.Resources{c.ID: res3(c.Cout)},
+	}
+}
+
+type jeuCapacite interface {
+	CapaciteGT() int64
+}
+
+func lireDonneursPourArbitrage(jeu JeuAction, capHint int64) []transport.Donneur {
+	planetes, err := jeu.Planetes()
+	if err != nil {
+		return nil
+	}
+	capGT := capHint
+	if capGT <= 0 {
+		if jc, ok := jeu.(jeuCapacite); ok {
+			capGT = jc.CapaciteGT()
+		}
+	}
+	out := make([]transport.Donneur, 0, len(planetes))
+	for _, p := range planetes {
+		if transport.EstLune(p.Coord) {
+			continue
+		}
+		res, cargos, err := jeu.Stock(p)
+		if err != nil {
+			continue
+		}
+		out = append(out, transport.Donneur{
+			Planete:    versPlaneteTransport(p),
+			Ressources: res3(res),
+			Cargos:     cargos,
+			CapCargo:   capGT,
+		})
+	}
+	return out
+}
+
 // preparer contrôle une planète prévue puis envoie ses ressources (ou lance la construction si elle est
 // payée sur place).
-func preparer(jeu JeuAction, plan *Plan, c *CiblePlan, maintenant time.Time) time.Duration {
+func preparer(jeu JeuAction, plan *Plan, c *CiblePlan, maintenant time.Time, coord *transport.Coordinateur) time.Duration {
+	if coord != nil {
+		if !coord.AcquerirEnvoi(transport.SourceConstruire) {
+			c.Message = "un transport de Bâtiments est en cours : attente"
+			return tourNormal
+		}
+		defer coord.LibererEnvoi(transport.SourceConstruire)
+	}
+	resID := resIDConstruire(c.ID)
 	e, err := jeu.Lire(c.Planete, plan.Demande)
 	if err != nil {
 		c.Message = "lecture refusée par le jeu (" + err.Error() + "), nouvel essai dans 2 minutes"
@@ -174,9 +236,18 @@ func preparer(jeu JeuAction, plan *Plan, c *CiblePlan, maintenant time.Time) tim
 		plan.ecarter(c, raison)
 		return tourNormal
 	}
+	if coord != nil && plan.Demande.Type == "mine" {
+		if src, ok := coord.BatimentReserve(c.ID, resID); ok && src != transport.SourceConstruire {
+			c.Message = "une livraison de " + transport.NomSource(src) + " est en route vers cette planète : attente"
+			return tourAttente
+		}
+	}
 	c.Cout = res3(e.Cout) // prix relu dans le jeu
-	// Ce qui sera là à l'arrivée : ressources de la planète + charges prévues.
+	// Ce qui sera là à l'arrivée : ressources libres de la planète + charges prévues.
 	dispo := res3(e.Ressources)
+	if coord != nil {
+		dispo = transport.Deduit(dispo, coord.RessourcesReservees(c.ID, resID))
+	}
 	for _, env := range c.Envois {
 		dispo.Metal += env.Charge.Metal
 		dispo.Crystal += env.Charge.Crystal
@@ -186,46 +257,42 @@ func preparer(jeu JeuAction, plan *Plan, c *CiblePlan, maintenant time.Time) tim
 		plan.attendre(c, "prix relu ou ressources de la planète changés : il manquerait "+texteRes(m))
 		return tourNormal
 	}
-	// Donneurs : ressources (charge + carburant) et grands transporteurs, relus juste avant.
-	parDonneur := map[ogame.CelestialID]ogame.Resources{}
-	cargosDonneur := map[ogame.CelestialID]int64{}
-	for _, env := range c.Envois {
-		r := parDonneur[env.De.ID]
-		r.Metal += env.Charge.Metal
-		r.Crystal += env.Charge.Crystal
-		r.Deuterium += env.Charge.Deuterium + env.Carburant
-		parDonneur[env.De.ID] = r
-		cargosDonneur[env.De.ID] += env.N
-	}
-	for _, env := range c.Envois {
-		besoin, ok := parDonneur[env.De.ID]
-		if !ok {
-			continue // déjà contrôlé (plusieurs envois du même donneur)
-		}
-		delete(parDonneur, env.De.ID)
-		stock, cargos, err := jeu.Stock(env.De)
-		if err != nil {
-			c.Message = env.DeNom + " illisible (" + err.Error() + "), nouvel essai dans 2 minutes"
-			return tourErreur
-		}
-		if m := manque(besoin, res3(stock)); positif(m) {
-			plan.attendre(c, env.DeNom+" n'a plus assez de ressources depuis le plan (manque "+texteRes(m)+")")
-			return tourNormal
-		}
-		if cargos < cargosDonneur[env.De.ID] {
-			c.Message = fmt.Sprintf("attend %d grands transporteurs à quai sur %s (%d présents) : aucun envoi partiel", cargosDonneur[env.De.ID], env.DeNom, cargos)
-			return tourAttente
-		}
-	}
+	// Donneurs et emplacements de flotte : contrôles partagés avec la tâche Bâtiments.
 	if len(c.Envois) > 0 {
-		libres, err := jeu.EmplacementsLibres()
-		if err != nil {
-			c.Message = "emplacements de flotte illisibles (" + err.Error() + "), nouvel essai dans 2 minutes"
+		verif := transport.VerifierDonneursEtSlots(
+			versEnvoisTransport(c.Envois),
+			func(p transport.Planete) (ogame.Resources, int64, error) { return jeu.Stock(versPlaneteConstruire(p)) },
+			jeu.EmplacementsLibres,
+			coord,
+			resID,
+		)
+		switch verif.Etat {
+		case transport.VerifErreur:
+			c.Message = verif.Message
 			return tourErreur
-		}
-		if libres < int64(len(c.Envois)) {
-			c.Message = fmt.Sprintf("attend %d emplacement(s) de flotte libre(s) (%d libre(s))", len(c.Envois), libres)
+		case transport.VerifRessources:
+			plan.attendre(c, verif.Message)
+			return tourNormal
+		case transport.VerifCargos, transport.VerifSlots:
+			c.Message = verif.Message
 			return tourAttente
+		}
+	}
+	// Arbitrage de priorité avec Bâtiments : si Bâtiments a aussi une construction payable plus coûteuse,
+	// il passe devant et est réveillé aussitôt.
+	if coord != nil && coord.AutrePlusCouteux(transport.SourceConstruire, c.Cout) {
+		if donneurs := lireDonneursPourArbitrage(jeu, e.CapCargo); len(donneurs) > 0 {
+			dec := coord.Arbitrer(transport.Candidat{
+				Source:  transport.SourceConstruire,
+				Planete: versPlaneteTransport(c.Planete),
+				Nom:     plan.Demande.Nom,
+				Cout:    c.Cout,
+				Payable: true,
+			}, donneurs, jeu, resID)
+			if !dec.Autorise {
+				c.Message = dec.Raison + " : nouvel essai dans 1 minute"
+				return tourAttente
+			}
 		}
 	}
 	if len(c.Envois) == 0 {
@@ -257,6 +324,9 @@ func preparer(jeu JeuAction, plan *Plan, c *CiblePlan, maintenant time.Time) tim
 			plan.Demande.Nom, env.N, env.DeNom, env.VersNom, env.Duree.Round(time.Second), texteRes(env.Charge), milliers(env.Carburant))
 	}
 	c.Etat = CibleEnRoute
+	if coord != nil {
+		coord.Reserver(reservationCible(plan.Demande, *c))
+	}
 	if !plan.EnvoisArretes {
 		c.Message = "ressources en route, construction lancée à l'arrivée"
 	}
@@ -264,7 +334,7 @@ func preparer(jeu JeuAction, plan *Plan, c *CiblePlan, maintenant time.Time) tim
 }
 
 // arrivee lance la construction d'une planète dont les ressources sont arrivées.
-func arrivee(jeu JeuAction, plan *Plan, c *CiblePlan, maintenant time.Time) time.Duration {
+func arrivee(jeu JeuAction, plan *Plan, c *CiblePlan, maintenant time.Time, coord *transport.Coordinateur) time.Duration {
 	if maintenant.Before(c.Arrivee.Add(margeArrivee)) {
 		c.Message = "ressources en route, arrivée vers " + c.Arrivee.Local().Format("15:04:05")
 		d := c.Arrivee.Add(margeArrivee).Sub(maintenant)
@@ -273,6 +343,7 @@ func arrivee(jeu JeuAction, plan *Plan, c *CiblePlan, maintenant time.Time) time
 		}
 		return d
 	}
+	resID := resIDConstruire(c.ID)
 	e, err := jeu.Lire(c.Planete, plan.Demande)
 	if err != nil {
 		c.Message = "lecture refusée par le jeu (" + err.Error() + "), nouvel essai dans 2 minutes"
@@ -280,6 +351,7 @@ func arrivee(jeu JeuAction, plan *Plan, c *CiblePlan, maintenant time.Time) time
 	}
 	if e.Niveau >= c.Vers {
 		c.Etat, c.Message = CibleLancee, fmt.Sprintf("a déjà le niveau %d (monté par ailleurs)", e.Niveau)
+		coord.Liberer(resID)
 		return tourNormal
 	}
 	if e.Occupee != "" {
@@ -289,11 +361,13 @@ func arrivee(jeu JeuAction, plan *Plan, c *CiblePlan, maintenant time.Time) time
 		}
 		c.Etat, c.Message = CibleArretee, "file toujours occupée ("+e.Occupee+") : construction non lancée, les ressources restent sur la planète"
 		plan.EnvoisArretes = true
+		coord.Liberer(resID)
 		log.Printf("Construire (plan %s) : %s, %s.", plan.Demande.Nom, c.Nom, c.Message)
 		return tourNormal
 	}
 	if raison := controle(plan, c, e); raison != "" {
 		c.Etat, c.Message = CibleArretee, raison+" : construction non lancée, les ressources restent sur la planète"
+		coord.Liberer(resID)
 		log.Printf("Construire (plan %s) : %s, %s.", plan.Demande.Nom, c.Nom, c.Message)
 		return tourNormal
 	}
@@ -305,10 +379,12 @@ func arrivee(jeu JeuAction, plan *Plan, c *CiblePlan, maintenant time.Time) time
 		c.Etat = CibleArretee
 		c.Message = "il manque " + texteRes(m) + " après l'arrivée : construction non lancée, envois du plan arrêtés"
 		plan.EnvoisArretes = true
+		coord.Liberer(resID)
 		log.Printf("Construire (plan %s) : %s, %s.", plan.Demande.Nom, c.Nom, c.Message)
 		return tourNormal
 	}
 	lancer(jeu, plan, c)
+	coord.Liberer(resID)
 	return tourNormal
 }
 

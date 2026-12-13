@@ -165,9 +165,14 @@ func TestCatalogueCoherent(t *testing.T) {
 		}
 		delete(champs, n.Cle)
 	}
-	for _, k := range []string{CleIntervalleMin, CleIntervalleMax, CleExclure} {
-		if _, ok := champs[k]; !ok {
+	for _, k := range []string{CleIntervalleMin, CleIntervalleMax, CleExclure, CleEchangeRessources} {
+		c, ok := champs[k]
+		if !ok {
 			t.Errorf("clé %q absente du catalogue", k)
+			continue
+		}
+		if k == CleEchangeRessources && (c.Type != reglage.Booleen || c.Defaut != false) {
+			t.Errorf("%q : attendu booléen éteint par défaut, obtenu type=%q défaut=%v", k, c.Type, c.Defaut)
 		}
 		delete(champs, k)
 	}

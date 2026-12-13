@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sync"
 
+	"github.com/alaingilbert/ogame/pkg/transport"
 	"github.com/labstack/echo/v4"
 )
 
@@ -28,6 +29,7 @@ type Construire struct {
 	// Plan de construction (bouton « Construire », GRAZI-213) : un seul à la fois.
 	action func() JeuAction
 	repos  func() bool
+	coord  *transport.Coordinateur
 	plan   *Plan
 	reveil chan struct{}
 }

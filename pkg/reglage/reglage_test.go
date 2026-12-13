@@ -233,16 +233,16 @@ func TestAncienFichierSommeilSeCharge(t *testing.T) {
 
 func TestBatimentsDuCatalogue(t *testing.T) {
 	r := New(t.TempDir())
-	if r.Actif("batiments") || r.Entier("batiments", "mine_metal") != 0 || r.Entier("batiments", "lune_base") != 0 {
+	if r.Actif("batiments") || r.Booleen("batiments", "echange_ressources") || r.Entier("batiments", "mine_metal") != 0 || r.Entier("batiments", "lune_base") != 0 {
 		t.Fatalf("tout doit être éteint et à 0 par défaut : %+v", r.Valeurs()["batiments"])
 	}
 	if r.Entier("batiments", "intervalle_min") != 10 || r.Entier("batiments", "intervalle_max") != 20 || r.Texte("batiments", "exclure") != "" {
 		t.Fatalf("valeurs par défaut inattendues : %+v", r.Valeurs()["batiments"])
 	}
-	if err := r.Enregistrer(Valeurs{"batiments": {"actif": true, "mine_metal": float64(40), "exclure": "3:333:15"}}); err != nil {
+	if err := r.Enregistrer(Valeurs{"batiments": {"actif": true, "echange_ressources": true, "mine_metal": float64(40), "exclure": "3:333:15"}}); err != nil {
 		t.Fatal(err)
 	}
-	if !r.Actif("batiments") || r.Entier("batiments", "mine_metal") != 40 || r.Texte("batiments", "exclure") != "3:333:15" {
+	if !r.Actif("batiments") || !r.Booleen("batiments", "echange_ressources") || r.Entier("batiments", "mine_metal") != 40 || r.Texte("batiments", "exclure") != "3:333:15" {
 		t.Fatalf("valeurs non conservées : %+v", r.Valeurs()["batiments"])
 	}
 	for _, mauvais := range []map[string]any{{"mine_metal": float64(-1)}, {"mine_metal": float64(101)}, {"intervalle_min": float64(0)}} {

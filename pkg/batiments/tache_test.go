@@ -10,11 +10,18 @@ import (
 
 type param struct {
 	actif   bool
+	echange bool
 	entiers map[string]int
 	exclure string
 }
 
 func (p *param) Actif(string) bool { return p.actif }
+func (p *param) Booleen(_, cle string) bool {
+	if cle == CleEchangeRessources {
+		return p.echange
+	}
+	return false
+}
 func (p *param) Entier(_, cle string) int {
 	return p.entiers[cle]
 }

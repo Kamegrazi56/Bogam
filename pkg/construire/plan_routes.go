@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/alaingilbert/ogame/pkg/transport"
 	"github.com/labstack/echo/v4"
 )
 
@@ -21,6 +22,78 @@ func (c *Construire) Brancher(action func() JeuAction, repos func() bool) {
 	c.mu.Lock()
 	c.action, c.repos = action, repos
 	c.mu.Unlock()
+}
+
+// Coordonner relie Construire au coordinateur partagé avec la tâche Bâtiments (priorité et réservations).
+func (c *Construire) Coordonner(coord *transport.Coordinateur) {
+	c.mu.Lock()
+	c.coord = coord
+	c.mu.Unlock()
+	if coord != nil {
+		coord.EnregistrerReveil(transport.SourceConstruire, c.reveillerDepuisCoord)
+		c.synchroniserCoord()
+	}
+}
+
+func (c *Construire) coordinateur() *transport.Coordinateur {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.coord
+}
+
+func (c *Construire) reveillerDepuisCoord() {
+	c.mu.Lock()
+	if c.plan != nil && c.plan.Etape == EtapeEnCours {
+		if now := time.Now(); !c.plan.ProchainEssai.IsZero() && c.plan.ProchainEssai.After(now) {
+			c.plan.ProchainEssai = now
+		}
+		if c.reveil != nil {
+			select {
+			case c.reveil <- struct{}{}:
+			default:
+			}
+		}
+	}
+	c.mu.Unlock()
+}
+
+// synchroniserCoord publie dans le coordinateur les intentions et réservations du plan en cours.
+// Jamais appelée en tenant c.mu (évite toute inversion de verrou avec le coordinateur).
+func (c *Construire) synchroniserCoord() {
+	c.mu.Lock()
+	coord := c.coord
+	if coord == nil {
+		c.mu.Unlock()
+		return
+	}
+	var intentions []transport.Intention
+	var reservations []transport.Reservation
+	if c.plan != nil && c.plan.Etape == EtapeEnCours {
+		now := time.Now()
+		for _, ci := range c.plan.Cibles {
+			if ci.Etat == CibleEnRoute {
+				reservations = append(reservations, reservationCible(c.plan.Demande, ci))
+			}
+			if !c.plan.EnvoisArretes && (ci.Etat == CibleAttente || ci.Etat == CiblePrevue) && positif(ci.Cout) {
+				p := versPlaneteTransport(ci.Planete)
+				if p.ID == 0 {
+					p.ID, p.Nom = ci.ID, ci.Nom
+				}
+				intentions = append(intentions, transport.Intention{
+					ID:             resIDConstruire(ci.ID),
+					Source:         transport.SourceConstruire,
+					Planete:        p,
+					Nom:            c.plan.Demande.Nom,
+					Cout:           res3(ci.Cout),
+					OccupeBatiment: c.plan.Demande.Type == "mine",
+					Maj:            now,
+				})
+			}
+		}
+	}
+	c.mu.Unlock()
+	coord.RemplacerReservations(transport.SourceConstruire, reservations)
+	coord.DefinirIntentions(transport.SourceConstruire, intentions)
 }
 
 func (c *Construire) jeuAction() JeuAction {
@@ -87,12 +160,14 @@ func (c *Construire) preparerPlan(d Demande) error {
 		log.Printf("Construire : préparation d'un plan pour %s niveau %d (lecture des planètes, puis envois et constructions si les ressources suffisent).", d.Nom, d.Cible())
 		plan := c.calculerPlan(jeu, calcul)
 		c.mu.Lock()
-		defer c.mu.Unlock()
 		if plan == nil || c.plan != calcul { // annulé (ou remplacé) pendant la lecture
+			c.mu.Unlock()
 			return
 		}
 		c.plan = plan
 		c.demarrerPlan()
+		c.mu.Unlock()
+		c.synchroniserCoord()
 	}()
 	return nil
 }
@@ -124,7 +199,7 @@ func (c *Construire) calculerPlan(jeu JeuAction, calcul *Plan) *Plan {
 		e, err := jeu.Lire(p, d)
 		lus = append(lus, Lu{Planete: p, Etat: e, Err: err})
 	}
-	plan := Planifier(d, lus, jeu, time.Now())
+	plan := PlanifierAvecCoord(d, lus, jeu, time.Now(), c.coordinateur())
 	c.mu.Lock()
 	plan.RepriseH = c.params.RepriseH
 	c.mu.Unlock()
@@ -161,14 +236,16 @@ func (c *Construire) demarrerPlan() {
 // arreter arrête le plan : plus rien n'est envoyé ni lancé. Les flottes parties arrivent quand même.
 func (c *Construire) arreter() error {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	if c.plan == nil {
+		c.mu.Unlock()
 		return errors.New("aucun plan")
 	}
 	switch c.plan.Etape {
 	case EtapePret, EtapeCalcul, EtapeErreur:
 		log.Printf("Construire : plan pour %s annulé avant tout envoi (rien n'a été envoyé).", c.plan.Demande.Nom)
 		c.plan = nil
+		c.mu.Unlock()
+		c.synchroniserCoord()
 		return nil
 	case EtapeEnCours:
 		c.plan.Etape = EtapeArrete
@@ -182,10 +259,14 @@ func (c *Construire) arreter() error {
 			default:
 			}
 		}
+		c.mu.Unlock()
+		c.synchroniserCoord()
 		return nil
 	}
 	// Fini ou déjà arrêté : on l'efface de la page.
 	c.plan = nil
+	c.mu.Unlock()
+	c.synchroniserCoord()
 	return nil
 }
 
@@ -209,13 +290,14 @@ func (c *Construire) executer(reveil chan struct{}) {
 			if copie.ScanEnCours && maintenant.Before(copie.ProchainEssai) {
 				copie.ProchainEssai = maintenant // scan manuel : l'essai est avancé
 			}
-			attente = Avancer(jeu, copie, maintenant, c.auRepos())
+			attente = AvancerAvecCoord(jeu, copie, maintenant, c.auRepos(), c.coordinateur())
 			copie.ScanEnCours = false
 		}
 
 		c.mu.Lock()
 		if c.plan != courant { // effacé entre-temps
 			c.mu.Unlock()
+			c.synchroniserCoord()
 			return
 		}
 		if c.plan.Etape == EtapeArrete { // arrêté pendant le tour : on garde ce qui a été fait
@@ -226,6 +308,7 @@ func (c *Construire) executer(reveil chan struct{}) {
 		c.garderPlan()
 		fin := c.plan.Etape != EtapeEnCours
 		c.mu.Unlock()
+		c.synchroniserCoord()
 		if fin {
 			return
 		}

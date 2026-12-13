@@ -10,12 +10,14 @@ import (
 	"time"
 
 	"github.com/alaingilbert/ogame/pkg/ogame"
+	"github.com/alaingilbert/ogame/pkg/transport"
 	"github.com/labstack/echo/v4"
 )
 
 // Parametres : ce que la tâche lit dans les réglages (satisfait par *reglage.Reglages).
 type Parametres interface {
 	Actif(section string) bool
+	Booleen(section, cle string) bool
 	Entier(section, cle string) int
 	Texte(section, cle string) string
 }
@@ -27,6 +29,17 @@ type Jeu interface {
 	// Cout donne le prix (lu dans le jeu) et la durée de la prochaine amélioration de id.
 	Cout(c Cible, id ogame.ID) (ogame.Resources, time.Duration, error)
 	Construire(c Cible, id ogame.ID) error
+}
+
+// JeuTransport étend Jeu avec les lectures et envois de grands transporteurs partagés avec
+// Construire (planètes uniquement, jamais les lunes). Implémenté par JeuOgame.
+type JeuTransport interface {
+	transport.Calculs
+	Stock(c Cible) (ressources ogame.Resources, cargos int64, err error)
+	CapaciteGT() int64
+	Attaques() (int, error)
+	EmplacementsLibres() (int64, error)
+	Transporter(de, vers Cible, n int64, charge ogame.Resources) error
 }
 
 const (
@@ -41,22 +54,27 @@ const (
 
 // Tache construit les bâtiments. Elle se lance avec Lancer.
 type Tache struct {
-	param Parametres
-	jeu   func() Jeu // nil tant que le jeu n'est pas connecté
-	dort  func() bool
-	local func() time.Time
-	pause func(time.Duration)
+	param  Parametres
+	jeu    func() Jeu // nil tant que le jeu n'est pas connecté
+	dort   func() bool
+	local  func() time.Time
+	pause  func(time.Duration)
+	coord  *transport.Coordinateur
+	reveil chan struct{}
 
 	// Utilisés seulement par la goroutine de Controler (pas de verrou) :
 	prochaine   map[ogame.CelestialID]time.Time
 	derniereErr map[string]time.Time
+	livraisons  map[ogame.CelestialID]*livraison
+	attentes    map[ogame.CelestialID]transport.Intention
 	etaitActif  bool
 
-	// Lus aussi par la route /batiments/api : protégés par mu (jamais tenu pendant un appel au jeu).
-	mu      sync.Mutex
-	etats   map[ogame.CelestialID]string
-	noms    map[ogame.CelestialID]string
-	message string
+	// Lus aussi par la route /batiments/api ou mis à jour sur réveil : protégés par mu (jamais tenu pendant un appel au jeu).
+	mu         sync.Mutex
+	reveilRecu bool
+	etats      map[ogame.CelestialID]string
+	noms       map[ogame.CelestialID]string
+	message    string
 }
 
 func (t *Tache) dire(msg string) { t.mu.Lock(); t.message = msg; t.mu.Unlock() }
@@ -66,16 +84,47 @@ func (t *Tache) direCible(c Cible, msg string) {
 	t.mu.Unlock()
 }
 
-// New crée la tâche. dort dit si le robot dort (tâche Sommeil) ; il peut être nil.
+// New crée la tâche. dort dit si le robot dort ou est en pause ; il peut être nil.
 func New(param Parametres, jeu func() Jeu, dort func() bool) *Tache {
 	if dort == nil {
 		dort = func() bool { return false }
 	}
 	return &Tache{
 		param: param, jeu: jeu, dort: dort, local: time.Now, pause: time.Sleep,
-		prochaine: map[ogame.CelestialID]time.Time{}, etats: map[ogame.CelestialID]string{},
-		noms: map[ogame.CelestialID]string{}, derniereErr: map[string]time.Time{},
+		reveil:      make(chan struct{}, 1),
+		prochaine:   map[ogame.CelestialID]time.Time{},
+		livraisons:  map[ogame.CelestialID]*livraison{},
+		attentes:    map[ogame.CelestialID]transport.Intention{},
+		etats:       map[ogame.CelestialID]string{},
+		noms:        map[ogame.CelestialID]string{},
+		derniereErr: map[string]time.Time{},
 	}
+}
+
+// Coordonner relie la tâche Bâtiments au coordinateur partagé avec Construire.
+func (t *Tache) Coordonner(coord *transport.Coordinateur) {
+	t.coord = coord
+	if coord != nil {
+		coord.EnregistrerReveil(transport.SourceBatiments, t.reveillerDepuisCoord)
+	}
+}
+
+func (t *Tache) reveillerDepuisCoord() {
+	t.mu.Lock()
+	t.reveilRecu = true
+	t.mu.Unlock()
+	select {
+	case t.reveil <- struct{}{}:
+	default:
+	}
+}
+
+func (t *Tache) prendreReveil() bool {
+	t.mu.Lock()
+	r := t.reveilRecu
+	t.reveilRecu = false
+	t.mu.Unlock()
+	return r
 }
 
 // Lancer surveille jusqu'à l'arrêt de done.
@@ -88,6 +137,7 @@ func (t *Tache) Lancer(done <-chan struct{}) {
 		case <-done:
 			return
 		case <-tick.C:
+		case <-t.reveil:
 		}
 	}
 }
@@ -98,6 +148,9 @@ func (t *Tache) Controler() {
 		t.dire("Tâche éteinte.")
 		t.etaitActif = false
 		t.prochaine = map[ogame.CelestialID]time.Time{}
+		t.livraisons = map[ogame.CelestialID]*livraison{}
+		t.attentes = map[ogame.CelestialID]transport.Intention{}
+		t.syncCoord()
 		return
 	}
 	if !t.etaitActif {
@@ -105,7 +158,7 @@ func (t *Tache) Controler() {
 		log.Println("Bâtiments : tâche allumée.")
 	}
 	if t.dort() {
-		t.dire("Le robot dort : aucune construction pendant le sommeil.")
+		t.dire("Le robot dort ou est en pause : aucune construction ni aucun envoi.")
 		return
 	}
 	exclus, err := ParserExclusions(t.param.Texte(Section, CleExclure))
@@ -132,6 +185,15 @@ func (t *Tache) Controler() {
 	t.dire("Active.")
 	maxP := LireMaxima(t.param.Entier, false)
 	maxL := LireMaxima(t.param.Entier, true)
+	if t.param.Booleen(Section, CleEchangeRessources) {
+		t.controlerAvecEchange(jeu, cibles, exclus, maxP, maxL)
+		return
+	}
+	if len(t.livraisons) > 0 || len(t.attentes) > 0 {
+		t.livraisons = map[ogame.CelestialID]*livraison{}
+		t.attentes = map[ogame.CelestialID]transport.Intention{}
+		t.syncCoord()
+	}
 	premier := true
 	for _, c := range cibles {
 		if exclus[c.cle()] {
@@ -185,6 +247,11 @@ func (t *Tache) passe(jeu Jeu, c Cible, max Maxima) (time.Duration, string) {
 		d := time.Duration(e.ResteConstruct)*time.Second + margeFin
 		return d, fmt.Sprintf("Construction en cours : %s.", Nom(e.Construction))
 	}
+	if !c.Lune && t.coord != nil {
+		if src, ok := t.coord.BatimentReserve(c.ID, ""); ok {
+			return attenteMin, fmt.Sprintf("Une livraison de %s est en route vers cette planète : attente.", transport.NomSource(src))
+		}
+	}
 	id, ok := Prochain(e, max, c.Lune)
 	if !ok {
 		if e.ChampsLibres <= 0 {
@@ -198,8 +265,14 @@ func (t *Tache) passe(jeu Jeu, c Cible, max Maxima) (time.Duration, string) {
 		t.erreur("cout"+c.String(), fmt.Sprintf("Bâtiments : coût de %s illisible sur %s (%v).", Nom(id), c, err))
 		return attenteErr, "Coût illisible, nouvel essai dans quelques minutes."
 	}
-	if manque := manquant(cout, e.Dispo); manque != "" {
-		d := t.attenteRessources(cout, e)
+	dispo := e.Dispo
+	if !c.Lune && t.coord != nil {
+		dispo = transport.Deduit(dispo, t.coord.RessourcesReservees(c.ID, ""))
+	}
+	if manque := manquant(cout, dispo); manque != "" {
+		eLibre := e
+		eLibre.Dispo = dispo
+		d := t.attenteRessources(cout, eLibre)
 		return d, fmt.Sprintf("Attend les ressources pour %s niveau %d (manque %s).", Nom(id), niv, manque)
 	}
 	if err := jeu.Construire(c, id); err != nil {

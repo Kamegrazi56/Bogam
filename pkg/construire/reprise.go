@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/alaingilbert/ogame/pkg/ogame"
+	"github.com/alaingilbert/ogame/pkg/transport"
 )
 
 const (
@@ -68,7 +69,7 @@ func (plan *Plan) messageAttente() {
 
 // reessayer relit toutes les planètes (lecture seule) et recalcule les envois des planètes en attente.
 // Rien n'est envoyé ici : les planètes devenues « prévues » passent par les contrôles habituels.
-func reessayer(jeu JeuAction, plan *Plan, maintenant time.Time) time.Duration {
+func reessayer(jeu JeuAction, plan *Plan, maintenant time.Time, coord *transport.Coordinateur) time.Duration {
 	planetes, err := jeu.Planetes()
 	if err == nil && len(planetes) == 0 {
 		err = errors.New("aucune planète connue du robot")
@@ -95,7 +96,7 @@ func reessayer(jeu JeuAction, plan *Plan, maintenant time.Time) time.Duration {
 		return repriseIllisible
 	}
 	plan.noterStock(lus, maintenant)
-	Replanifier(plan, lus, jeu)
+	ReplanifierAvecCoord(plan, lus, jeu, coord)
 	plan.ProchainEssai = time.Time{}
 	if n := plan.compter(CiblePrevue); n > 0 {
 		plan.Message = fmt.Sprintf("Nouvel essai : %d planète(s) peuvent maintenant être servies.", n)
@@ -108,14 +109,29 @@ func reessayer(jeu JeuAction, plan *Plan, maintenant time.Time) time.Duration {
 // Replanifier recalcule les planètes en attente à partir d'une nouvelle lecture. Les autres planètes du
 // plan ne changent pas ; toutes les planètes lues peuvent donner.
 func Replanifier(plan *Plan, lus []Lu, calc Calculs) {
+	ReplanifierAvecCoord(plan, lus, calc, nil)
+}
+
+// ReplanifierAvecCoord recalcule les planètes en attente en soustrayant les réservations actives du
+// coordinateur partagé avec Bâtiments.
+func ReplanifierAvecCoord(plan *Plan, lus []Lu, calc Calculs, coord *transport.Coordinateur) {
 	libres := map[ogame.CelestialID]ogame.Resources{}
 	cargos := map[ogame.CelestialID]int64{}
 	parID := map[ogame.CelestialID]Lu{}
 	var donneurs []Lu
 	for _, l := range lus {
 		parID[l.Planete.ID] = l
-		if l.Err == nil {
-			libres[l.Planete.ID], cargos[l.Planete.ID] = res3(l.Etat.Ressources), l.Etat.Cargos
+		if l.Err == nil && !transport.EstLune(l.Planete.Coord) {
+			resLibres := res3(l.Etat.Ressources)
+			cargosLibres := l.Etat.Cargos
+			if coord != nil {
+				resLibres = transport.Deduit(resLibres, coord.RessourcesReservees(l.Planete.ID, ""))
+				cargosLibres -= coord.CargosReserves(l.Planete.ID, "")
+				if cargosLibres < 0 {
+					cargosLibres = 0
+				}
+			}
+			libres[l.Planete.ID], cargos[l.Planete.ID] = resLibres, cargosLibres
 			donneurs = append(donneurs, l)
 		}
 	}
@@ -241,10 +257,11 @@ func (c *Construire) Reprendre() error {
 		return err
 	}
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	if plan.Etape != EtapeEnCours || plan.EnvoisArretes || plan.RepriseH <= 0 {
 		log.Printf("Construire : le plan pour %s n'est pas repris après le redémarrage.", plan.Demande.Nom)
 		c.garderPlan()
+		c.mu.Unlock()
+		c.synchroniserCoord()
 		return nil
 	}
 	quand := time.Now().Add(repriseDemarre)
@@ -266,12 +283,17 @@ func (c *Construire) Reprendre() error {
 	}
 	if plan.compter(CibleAttente) == 0 {
 		c.garderPlan()
+		c.mu.Unlock()
+		c.synchroniserCoord()
 		return nil
 	}
 	plan.programmer(quand)
 	c.plan = &plan
 	c.reveil = make(chan struct{}, 1)
 	c.garderPlan()
-	go c.executer(c.reveil)
+	reveil := c.reveil
+	c.mu.Unlock()
+	c.synchroniserCoord()
+	go c.executer(reveil)
 	return nil
 }

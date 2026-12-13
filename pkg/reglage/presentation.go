@@ -60,8 +60,9 @@ func presentationPage() presentation {
 			"batiments": {
 				Intro:        "Choisissez jusqu'à quel niveau construire chaque bâtiment.",
 				Risque:       "Dépense de vraies ressources.",
-				Consequences: "Dépense de vraies ressources. Un bâtiment réglé à 0 n'est pas construit.",
+				Consequences: "Dépense de vraies ressources. Un bâtiment réglé à 0 n'est pas construit. Si l'échange de ressources entre planètes est allumé, des grands transporteurs livrent ce qui manque entre planètes (carburant consommé, jamais les lunes).",
 				Groupes: []groupe{
+					{Titre: "Échange de ressources entre planètes", Note: "Éteint par défaut : chaque planète attend ses propres ressources. Allumé : des grands transporteurs complètent ce qui manque depuis vos autres planètes (jamais les lunes), en coordination avec l'onglet Construire.", Cles: []string{"echange_ressources"}},
 					{Titre: "Mines et énergie", Cles: []string{"mine_metal", "mine_cristal", "synthetiseur_deuterium", "centrale_solaire", "centrale_fusion"}},
 					{Titre: "Stockage", Cles: []string{"entrepot_metal", "entrepot_cristal", "reservoir_deuterium"}},
 					{Titre: "Production et infrastructure", Cles: []string{"usine_robots", "chantier_spatial", "laboratoire", "silo_missiles", "usine_nanites", "terraformeur", "dock_spatial", "scanner_anomalies"}},
