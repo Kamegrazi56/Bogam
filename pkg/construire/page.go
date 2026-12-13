@@ -50,7 +50,29 @@ const page = `<!doctype html>
  #plan{margin-top:var(--sp-4);padding:var(--sp-4);background:var(--creux);border:1px solid var(--bord-actif);border-radius:var(--rayon);box-shadow:var(--ombre-creux)}
  #plan h2{margin:0 0 var(--sp-2);font-size:var(--t-h3)}
  #plan .boutons{display:flex;flex-wrap:wrap;gap:var(--sp-2);margin-top:var(--sp-3)}
- #plan ul.envois{margin:0;padding-left:var(--sp-4)}
+ .pbarre{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2);margin-top:var(--sp-3);font-size:var(--t-meta);color:var(--doux)}
+ .pbarre button{min-height:36px;padding:var(--sp-1) var(--sp-3);font-size:var(--t-meta)}
+ .pgrille{min-width:980px;font-size:var(--t-meta)}
+ .pent,.cible>.ctete{display:grid;grid-template-columns:150px 80px 330px minmax(260px,1fr) 190px;gap:var(--sp-3);align-items:center;padding:var(--sp-3)}
+ .pent{background:var(--carte2);color:var(--doux);font-family:var(--police-titre);font-weight:600;letter-spacing:.04em;text-transform:uppercase;border-bottom:1px solid var(--bord)}
+ .cible{margin:0;max-width:none;border-bottom:1px solid var(--bord)}
+ .cible:last-child{border-bottom:0}
+ .cible>summary.ctete{display:grid;min-height:0;cursor:pointer;color:var(--texte);font-weight:400}
+ .cible>summary.ctete::after{content:none}
+ .cible>.ctete:hover{background:rgba(77,196,255,.05)}
+ .cible .pl{display:flex;align-items:center;gap:var(--sp-2);min-width:0}
+ .cible summary .pl::before{content:"";flex:none;width:6px;height:6px;margin:-3px var(--sp-1) 0 0;border-right:2px solid var(--clair);border-bottom:2px solid var(--clair);transform:rotate(-45deg);transition:transform .15s ease-out}
+ .cible[open]>summary .pl::before{transform:rotate(45deg);margin-top:0}
+ .cible .res{display:inline-flex;align-items:center;gap:var(--sp-1);margin-right:var(--sp-3);font-family:var(--mono);font-variant-numeric:tabular-nums}
+ .cible svg{flex:none}
+ .ico-m{color:var(--res-metal)}.ico-c{color:var(--res-cristal)}.ico-d{color:var(--res-deuterium)}
+ .cible .refus{color:var(--rouge);font-weight:600}
+ .cible .detail{padding:0 var(--sp-3) var(--sp-3) var(--sp-8);overflow-x:auto}
+ .cible .detail table{border:1px solid var(--bord);border-radius:var(--rayon-s)}
+ .cible .detail th,.cible .detail td{padding:var(--sp-1) var(--sp-3);white-space:nowrap;vertical-align:middle}
+ .cible .detail th{position:static}
+ .cible .detail th svg{margin-right:var(--sp-1);vertical-align:-3px}
+ .envoi-parti{color:var(--vert)}.envoi-refuse{color:var(--rouge)}
  #plan td{white-space:normal;vertical-align:top}
  #tab td.pl,#tab th:nth-child(2),#tab td:nth-child(2){white-space:normal}
  .etat-prevue{color:var(--clair)}.etat-en_route{color:var(--ambre)}.etat-lancee{color:var(--vert)}.etat-ecartee,.etat-arretee{color:var(--doux)}
@@ -90,9 +112,10 @@ const page = `<!doctype html>
   <div id="plan" hidden aria-live="polite">
    <h2 id="ptitre"></h2>
    <div id="pmsg"></div>
-   <div class="tableau"><table id="ptab">
-    <thead><tr><th>Planète</th><th class="n">Niveau</th><th class="n">Coût</th><th>Envois (grands transporteurs)</th><th>État</th></tr></thead>
-    <tbody></tbody></table></div>
+    <div class="pbarre"><button id="pdeplier" type="button">Tout déplier</button><button id="preplier" type="button">Tout replier</button><span>Cliquer sur une planète pour voir le détail de ses envois.</span></div>
+    <div class="tableau"><div class="pgrille" role="table" aria-label="Plan de construction">
+     <div class="pent" role="row"><span>Planète</span><span>Niveau</span><span>Coût</span><span>Envois (grands transporteurs)</span><span>État</span></div>
+     <div id="pcorps"></div></div></div>
    <div id="pquai" class="limites"></div>
    <div id="ptot" class="limites"></div>
    <div class="boutons">
@@ -193,6 +216,62 @@ function dessiner(){
 }
 function planActif(){ const p = etatCourant && etatCourant.plan; return !!p && (p.etape === 'calcul' || p.etape === 'en_cours'); }
 function ress(r){ const t = []; if (r.Metal) t.push('M ' + abr(r.Metal)); if (r.Crystal) t.push('C ' + abr(r.Crystal)); if (r.Deuterium) t.push('D ' + abr(r.Deuterium)); return t.join(' · ') || '–'; }
+const ICO = /*ICONES_JSON*/{};
+const ouverts = new Set(); let planVu = '', dernierPlan = null;
+function nombre(n){ return Math.round(n).toLocaleString('fr-FR'); }
+function noeud(tag, classe, texte){ const e = document.createElement(tag); if (classe) e.className = classe; if (texte !== undefined) e.textContent = texte; return e; }
+function iconeRes(cle){ return '<span class="ico-' + cle[0] + '">' + ICO[cle] + '</span>'; }
+function ressIcones(r){
+  const s = noeud('span');
+  [['Metal','metal'],['Crystal','cristal'],['Deuterium','deut']].forEach(([k, c]) => {
+    if (!r || !r[k]) return;
+    const x = noeud('span', 'res'); x.innerHTML = iconeRes(c); x.append(abr(r[k])); s.append(x);
+  });
+  if (!s.firstChild) s.textContent = '–';
+  return s;
+}
+const ETAT_ENVOI = {parti:'parti', refuse:'refusé'};
+function tableEnvois(env){
+  const wrap = noeud('div', 'detail'), t = noeud('table'), th = noeud('thead'), tr = noeud('tr');
+  [['Origine',''],['Métal','n','metal'],['Cristal','n','cristal'],['Deut.','n','deut'],['GT','n'],['Carburant','n'],['Durée','n'],['État','']].forEach(([lib, cl, ic]) => {
+    const c = noeud('th', cl); if (ic) c.innerHTML = iconeRes(ic); c.append(lib); tr.append(c);
+  });
+  th.append(tr); t.append(th);
+  const tb = noeud('tbody');
+  env.forEach(e => {
+    const r = noeud('tr'), ch = e.charge || {};
+    cellule(r, e.deNom);
+    cellule(r, ch.Metal ? abr(ch.Metal) : '–', 'n'); cellule(r, ch.Crystal ? abr(ch.Crystal) : '–', 'n'); cellule(r, ch.Deuterium ? abr(ch.Deuterium) : '–', 'n');
+    cellule(r, nombre(e.n), 'n'); cellule(r, abr(e.carburant), 'n'); cellule(r, Math.round(e.dureeS / 60) + ' min', 'n');
+    cellule(r, ETAT_ENVOI[e.etat] || e.etat || '–', 'envoi-' + e.etat);
+    tb.append(r);
+  });
+  t.append(tb); wrap.append(t); return wrap;
+}
+function ligneCible(c){
+  const env = c.envois || [];
+  const d = noeud(env.length ? 'details' : 'div', 'cible');
+  const tete = noeud(env.length ? 'summary' : 'div', 'ctete');
+  const pl = noeud('span', 'pl'); pl.append(noeud('b', '', c.nom)); tete.append(pl);
+  tete.append(noeud('span', '', c.de + ' → ' + c.vers));
+  const co = noeud('span'); co.append(ressIcones(c.cout)); tete.append(co);
+  const re = noeud('span');
+  if (env.length) {
+    const gt = env.reduce((a, e) => a + e.n, 0), de = env.reduce((a, e) => a + e.carburant, 0), mx = env.reduce((a, e) => Math.max(a, e.dureeS), 0);
+    const refus = env.filter(e => e.etat === 'refuse').length;
+    re.textContent = env.length + ' envoi' + (env.length > 1 ? 's' : '') + ' · ' + nombre(gt) + ' GT · ' + abr(de) + ' deut. · ' + Math.round(mx / 60) + ' min max';
+    if (refus) re.append(noeud('span', 'refus', ' · ' + refus + ' refusé' + (refus > 1 ? 's' : '')));
+  } else re.textContent = c.etat === 'ecartee' || c.etat === 'attente' ? '–' : 'aucun';
+  tete.append(re);
+  tete.append(noeud('span', 'etat-' + c.etat, (ETATS[c.etat] || c.etat) + (c.message ? ' : ' + c.message : '')));
+  d.append(tete);
+  if (env.length) {
+    d.append(tableEnvois(env));
+    d.open = ouverts.has(c.nom);
+    d.addEventListener('toggle', () => { if (d.open) ouverts.add(c.nom); else ouverts.delete(c.nom); });
+  }
+  return d;
+}
 function dessinerPlan(p){
   const box = $('plan');
   if (!p) { box.hidden = true; return; }
@@ -201,25 +280,11 @@ function dessinerPlan(p){
   const etapes = {calcul:'Lecture des planètes', pret:'Prêt', en_cours:'En cours', fini:'Terminé', arrete:'Arrêté', erreur:'Erreur'};
   $('pmsg').textContent = (etapes[p.etape] || p.etape) + ' — ' + p.message;
   $('pmsg').className = p.etape === 'erreur' ? 'alerte' : '';
-  const tb = $('ptab').querySelector('tbody'); tb.textContent = '';
-  (p.cibles || []).forEach(c => {
-    const tr = document.createElement('tr');
-    cellule(tr, c.nom);
-    cellule(tr, c.de + ' → ' + c.vers, 'n');
-    cellule(tr, ress(c.cout), 'n');
-    const te = cellule(tr, '');
-    if (c.envois && c.envois.length) {
-      const ul = document.createElement('ul'); ul.className = 'envois';
-      c.envois.forEach(e => {
-        const li = document.createElement('li');
-        li.textContent = 'de ' + e.deNom + ' : ' + ress(e.charge) + ' — ' + e.n + ' GT, ' + abr(e.carburant) + ' deut., ' + Math.round(e.dureeS / 60) + ' min' + (e.etat === 'parti' ? ' (parti)' : e.etat === 'refuse' ? ' (refusé)' : '');
-        ul.append(li);
-      });
-      te.append(ul);
-    } else te.textContent = c.etat === 'ecartee' || c.etat === 'attente' ? '–' : 'aucun';
-    const ts = cellule(tr, (ETATS[c.etat] || c.etat) + (c.message ? ' : ' + c.message : ''), 'etat-' + c.etat);
-    tb.append(tr);
-  });
+  const cles = p.demande.type + '|' + p.demande.nom + '|' + p.demande.niveau;
+  if (cles !== planVu) { planVu = cles; ouverts.clear(); const premiere = (p.cibles || []).find(c => c.envois && c.envois.length); if (premiere) ouverts.add(premiere.nom); }
+  dernierPlan = p;
+  const corps = $('pcorps'); corps.textContent = '';
+  (p.cibles || []).forEach(c => corps.append(ligneCible(c)));
   const lu = p.dateScan && !p.dateScan.startsWith('0001');
   $('pquai').textContent = lu ? 'À quai sur toutes les planètes le ' + new Date(p.dateScan).toLocaleString('fr-FR', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}) + ' : ' + ress(p.aQuai) : '';
   const attend = p.etape === 'en_cours' && p.prochainEssai && !p.prochainEssai.startsWith('0001');
@@ -236,6 +301,8 @@ async function preparer(x){
   catch(e) { $('etat').className = 'ko'; $('etat').textContent = e.message; }
 }
 async function action(url){ try { afficher(await envoyer(url)); } catch(e) { $('etat').className = 'ko'; $('etat').textContent = e.message; charger(); } }
+$('pdeplier').addEventListener('click', () => { (dernierPlan && dernierPlan.cibles || []).forEach(c => { if (c.envois && c.envois.length) ouverts.add(c.nom); }); if (dernierPlan) dessinerPlan(dernierPlan); });
+$('preplier').addEventListener('click', () => { ouverts.clear(); if (dernierPlan) dessinerPlan(dernierPlan); });
 $('pscan').addEventListener('click', () => action('/construire/api/scanner'));
 $('parr').addEventListener('click', () => action('/construire/api/arreter'));
 $('pann').addEventListener('click', () => action('/construire/api/arreter'));
@@ -279,6 +346,7 @@ var pageHTML = func() []byte {
 	p := page
 	p = strings.Replace(p, "<!--ICO_METAL-->", habillage.Icone("res-metal", 16), 1)
 	p = strings.Replace(p, "<!--ICO_CRISTAL-->", habillage.Icone("res-cristal", 16), 1)
+	p = strings.Replace(p, "/*ICONES_JSON*/{}", habillage.IconesJSON(map[string]string{"metal": "res-metal", "cristal": "res-cristal", "deut": "res-deuterium"}, 14), 1)
 	p = strings.Replace(p, "<!--ICO_DEUT-->", habillage.Icone("res-deuterium", 16), 1)
 	return []byte(habillage.Habiller(p, "/construire"))
 }()
