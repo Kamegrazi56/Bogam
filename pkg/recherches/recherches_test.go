@@ -118,6 +118,13 @@ func TestCatalogueCoherent(t *testing.T) {
 		}
 		delete(champs, k)
 	}
+	c, ok := champs[CleEchangeRessources]
+	if !ok {
+		t.Errorf("clé %q absente du catalogue", CleEchangeRessources)
+	} else if c.Defaut != false {
+		t.Errorf("%q : défaut %v, attendu false", CleEchangeRessources, c.Defaut)
+	}
+	delete(champs, CleEchangeRessources)
 	if len(champs) != 0 {
 		t.Errorf("clés du catalogue inconnues de la tâche : %v", champs)
 	}

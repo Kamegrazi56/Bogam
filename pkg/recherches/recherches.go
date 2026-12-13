@@ -21,10 +21,11 @@ import (
 
 // Clés de la section dans l'onglet Réglage (voir pkg/reglage/catalogue.go).
 const (
-	Section          = "recherches"
-	ClePlanete       = "planete"
-	CleIntervalleMin = "intervalle_min"
-	CleIntervalleMax = "intervalle_max"
+	Section              = "recherches"
+	ClePlanete           = "planete"
+	CleIntervalleMin     = "intervalle_min"
+	CleIntervalleMax     = "intervalle_max"
+	CleEchangeRessources = "echange_ressources"
 )
 
 // Niveau décrit un réglage « niveau maximum » : sa clé dans Réglage et la recherche visée.
@@ -75,6 +76,7 @@ func Nom(id ogame.ID) string {
 // Cible est une planète du joueur.
 type Cible struct {
 	ID    ogame.CelestialID
+	Nom   string
 	Coord ogame.Coordinate
 }
 

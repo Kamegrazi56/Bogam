@@ -259,6 +259,11 @@ func (t *Tache) passe(jeu Jeu, c Cible, max Maxima) (time.Duration, string) {
 		}
 		return t.intervalleAlea(), "Rien à construire (niveaux maximum atteints, à 0 ou prérequis manquants)."
 	}
+	if !c.Lune && id == ogame.ResearchLabID && t.coord != nil {
+		if src, ok := t.coord.RechercheReservee(""); ok {
+			return attenteMin, fmt.Sprintf("Une livraison de recherche (%s) est en route : amélioration du laboratoire différée.", transport.NomSource(src))
+		}
+	}
 	niv := e.niveau(id) + 1
 	cout, duree, err := jeu.Cout(c, id)
 	if err != nil {

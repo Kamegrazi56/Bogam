@@ -9,12 +9,14 @@ import (
 	"time"
 
 	"github.com/alaingilbert/ogame/pkg/ogame"
+	"github.com/alaingilbert/ogame/pkg/transport"
 	"github.com/labstack/echo/v4"
 )
 
 // Parametres : ce que la tâche lit dans les réglages (satisfait par *reglage.Reglages).
 type Parametres interface {
 	Actif(section string) bool
+	Booleen(section, cle string) bool
 	Entier(section, cle string) int
 	Texte(section, cle string) string
 }
@@ -29,6 +31,17 @@ type Jeu interface {
 	Lancer(c Cible, id ogame.ID) error
 }
 
+// JeuTransport étend Jeu avec les lectures et envois de grands transporteurs partagés avec
+// Construire et Bâtiments (planètes uniquement, jamais les lunes). Implémenté par JeuOgame.
+type JeuTransport interface {
+	transport.Calculs
+	Stock(c Cible) (ressources ogame.Resources, cargos int64, err error)
+	CapaciteGT() int64
+	Attaques() (int, error)
+	EmplacementsLibres() (int64, error)
+	Transporter(de, vers Cible, n int64, charge ogame.Resources) error
+}
+
 const (
 	intervalle   = 30 * time.Second // lecture des réglages (locale, sans appel au jeu)
 	attenteErr   = 5 * time.Minute  // nouvel essai après une erreur
@@ -40,21 +53,26 @@ const (
 
 // Tache lance les recherches. Elle se lance avec Lancer.
 type Tache struct {
-	param Parametres
-	jeu   func() Jeu // nil tant que le jeu n'est pas connecté
-	dort  func() bool
-	local func() time.Time
-	pause func(time.Duration)
+	param  Parametres
+	jeu    func() Jeu // nil tant que le jeu n'est pas connecté
+	dort   func() bool
+	local  func() time.Time
+	pause  func(time.Duration)
+	coord  *transport.Coordinateur
+	reveil chan struct{}
 
 	// Utilisés seulement par la goroutine de Controler (pas de verrou) :
 	prochaine   time.Time
 	derniereErr map[string]time.Time
+	livraison   *livraison
+	intention   *transport.Intention
 	etaitActif  bool
 
-	// Lus aussi par la route /recherches/api : protégés par mu (jamais tenu pendant un appel au jeu).
-	mu      sync.Mutex
-	cible   string
-	message string
+	// Lus aussi par la route /recherches/api ou mis à jour sur réveil : protégés par mu (jamais tenu pendant un appel au jeu).
+	mu         sync.Mutex
+	reveilRecu bool
+	cible      string
+	message    string
 }
 
 func (t *Tache) dire(msg string) { t.mu.Lock(); t.message = msg; t.mu.Unlock() }
@@ -64,15 +82,42 @@ func (t *Tache) direCible(c Cible, msg string) {
 	t.mu.Unlock()
 }
 
-// New crée la tâche. dort dit si le robot dort (tâche Sommeil) ; il peut être nil.
+// New crée la tâche. dort dit si le robot dort ou est en pause ; il peut être nil.
 func New(param Parametres, jeu func() Jeu, dort func() bool) *Tache {
 	if dort == nil {
 		dort = func() bool { return false }
 	}
 	return &Tache{
 		param: param, jeu: jeu, dort: dort, local: time.Now, pause: time.Sleep,
+		reveil:      make(chan struct{}, 1),
 		derniereErr: map[string]time.Time{},
 	}
+}
+
+// Coordonner relie la tâche Recherches au coordinateur partagé avec Construire et Bâtiments.
+func (t *Tache) Coordonner(coord *transport.Coordinateur) {
+	t.coord = coord
+	if coord != nil {
+		coord.EnregistrerReveil(transport.SourceRecherches, t.reveillerDepuisCoord)
+	}
+}
+
+func (t *Tache) reveillerDepuisCoord() {
+	t.mu.Lock()
+	t.reveilRecu = true
+	t.mu.Unlock()
+	select {
+	case t.reveil <- struct{}{}:
+	default:
+	}
+}
+
+func (t *Tache) prendreReveil() bool {
+	t.mu.Lock()
+	r := t.reveilRecu
+	t.reveilRecu = false
+	t.mu.Unlock()
+	return r
 }
 
 // Lancer surveille jusqu'à l'arrêt de done.
@@ -85,6 +130,7 @@ func (t *Tache) Lancer(done <-chan struct{}) {
 		case <-done:
 			return
 		case <-tick.C:
+		case <-t.reveil:
 		}
 	}
 }
@@ -95,6 +141,9 @@ func (t *Tache) Controler() {
 		t.dire("Tâche éteinte.")
 		t.etaitActif = false
 		t.prochaine = time.Time{}
+		t.livraison = nil
+		t.intention = nil
+		t.syncCoord()
 		return
 	}
 	if !t.etaitActif {
@@ -102,19 +151,52 @@ func (t *Tache) Controler() {
 		log.Println("Recherches : tâche allumée.")
 	}
 	if t.dort() {
-		t.dire("Le robot dort : aucune recherche pendant le sommeil.")
+		t.dire("Le robot dort ou est en pause : aucune recherche ni aucun envoi.")
 		return
 	}
 	max := LireMaxima(t.param.Entier)
 	if max.AucunMaximum() {
 		t.dire("Aucun niveau maximum choisi : rien à rechercher.")
+		if t.livraison != nil || t.intention != nil {
+			t.livraison = nil
+			t.intention = nil
+			t.syncCoord()
+		}
 		return
 	}
 	coord, choisie, err := ParserPlanete(t.param.Texte(Section, ClePlanete))
 	if err != nil {
 		t.erreur("planete", "Recherches : "+err.Error()+". La tâche ne lance rien.")
 		t.dire("Réglage invalide : " + err.Error())
+		if t.livraison != nil || t.intention != nil {
+			t.livraison = nil
+			t.intention = nil
+			t.syncCoord()
+		}
 		return
+	}
+	echange := t.param.Booleen(Section, CleEchangeRessources)
+	if !echange && (t.livraison != nil || t.intention != nil) {
+		t.livraison = nil
+		t.intention = nil
+		t.syncCoord()
+	}
+	if t.prendreReveil() && echange && t.intention != nil {
+		// Un réveil du coordinateur (priorité gagnée face à Construire ou Bâtiments) réévalue aussitôt.
+		t.prochaine = time.Time{}
+	}
+	if echange && t.livraison != nil {
+		jeu := t.jeu()
+		if jeu == nil {
+			t.dire("En attente de la connexion au jeu.")
+			return
+		}
+		if jt, ok := jeu.(JeuTransport); ok {
+			t.traiterLivraison(jeu, jt, max)
+			return
+		}
+		t.livraison = nil
+		t.syncCoord()
 	}
 	if now := t.local(); now.Before(t.prochaine) {
 		return
@@ -130,18 +212,38 @@ func (t *Tache) Controler() {
 		t.dire("Liste des planètes illisible.")
 		return
 	}
-	if len(cibles) == 0 {
+	planetes := make([]Cible, 0, len(cibles))
+	for _, c := range cibles {
+		if !transport.EstLune(c.Coord) {
+			planetes = append(planetes, c)
+		}
+	}
+	if len(planetes) == 0 {
+		if t.intention != nil {
+			t.intention = nil
+			t.syncCoord()
+		}
 		t.dire("Aucune planète connue pour l'instant.")
 		return
 	}
-	c, ok, msg := t.choisir(jeu, cibles, coord, choisie)
+	c, ok, msg := t.choisir(jeu, planetes, coord, choisie)
 	if !ok {
+		if t.intention != nil {
+			t.intention = nil
+			t.syncCoord()
+		}
 		t.dire(msg)
 		t.prochaine = t.local().Add(t.intervalleAlea())
 		return
 	}
 	if t.dort() || !t.param.Actif(Section) {
 		return
+	}
+	if echange {
+		if jt, ok := jeu.(JeuTransport); ok {
+			t.passeAvecEchange(jeu, jt, c, planetes, max)
+			return
+		}
 	}
 	attente, msg := t.passe(jeu, c, max)
 	t.direCible(c, msg)
@@ -214,6 +316,14 @@ func (t *Tache) passe(jeu Jeu, c Cible, max Maxima) (time.Duration, string) {
 		d := time.Duration(e.ResteLabo)*time.Second + margeFin
 		return d, "Le laboratoire est en construction : les recherches attendent."
 	}
+	if t.coord != nil {
+		if src, ok := t.coord.RechercheReservee(""); ok {
+			return attenteMin, fmt.Sprintf("Une livraison de recherche (%s) est en route : attente.", transport.NomSource(src))
+		}
+		if src, ok := t.coord.LaboReserve(""); ok {
+			return attenteMin, fmt.Sprintf("Une livraison de laboratoire (%s) est en route : attente.", transport.NomSource(src))
+		}
+	}
 	id, ok := Prochain(e, max)
 	if !ok {
 		return t.intervalleAlea(), "Rien à rechercher (niveaux maximum atteints, à 0 ou prérequis manquants)."
@@ -224,8 +334,14 @@ func (t *Tache) passe(jeu Jeu, c Cible, max Maxima) (time.Duration, string) {
 		t.erreur("cout"+c.String(), fmt.Sprintf("Recherches : coût de %s illisible (%v).", Nom(id), err))
 		return attenteErr, "Coût illisible, nouvel essai dans quelques minutes."
 	}
-	if manque := manquant(cout, e.Dispo); manque != "" {
-		d := t.attenteRessources(cout, e)
+	dispo := e.Dispo
+	if t.coord != nil {
+		dispo = transport.Deduit(dispo, t.coord.RessourcesReservees(c.ID, ""))
+	}
+	if manque := manquant(cout, dispo); manque != "" {
+		eLibre := e
+		eLibre.Dispo = dispo
+		d := t.attenteRessources(cout, eLibre)
 		return d, fmt.Sprintf("Attend les ressources pour %s niveau %d (manque %s).", Nom(id), niv, manque)
 	}
 	if err := jeu.Lancer(c, id); err != nil {

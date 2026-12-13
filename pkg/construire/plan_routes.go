@@ -24,7 +24,7 @@ func (c *Construire) Brancher(action func() JeuAction, repos func() bool) {
 	c.mu.Unlock()
 }
 
-// Coordonner relie Construire au coordinateur partagé avec la tâche Bâtiments (priorité et réservations).
+// Coordonner relie Construire au coordinateur partagé avec les tâches Bâtiments et Recherches (priorité et réservations).
 func (c *Construire) Coordonner(coord *transport.Coordinateur) {
 	c.mu.Lock()
 	c.coord = coord
@@ -80,13 +80,14 @@ func (c *Construire) synchroniserCoord() {
 					p.ID, p.Nom = ci.ID, ci.Nom
 				}
 				intentions = append(intentions, transport.Intention{
-					ID:             resIDConstruire(ci.ID),
-					Source:         transport.SourceConstruire,
-					Planete:        p,
-					Nom:            c.plan.Demande.Nom,
-					Cout:           res3(ci.Cout),
-					OccupeBatiment: c.plan.Demande.Type == "mine",
-					Maj:            now,
+					ID:              resIDConstruire(ci.ID),
+					Source:          transport.SourceConstruire,
+					Planete:         p,
+					Nom:             c.plan.Demande.Nom,
+					Cout:            res3(ci.Cout),
+					OccupeBatiment:  c.plan.Demande.Type == "mine",
+					OccupeRecherche: c.plan.Demande.Recherche(),
+					Maj:             now,
 				})
 			}
 		}

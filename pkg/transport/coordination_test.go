@@ -175,3 +175,96 @@ func TestCoordinateurVerrouEtReservations(t *testing.T) {
 		t.Error("la réservation Bâtiments devait rester intacte")
 	}
 }
+
+func TestCoordinationTroisSourcesEtFilesRechercheLabo(t *testing.T) {
+	pA, pB, pC := pl(1, "A"), pl(2, "B"), pl(3, "C")
+	coord := NewCoordinateur()
+	reveilC, reveilB, reveilR := 0, 0, 0
+	coord.EnregistrerReveil(SourceConstruire, func() { reveilC++ })
+	coord.EnregistrerReveil(SourceBatiments, func() { reveilB++ })
+	coord.EnregistrerReveil(SourceRecherches, func() { reveilR++ })
+
+	donneurs := []Donneur{
+		{Planete: pA, Ressources: rs(20000, 10000, 10000), Cargos: 10, CapCargo: 25000},
+		{Planete: pB, Ressources: rs(0, 0, 0), Cargos: 0, CapCargo: 25000},
+		{Planete: pC, Ressources: rs(0, 0, 0), Cargos: 0, CapCargo: 25000},
+	}
+
+	// 1. Ordre de départage à coût strictement égal : Construire > Bâtiments > Recherches.
+	g, ok := ChoisirPrioritaire([]Candidat{
+		{Source: SourceRecherches, Planete: pC, Nom: "Astrophysique", Cout: rs(5000, 0, 0), Payable: true},
+		{Source: SourceBatiments, Planete: pB, Nom: "Mine", Cout: rs(5000, 0, 0), Payable: true},
+	})
+	if !ok || g.Source != SourceBatiments {
+		t.Fatalf("égalité Bâtiments vs Recherches : Bâtiments attendu, obtenu %+v", g)
+	}
+	g, ok = ChoisirPrioritaire([]Candidat{
+		{Source: SourceRecherches, Planete: pC, Nom: "Astrophysique", Cout: rs(6000, 0, 0), Payable: true},
+		{Source: SourceConstruire, Planete: pA, Nom: "Mine", Cout: rs(5000, 0, 0), Payable: true},
+		{Source: SourceBatiments, Planete: pB, Nom: "Robots", Cout: rs(5500, 0, 0), Payable: true},
+	})
+	if !ok || g.Source != SourceRecherches {
+		t.Fatalf("Recherches plus coûteuse (6000) doit battre Construire (5000) et Bâtiments (5500) : %+v", g)
+	}
+
+	// 2. Arbitrage à 3 sources : Bâtiments (3 000) face à Construire (non payable 999 999) et Recherches (payable 8 000).
+	// Recherches (8 000) doit gagner et être réveillée, pas Construire !
+	coord.DefinirIntentions(SourceConstruire, []Intention{
+		{ID: "construire:1", Planete: pA, Nom: "Mine 40", Cout: rs(999999, 0, 0), OccupeBatiment: true},
+	})
+	coord.DefinirIntentions(SourceRecherches, []Intention{
+		{ID: "recherches:3", Planete: pC, Nom: "technologie plasma", Cout: rs(4000, 4000, 0), OccupeRecherche: true},
+	})
+	if !coord.AutrePlusCouteux(SourceBatiments, rs(3000, 0, 0)) {
+		t.Fatal("AutrePlusCouteux doit voir Recherches à 8 000")
+	}
+	dec := coord.Arbitrer(Candidat{Source: SourceBatiments, Planete: pB, Nom: "Usine de robots", Cout: rs(3000, 0, 0), Payable: true}, donneurs, calcFixe{}, "")
+	if dec.Autorise || dec.Gagnant.Source != SourceRecherches || reveilR != 1 || reveilC != 0 || !strings.Contains(dec.Raison, "Recherches") {
+		t.Fatalf("Recherches (8 000 payable) devait gagner et être réveillée : dec=%+v rR=%d rC=%d", dec, reveilR, reveilC)
+	}
+
+	// 3. Réservation de file recherche : une livraison Recherches en cours empêche une intention Plasma/Labo de gagner l'arbitrage.
+	coord.Reserver(Reservation{
+		ID:              "recherches:3",
+		Source:          SourceRecherches,
+		CibleID:         pC.ID,
+		OccupeRecherche: true,
+		Ressources:      map[ogame.CelestialID]ogame.Resources{pC.ID: rs(2000, 0, 0)},
+	})
+	if src, ok := coord.RechercheReservee(""); !ok || src != SourceRecherches {
+		t.Fatalf("RechercheReservee attendue pour Recherches : %v %v", src, ok)
+	}
+	// Construire déclare Plasma (10 000) et Bâtiments déclare Laboratoire (12 000) : bloqués par la recherche réservée !
+	coord.DefinirIntentions(SourceConstruire, []Intention{
+		{ID: "construire:1", Planete: pA, Nom: "Technologie plasma", Cout: rs(10000, 0, 0), OccupeRecherche: true},
+	})
+	coord.DefinirIntentions(SourceBatiments, []Intention{
+		{ID: "batiments:2", Planete: pB, Nom: "laboratoire de recherche", Cout: rs(12000, 0, 0), OccupeBatiment: true, OccupeLabo: true},
+	})
+	// Une mine normale sur B (2 000) de Bâtiments n'est pas bloquée par la recherche et gagne face à Plasma/Labo réservés.
+	dec = coord.Arbitrer(Candidat{Source: SourceBatiments, Planete: pB, Nom: "mine de métal", Cout: rs(2000, 0, 0), Payable: true}, donneurs, calcFixe{}, "")
+	if !dec.Autorise {
+		t.Fatalf("une mine ne doit pas être bloquée par Plasma déjà bloqué par RechercheReservee : %+v", dec)
+	}
+
+	// 4. Réservation de laboratoire : LaboReserve bloque une intention recherche à l'arbitrage.
+	coord.RemplacerReservations(SourceRecherches, nil)
+	coord.Reserver(Reservation{
+		ID:             "batiments:2",
+		Source:         SourceBatiments,
+		CibleID:        pB.ID,
+		OccupeBatiment: true,
+		OccupeLabo:     true,
+		Ressources:     map[ogame.CelestialID]ogame.Resources{pB.ID: rs(1000, 0, 0)},
+	})
+	if src, ok := coord.LaboReserve(""); !ok || src != SourceBatiments {
+		t.Fatalf("LaboReserve attendue pour Bâtiments : %v %v", src, ok)
+	}
+	coord.DefinirIntentions(SourceRecherches, []Intention{
+		{ID: "recherches:3", Planete: pC, Nom: "astrophysique", Cout: rs(10000, 0, 0), OccupeRecherche: true},
+	})
+	dec = coord.Arbitrer(Candidat{Source: SourceConstruire, Planete: pA, Nom: "Mine de métal", Cout: rs(3000, 0, 0), Payable: true}, donneurs, calcFixe{}, "")
+	if !dec.Autorise {
+		t.Fatalf("une intention recherche bloquée par LaboReserve ne doit pas bloquer Construire : %+v", dec)
+	}
+}

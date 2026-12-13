@@ -157,3 +157,62 @@ func TestCoordinationReveilPlanConstruireEnAttente(t *testing.T) {
 	attendre(t, func() bool { return cible(t, lire(), "B").Etat == CiblePrevue || cible(t, lire(), "B").Etat == CibleEnRoute })
 	_ = c.arreter()
 }
+
+func TestCoordinationConstruireAvecRecherches(t *testing.T) {
+	coord := transport.NewCoordinateur()
+	reveilRech := 0
+	coord.EnregistrerReveil(transport.SourceRecherches, func() { reveilRech++ })
+
+	// 1. Verrou d'envoi tenu par Recherches : Construire attend en citant Recherches.
+	f := deuxPlanetes()
+	p := planConfirme(t, f)
+	if !coord.AcquerirEnvoi(transport.SourceRecherches) {
+		t.Fatal("verrou attendu")
+	}
+	AvancerAvecCoord(f, &p, time.Now(), false, coord)
+	if len(f.envois) != 0 || !strings.Contains(cible(t, p, "B").Message, "Recherches") {
+		t.Fatalf("Construire doit attendre le verrou tenu par Recherches : envois=%v cible=%+v", f.envois, cible(t, p, "B"))
+	}
+	coord.LibererEnvoi(transport.SourceRecherches)
+
+	// 2. Recherches a une intention PLUS coûteuse (5 000 > 1 200) ET payable -> Construire cède et réveille Recherches.
+	coord.DefinirIntentions(transport.SourceRecherches, []transport.Intention{{
+		ID:              "recherches:1",
+		Planete:         versPlaneteTransport(pl(1, "A")),
+		Nom:             "astrophysique",
+		Cout:            rs(3000, 2000, 0),
+		OccupeRecherche: true,
+	}})
+	AvancerAvecCoord(f, &p, time.Now(), false, coord)
+	if len(f.envois) != 0 || reveilRech != 1 || !strings.Contains(cible(t, p, "B").Message, "priorité à Recherches") {
+		t.Fatalf("Construire doit céder à Recherches plus coûteuse : envois=%v reveil=%d cible=%+v", f.envois, reveilRech, cible(t, p, "B"))
+	}
+
+	// 3. Plan Plasma de Construire : bloqué tant qu'une livraison de Recherches est en route.
+	coord = transport.NewCoordinateur()
+	coord.Reserver(transport.Reservation{
+		ID:              "recherches:1",
+		Source:          transport.SourceRecherches,
+		CibleID:         1,
+		OccupeRecherche: true,
+		Ressources:      map[ogame.CelestialID]ogame.Resources{1: rs(100, 0, 0)},
+	})
+	fp := deuxPlanetes()
+	demPlasma := Demande{Type: "plasma", ID: ogame.PlasmaTechnologyID, Niveau: 10, Nom: "Technologie plasma"}
+	epA := fp.etats[1]
+	epA.Niveau = 10
+	fp.etats[1] = epA
+	epB := fp.etats[2]
+	epB.Niveau = 10
+	fp.etats[2] = epB
+	lus := []Lu{{Planete: fp.planetes[0], Etat: fp.etats[1]}, {Planete: fp.planetes[1], Etat: fp.etats[2]}}
+	pp := PlanifierAvecCoord(demPlasma, lus, fp, time.Now(), coord)
+	pp.Etape = EtapeEnCours
+	AvancerAvecCoord(fp, &pp, time.Now(), false, coord)
+	if len(fp.envois) != 0 || len(fp.lancees) != 0 {
+		t.Fatalf("Plasma ne doit pas partir pendant une livraison Recherches : envois=%v lancees=%v", fp.envois, fp.lancees)
+	}
+	if !strings.Contains(cible(t, pp, "A").Message, "Recherches") {
+		t.Errorf("message attendu mentionnant Recherches, obtenu %q", cible(t, pp, "A").Message)
+	}
+}

@@ -51,7 +51,7 @@ func Avancer(jeu JeuAction, plan *Plan, maintenant time.Time, repos bool) time.D
 	return AvancerAvecCoord(jeu, plan, maintenant, repos, nil)
 }
 
-// AvancerAvecCoord est identique à Avancer, relié au coordinateur partagé avec la tâche Bâtiments.
+// AvancerAvecCoord est identique à Avancer, relié au coordinateur partagé avec les tâches Bâtiments et Recherches.
 func AvancerAvecCoord(jeu JeuAction, plan *Plan, maintenant time.Time, repos bool, coord *transport.Coordinateur) time.Duration {
 	if plan.Etape != EtapeEnCours {
 		return tourAttente
@@ -174,11 +174,12 @@ func resIDConstruire(id ogame.CelestialID) string {
 
 func reservationCible(d Demande, c CiblePlan) transport.Reservation {
 	return transport.Reservation{
-		ID:             resIDConstruire(c.ID),
-		Source:         transport.SourceConstruire,
-		CibleID:        c.ID,
-		OccupeBatiment: d.Type == "mine",
-		Ressources:     map[ogame.CelestialID]ogame.Resources{c.ID: res3(c.Cout)},
+		ID:              resIDConstruire(c.ID),
+		Source:          transport.SourceConstruire,
+		CibleID:         c.ID,
+		OccupeBatiment:  d.Type == "mine",
+		OccupeRecherche: d.Recherche(),
+		Ressources:      map[ogame.CelestialID]ogame.Resources{c.ID: res3(c.Cout)},
 	}
 }
 
@@ -221,7 +222,11 @@ func lireDonneursPourArbitrage(jeu JeuAction, capHint int64) []transport.Donneur
 func preparer(jeu JeuAction, plan *Plan, c *CiblePlan, maintenant time.Time, coord *transport.Coordinateur) time.Duration {
 	if coord != nil {
 		if !coord.AcquerirEnvoi(transport.SourceConstruire) {
-			c.Message = "un transport de Bâtiments est en cours : attente"
+			if src := coord.EnvoiEnCours(); src != "" {
+				c.Message = "un transport de " + transport.NomSource(src) + " est en cours : attente"
+			} else {
+				c.Message = "un autre transport est en cours : attente"
+			}
 			return tourNormal
 		}
 		defer coord.LibererEnvoi(transport.SourceConstruire)
@@ -239,6 +244,16 @@ func preparer(jeu JeuAction, plan *Plan, c *CiblePlan, maintenant time.Time, coo
 	if coord != nil && plan.Demande.Type == "mine" {
 		if src, ok := coord.BatimentReserve(c.ID, resID); ok && src != transport.SourceConstruire {
 			c.Message = "une livraison de " + transport.NomSource(src) + " est en route vers cette planète : attente"
+			return tourAttente
+		}
+	}
+	if coord != nil && plan.Demande.Recherche() {
+		if src, ok := coord.RechercheReservee(resID); ok && src != transport.SourceConstruire {
+			c.Message = "une livraison de recherche (" + transport.NomSource(src) + ") est en route : attente"
+			return tourAttente
+		}
+		if src, ok := coord.LaboReserve(resID); ok && src != transport.SourceConstruire {
+			c.Message = "une livraison de laboratoire (" + transport.NomSource(src) + ") est en route : attente"
 			return tourAttente
 		}
 	}
@@ -278,8 +293,8 @@ func preparer(jeu JeuAction, plan *Plan, c *CiblePlan, maintenant time.Time, coo
 			return tourAttente
 		}
 	}
-	// Arbitrage de priorité avec Bâtiments : si Bâtiments a aussi une construction payable plus coûteuse,
-	// il passe devant et est réveillé aussitôt.
+	// Arbitrage de priorité avec Bâtiments et Recherches : si une autre tâche a aussi une
+	// construction ou recherche payable plus coûteuse, elle passe devant et est réveillée aussitôt.
 	if coord != nil && coord.AutrePlusCouteux(transport.SourceConstruire, c.Cout) {
 		if donneurs := lireDonneursPourArbitrage(jeu, e.CapCargo); len(donneurs) > 0 {
 			dec := coord.Arbitrer(transport.Candidat{

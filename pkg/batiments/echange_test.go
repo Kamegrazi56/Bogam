@@ -483,3 +483,37 @@ func TestEchangeCoordinationVerrouEtReservationConstruire(t *testing.T) {
 		t.Fatalf("Bâtiments ne doit pas lancer sur une planète réservée par Construire : %+v", j.construit)
 	}
 }
+
+func TestEchangeCoordinationBatimentsAvecRecherches(t *testing.T) {
+	// 1. Verrou d'envoi tenu par Recherches : Bâtiments attend en citant Recherches.
+	_, j, _, tache, _ := setupDeuxPlanetes(true)
+	coord := transport.NewCoordinateur()
+	tache.Coordonner(coord)
+	if !coord.AcquerirEnvoi(transport.SourceRecherches) {
+		t.Fatal("verrou attendu")
+	}
+	tache.Controler()
+	if len(j.envois) != 0 || !strings.Contains(tache.etats[2], "Recherches") {
+		t.Fatalf("Bâtiments doit attendre pendant un envoi Recherches : envois=%v msg=%q", j.envois, tache.etats[2])
+	}
+	coord.LibererEnvoi(transport.SourceRecherches)
+
+	// 2. Livraison Recherches en route : Bâtiments diffère l'amélioration d'un laboratoire de recherche.
+	p, j, _, tache, _ := setupDeuxPlanetes(true)
+	p.entiers = map[string]int{"laboratoire": 10, CleIntervalleMin: 10, CleIntervalleMax: 10}
+	j.etats[1] = etatPlanete(map[ogame.ID]int64{ogame.ResearchLabID: 10}, ogame.Resources{Metal: 50000, Crystal: 20000, Deuterium: 10000})
+	j.etats[2] = etatPlanete(map[ogame.ID]int64{ogame.ResearchLabID: 5}, ogame.Resources{Metal: 100})
+	coord = transport.NewCoordinateur()
+	coord.Reserver(transport.Reservation{
+		ID:              "recherches:1",
+		Source:          transport.SourceRecherches,
+		CibleID:         1,
+		OccupeRecherche: true,
+		Ressources:      map[ogame.CelestialID]ogame.Resources{1: {Crystal: 1000}},
+	})
+	tache.Coordonner(coord)
+	tache.Controler()
+	if len(j.envois) != 0 || len(j.construit) != 0 || !strings.Contains(tache.etats[2], "Recherches") {
+		t.Fatalf("un laboratoire ne doit pas être lancé pendant une livraison Recherches : envois=%v const=%v msg=%q", j.envois, j.construit, tache.etats[2])
+	}
+}

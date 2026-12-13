@@ -161,7 +161,7 @@ var zero, cent = 0, 100
 func batiments() []Champ {
 	un, jour := 1, 1440
 	return []Champ{
-		{Cle: "echange_ressources", Libelle: "Échanger des ressources entre planètes", Aide: "Oui : si une planète n'a pas assez de ressources sur place pour le bâtiment choisi, le robot envoie ce qui manque depuis vos autres planètes par grands transporteurs (minimum 2, mission Transporter), puis lance la construction à l'arrivée. Rien ne part si l'ensemble des planètes ne couvre pas tout le coût (carburant compris), ni pendant la pause, le sommeil ou une attaque. Planètes uniquement : les lunes ne donnent et ne reçoivent jamais de ressources. Coordonné avec l'onglet Construire (la construction payable la plus coûteuse en ressources passe devant). Dépense du carburant et engage de vrais transporteurs.", Type: Booleen, Defaut: false},
+		{Cle: "echange_ressources", Libelle: "Échanger des ressources entre planètes", Aide: "Oui : si une planète n'a pas assez de ressources sur place pour le bâtiment choisi, le robot envoie ce qui manque depuis vos autres planètes par grands transporteurs (minimum 2, mission Transporter), puis lance la construction à l'arrivée. Rien ne part si l'ensemble des planètes ne couvre pas tout le coût (carburant compris), ni pendant la pause, le sommeil ou une attaque. Planètes uniquement : les lunes ne donnent et ne reçoivent jamais de ressources. Coordonné avec l'onglet Construire et la tâche Recherches (la construction ou recherche payable la plus coûteuse en ressources passe devant). Dépense du carburant et engage de vrais transporteurs.", Type: Booleen, Defaut: false},
 		niveauMax("mine_metal", "Mine de métal"),
 		niveauMax("mine_cristal", "Mine de cristal"),
 		niveauMax("synthetiseur_deuterium", "Synthétiseur de deutérium"),
@@ -335,6 +335,7 @@ func recherches() []Champ {
 		return Champ{Cle: cle, Libelle: libelle, Aide: "Niveau maximum voulu (0 = ne pas rechercher).", Type: Entier, Defaut: 0, Min: &zero, Max: &niv}
 	}
 	return []Champ{
+		{Cle: "echange_ressources", Libelle: "Échanger des ressources entre planètes", Aide: "Oui : si la planète de recherche n'a pas assez de ressources sur place pour la recherche choisie, le robot envoie ce qui manque depuis vos autres planètes par grands transporteurs (minimum 2, mission Transporter), puis lance la recherche à l'arrivée. Rien ne part si l'ensemble des planètes ne couvre pas tout le coût (carburant compris), ni pendant la pause, le sommeil ou une attaque. Planètes uniquement : les lunes ne donnent et ne reçoivent jamais de ressources. Coordonné avec l'onglet Construire et la tâche Bâtiments (la construction ou recherche payable la plus coûteuse en ressources passe devant). Dépense du carburant et engage de vrais transporteurs.", Type: Booleen, Defaut: false},
 		{Cle: "planete", Libelle: "Planète qui lance les recherches", Aide: "Coordonnées G:S:P, par exemple 3:333:15. Vide = la planète qui a le plus gros laboratoire.", Type: Texte, Defaut: "", LongMax: 20, Position: PosPlanete},
 		niveau("energie", "Technologie énergie"),
 		niveau("laser", "Technologie laser"),

@@ -363,8 +363,8 @@ func start(ctx context.Context, c *cli.Command) error {
 	go pauseRobot.Lancer(ctx.Done()) // termine les pauses avec durée
 	pauseRobot.Routes(e)             // bouton On/Off de la barre du haut
 	auRepos := pauseRobot.OuDort(gardien.Dort)
-	// Coordinateur partagé entre Bâtiments et Construire : évite d'utiliser en même temps les mêmes
-	// ressources ou transporteurs et arbitre la priorité (premier payable, puis le plus coûteux).
+	// Coordinateur partagé entre Bâtiments, Recherches et Construire : évite d'utiliser en même temps
+	// les mêmes ressources ou transporteurs et arbitre la priorité (premier payable, puis le plus coûteux).
 	coordTransport := transport.NewCoordinateur()
 	// Tâche Construction des bâtiments : éteinte tant que l'interrupteur de l'onglet Réglage
 	// n'est pas allumé ; ne construit rien pendant le sommeil du robot.
@@ -551,6 +551,7 @@ func start(ctx context.Context, c *cli.Command) error {
 		}
 		return nil
 	}, auRepos)
+	chercheur.Coordonner(coordTransport)
 	chercheur.Routes(e)
 	go chercheur.Lancer(ctx.Done())
 	e.GET("/", wrapper.HomeHandler)

@@ -1,14 +1,14 @@
 // Package transport partage le moteur de transport de ressources entre planètes (grands
-// transporteurs uniquement, mission Transporter) et la coordination entre l'onglet Construire et
-// la tâche automatique Bâtiments.
+// transporteurs uniquement, mission Transporter) et la coordination entre l'onglet Construire
+// et les tâches automatiques Bâtiments et Recherches.
 //
 // Règles partagées :
 //   - planètes uniquement : les lunes ne donnent et ne reçoivent jamais de ressources ici ;
 //   - grands transporteurs uniquement, au moins MinCargos (2) par envoi ;
 //   - aucun envoi si l'ensemble des planètes ne couvre pas le coût complet (carburant compris) ;
-//   - coordination et arbitrage de priorité entre Construire et Bâtiments : la première construction
-//     payable part, et si les deux sont payables ensemble, celle qui consomme le plus de ressources
-//     (total métal + cristal + deutérium) passe devant.
+//   - coordination et arbitrage de priorité entre Construire, Bâtiments et Recherches : la première
+//     construction ou recherche payable part, et si plusieurs sont payables ensemble, celle qui
+//     consomme le plus de ressources (total métal + cristal + deutérium) passe devant.
 package transport
 
 import (

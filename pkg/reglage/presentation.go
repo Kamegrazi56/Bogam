@@ -62,7 +62,7 @@ func presentationPage() presentation {
 				Risque:       "Dépense de vraies ressources.",
 				Consequences: "Dépense de vraies ressources. Un bâtiment réglé à 0 n'est pas construit. Si l'échange de ressources entre planètes est allumé, des grands transporteurs livrent ce qui manque entre planètes (carburant consommé, jamais les lunes).",
 				Groupes: []groupe{
-					{Titre: "Échange de ressources entre planètes", Note: "Éteint par défaut : chaque planète attend ses propres ressources. Allumé : des grands transporteurs complètent ce qui manque depuis vos autres planètes (jamais les lunes), en coordination avec l'onglet Construire.", Cles: []string{"echange_ressources"}},
+					{Titre: "Échange de ressources entre planètes", Note: "Éteint par défaut : chaque planète attend ses propres ressources. Allumé : des grands transporteurs complètent ce qui manque depuis vos autres planètes (jamais les lunes), en coordination avec l'onglet Construire et la tâche Recherches.", Cles: []string{"echange_ressources"}},
 					{Titre: "Mines et énergie", Cles: []string{"mine_metal", "mine_cristal", "synthetiseur_deuterium", "centrale_solaire", "centrale_fusion"}},
 					{Titre: "Stockage", Cles: []string{"entrepot_metal", "entrepot_cristal", "reservoir_deuterium"}},
 					{Titre: "Production et infrastructure", Cles: []string{"usine_robots", "chantier_spatial", "laboratoire", "silo_missiles", "usine_nanites", "terraformeur", "dock_spatial", "scanner_anomalies"}},
@@ -82,8 +82,9 @@ func presentationPage() presentation {
 			"recherches": {
 				Intro:        "Choisissez jusqu'à quel niveau lancer chaque recherche.",
 				Risque:       "Dépense de vraies ressources.",
-				Consequences: "Dépense de vraies ressources. Une recherche réglée à 0 n'est pas lancée.",
+				Consequences: "Dépense de vraies ressources. Une recherche réglée à 0 n'est pas lancée. Si l'échange de ressources entre planètes est allumé, des grands transporteurs livrent ce qui manque depuis vos autres planètes (carburant consommé, jamais les lunes).",
 				Groupes: []groupe{
+					{Titre: "Échange de ressources entre planètes", Note: "Éteint par défaut : la planète de recherche attend ses propres ressources. Allumé : des grands transporteurs complètent ce qui manque depuis vos autres planètes (jamais les lunes), en coordination avec l'onglet Construire et la tâche Bâtiments.", Cles: []string{"echange_ressources"}},
 					{Titre: "Planète de travail", Cles: []string{"planete"}},
 					{Titre: "Énergie et technologies avancées", Cles: []string{"energie", "laser", "ions", "hyperespace", "plasma"}},
 					{Titre: "Propulsion", Cles: []string{"combustion", "impulsion", "propulsion_hyperespace"}},

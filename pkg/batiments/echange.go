@@ -78,6 +78,7 @@ func (t *Tache) syncCoord() {
 			Source:         transport.SourceBatiments,
 			CibleID:        liv.Cible.ID,
 			OccupeBatiment: true,
+			OccupeLabo:     liv.BatID == ogame.ResearchLabID,
 			Ressources:     map[ogame.CelestialID]ogame.Resources{liv.Cible.ID: transport.Res3(liv.Cout)},
 		})
 	}
@@ -226,6 +227,7 @@ func (t *Tache) controlerAvecEchange(jeu Jeu, cibles []Cible, exclus map[[3]int6
 			Nom:            Nom(id),
 			Cout:           cout,
 			OccupeBatiment: true,
+			OccupeLabo:     id == ogame.ResearchLabID,
 			Maj:            t.local(),
 		}
 	}
@@ -262,11 +264,15 @@ func (t *Tache) controlerAvecEchange(jeu Jeu, cibles []Cible, exclus map[[3]int6
 		return
 	}
 
-	// Verrou d'envoi partagé avec Construire : une seule tâche vérifie les stocks et envoie à la fois.
+	// Verrou d'envoi partagé avec Construire et Recherches : une seule tâche vérifie les stocks et envoie à la fois.
 	if t.coord != nil {
 		if !t.coord.AcquerirEnvoi(transport.SourceBatiments) {
+			msg := "Un autre transport est en cours : attente."
+			if src := t.coord.EnvoiEnCours(); src != "" {
+				msg = fmt.Sprintf("Un transport de %s est en cours : attente.", transport.NomSource(src))
+			}
 			for _, cand := range candidats {
-				t.direCible(cand.Cible, "Un transport de Construire est en cours : attente.")
+				t.direCible(cand.Cible, msg)
 				t.prochaine[cand.Cible.ID] = t.local().Add(attenteMin)
 			}
 			return
@@ -308,6 +314,13 @@ func (t *Tache) controlerAvecEchange(jeu Jeu, cibles []Cible, exclus map[[3]int6
 				t.direCible(cand.Cible, fmt.Sprintf("Une livraison de %s est déjà en route vers cette planète : attente.", transport.NomSource(src)))
 				t.prochaine[cand.Cible.ID] = t.local().Add(attenteMin)
 				continue
+			}
+			if cand.BatID == ogame.ResearchLabID {
+				if src, ok := t.coord.RechercheReservee(""); ok {
+					t.direCible(cand.Cible, fmt.Sprintf("Une livraison de recherche (%s) est en route : amélioration du laboratoire différée.", transport.NomSource(src)))
+					t.prochaine[cand.Cible.ID] = t.local().Add(attenteMin)
+					continue
+				}
 			}
 		}
 

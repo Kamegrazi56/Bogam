@@ -2,18 +2,20 @@ package transport
 
 import (
 	"fmt"
+	"sort"
 	"sync"
 	"time"
 
 	"github.com/alaingilbert/ogame/pkg/ogame"
 )
 
-// Source identifie la tâche qui demande un transport ou une construction.
+// Source identifie la tâche qui demande un transport, une construction ou une recherche.
 type Source string
 
 const (
 	SourceConstruire Source = "construire"
 	SourceBatiments  Source = "batiments"
+	SourceRecherches Source = "recherches"
 )
 
 // NomSource renvoie le nom lisible de la source pour les messages et journaux.
@@ -23,35 +25,54 @@ func NomSource(s Source) string {
 		return "Construire"
 	case SourceBatiments:
 		return "Bâtiments"
+	case SourceRecherches:
+		return "Recherches"
 	default:
 		return string(s)
 	}
 }
 
-// Intention déclare une construction en attente ou prête sur une planète (jamais une lune),
-// utilisée pour arbitrer la priorité entre Construire et Bâtiments.
+func rangSource(s Source) int {
+	switch s {
+	case SourceConstruire:
+		return 0
+	case SourceBatiments:
+		return 1
+	case SourceRecherches:
+		return 2
+	default:
+		return 3
+	}
+}
+
+// Intention déclare une construction ou recherche en attente ou prête sur une planète (jamais une
+// lune), utilisée pour arbitrer la priorité entre Construire, Bâtiments et Recherches.
 type Intention struct {
 	ID                string
 	Source            Source
 	Planete           Planete
 	Nom               string
 	Cout              ogame.Resources
-	OccupeBatiment    bool // vrai si la construction utilise la file des bâtiments ordinaires
+	OccupeBatiment    bool // vrai si l'intention utilise la file des bâtiments ordinaires de Planete
+	OccupeRecherche   bool // vrai si l'intention utilise la file unique des recherches du compte
+	OccupeLabo        bool // vrai si l'intention améliore un laboratoire de recherche (incompatible avec une recherche)
 	SurPlaceSeulement bool // vrai si cette intention n'utilise pas de transport entre planètes
 	Maj               time.Time
 }
 
-// Reservation protège les ressources, cargos ou la file de bâtiment engagés par un transport en route.
+// Reservation protège les ressources, cargos ou files engagés par un transport en route.
 type Reservation struct {
-	ID             string
-	Source         Source
-	CibleID        ogame.CelestialID
-	OccupeBatiment bool
-	Ressources     map[ogame.CelestialID]ogame.Resources
-	Cargos         map[ogame.CelestialID]int64
+	ID              string
+	Source          Source
+	CibleID         ogame.CelestialID
+	OccupeBatiment  bool
+	OccupeRecherche bool
+	OccupeLabo      bool
+	Ressources      map[ogame.CelestialID]ogame.Resources
+	Cargos          map[ogame.CelestialID]int64
 }
 
-// Candidat décrit une construction évaluée par la règle de priorité.
+// Candidat décrit une construction ou recherche évaluée par la règle de priorité.
 type Candidat struct {
 	Source  Source
 	Planete Planete
@@ -60,7 +81,7 @@ type Candidat struct {
 	Payable bool
 }
 
-// Decision est le résultat de l'arbitrage de priorité entre Construire et Bâtiments.
+// Decision est le résultat de l'arbitrage de priorité entre Construire, Bâtiments et Recherches.
 type Decision struct {
 	Autorise bool
 	Gagnant  Candidat
@@ -68,11 +89,12 @@ type Decision struct {
 }
 
 // ChoisirPrioritaire applique la règle de priorité décidée avec l'utilisateur :
-//  1. La première construction payable (ressources + transport disponibles) part ; une construction
-//     non payable ne bloque jamais l'autre.
-//  2. En cas d'égalité (plusieurs constructions payables en même temps), celle qui consomme le plus
+//  1. La première construction ou recherche payable (ressources + transport disponibles) part ;
+//     une intention non payable ne bloque jamais les autres.
+//  2. En cas d'égalité (plusieurs intentions payables en même temps), celle qui consomme le plus
 //     de ressources (total métal + cristal + deutérium) passe devant.
-//  3. En cas de coût total strictement identique, Construire passe devant Bâtiments.
+//  3. En cas de coût total strictement identique, l'ordre déterministe Construire > Bâtiments >
+//     Recherches départage.
 func ChoisirPrioritaire(candidats []Candidat) (Candidat, bool) {
 	var best Candidat
 	trouve := false
@@ -85,16 +107,17 @@ func ChoisirPrioritaire(candidats []Candidat) (Candidat, bool) {
 			continue
 		}
 		ct, bt := Total(c.Cout), Total(best.Cout)
-		if ct > bt || (ct == bt && c.Source == SourceConstruire && best.Source != SourceConstruire) {
+		if ct > bt || (ct == bt && rangSource(c.Source) < rangSource(best.Source)) {
 			best = c
 		}
 	}
 	return best, trouve
 }
 
-// Coordinateur coordonne Construire et Bâtiments :
+// Coordinateur coordonne Construire, Bâtiments et Recherches :
 //   - sérialisation des envois (jamais deux envois concurrents sur les mêmes ressources/cargos) ;
-//   - réservations des livraisons en vol (ressources attendues sur la cible et file bâtiment) ;
+//   - réservations des livraisons en vol (ressources attendues sur la cible, file bâtiment, file
+//     recherche globale et amélioration de laboratoire) ;
 //   - arbitrage de priorité (premier payable, puis le plus coûteux en métal + cristal + deutérium).
 type Coordinateur struct {
 	mu           sync.Mutex
@@ -104,7 +127,7 @@ type Coordinateur struct {
 	reveils      map[Source]func()
 }
 
-// NewCoordinateur crée un coordinateur vide partagé entre Construire et Bâtiments.
+// NewCoordinateur crée un coordinateur vide partagé entre Construire, Bâtiments et Recherches.
 func NewCoordinateur() *Coordinateur {
 	return &Coordinateur{
 		reservations: map[string]Reservation{},
@@ -276,6 +299,44 @@ func (c *Coordinateur) batimentReserveVerrou(planeteID ogame.CelestialID, exclur
 	return "", false
 }
 
+// RechercheReservee dit si la file unique des recherches du compte est déjà réservée par une
+// livraison en vol (Recherches ou Plasma de Construire).
+func (c *Coordinateur) RechercheReservee(exclureID string) (Source, bool) {
+	if c == nil {
+		return "", false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for id, r := range c.reservations {
+		if id == exclureID {
+			continue
+		}
+		if r.OccupeRecherche {
+			return r.Source, true
+		}
+	}
+	return "", false
+}
+
+// LaboReserve dit si une amélioration de laboratoire de recherche est déjà réservée par une
+// livraison en vol (ce qui empêche de lancer une recherche tant qu'elle aboutit).
+func (c *Coordinateur) LaboReserve(exclureID string) (Source, bool) {
+	if c == nil {
+		return "", false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for id, r := range c.reservations {
+		if id == exclureID {
+			continue
+		}
+		if r.OccupeLabo {
+			return r.Source, true
+		}
+	}
+	return "", false
+}
+
 // AppliquerReservations renvoie une copie de donneurs dont les ressources et grands transporteurs
 // déjà réservés (hors exclureID) ont été soustraits. Les lunes sont toujours écartées.
 func (c *Coordinateur) AppliquerReservations(exclureID string, donneurs []Donneur) []Donneur {
@@ -348,22 +409,36 @@ func (c *Coordinateur) EnregistrerReveil(src Source, fn func()) {
 	c.mu.Unlock()
 }
 
-func autreSource(src Source) Source {
-	if src == SourceConstruire {
-		return SourceBatiments
-	}
-	return SourceConstruire
-}
-
 func peutBattre(autre Intention, demSource Source, demCout ogame.Resources) bool {
 	at, dt := Total(autre.Cout), Total(demCout)
 	if at > dt {
 		return true
 	}
-	return at == dt && autre.Source == SourceConstruire && demSource != SourceConstruire
+	return at == dt && rangSource(autre.Source) < rangSource(demSource)
 }
 
-// AutrePlusCouteux indique si l'autre tâche a déclaré au moins une intention susceptible de passer
+func (c *Coordinateur) autresIntentionsVerrou(exclure Source) []Intention {
+	sources := make([]Source, 0, len(c.intentions))
+	for s := range c.intentions {
+		if s != exclure {
+			sources = append(sources, s)
+		}
+	}
+	sort.Slice(sources, func(i, j int) bool {
+		ri, rj := rangSource(sources[i]), rangSource(sources[j])
+		if ri != rj {
+			return ri < rj
+		}
+		return sources[i] < sources[j]
+	})
+	var out []Intention
+	for _, s := range sources {
+		out = append(out, c.intentions[s]...)
+	}
+	return out
+}
+
+// AutrePlusCouteux indique si une autre tâche a déclaré au moins une intention susceptible de passer
 // devant (src, cout) en cas d'égalité de solvabilité. Permet d'éviter toute lecture réseau inutile
 // dans le cas courant.
 func (c *Coordinateur) AutrePlusCouteux(src Source, cout ogame.Resources) bool {
@@ -372,20 +447,25 @@ func (c *Coordinateur) AutrePlusCouteux(src Source, cout ogame.Resources) bool {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	for _, it := range c.intentions[autreSource(src)] {
-		if peutBattre(it, src, cout) {
-			return true
+	for s, liste := range c.intentions {
+		if s == src {
+			continue
+		}
+		for _, it := range liste {
+			if peutBattre(it, src, cout) {
+				return true
+			}
 		}
 	}
 	return false
 }
 
-// Arbitrer compare le candidat demandeur aux intentions déclarées par l'autre tâche avec le même
-// cliché de stocks planétaires (après soustraction des réservations actives).
+// Arbitrer compare le candidat demandeur aux intentions déclarées par les autres tâches avec le
+// même cliché de stocks planétaires (après soustraction des réservations actives).
 //
-// Si l'autre tâche dispose d'une construction actuellement payable qui consomme davantage de
-// ressources (ou autant pour Construire face à Bâtiments), Arbitrer renvoie Autorise=false et
-// réveille l'autre tâche. Si l'autre tâche n'est pas payable, le demandeur passe aussitôt.
+// Si une autre tâche dispose d'une construction ou recherche actuellement payable qui consomme
+// davantage de ressources (ou autant avec un rang prioritaire), Arbitrer renvoie Autorise=false
+// et réveille la tâche gagnante. Une intention non payable ne bloque jamais le demandeur.
 func (c *Coordinateur) Arbitrer(dem Candidat, donneurs []Donneur, calc Calculs, exclureResID string) Decision {
 	if EstLune(dem.Planete.Coord) {
 		return Decision{Autorise: false, Raison: "les échanges de ressources ne s'appliquent pas aux lunes"}
@@ -399,11 +479,22 @@ func (c *Coordinateur) Arbitrer(dem Candidat, donneurs []Donneur, calc Calculs, 
 
 	c.mu.Lock()
 	donneursLibres := c.appliquerReservationsVerrou(exclureResID, donneurs)
-	autres := append([]Intention(nil), c.intentions[autreSource(dem.Source)]...)
+	autres := c.autresIntentionsVerrou(dem.Source)
 	batimentsRes := map[ogame.CelestialID]bool{}
+	rechercheRes := false
+	laboRes := false
 	for id, r := range c.reservations {
-		if id != exclureResID && r.OccupeBatiment {
+		if id == exclureResID {
+			continue
+		}
+		if r.OccupeBatiment {
 			batimentsRes[r.CibleID] = true
+		}
+		if r.OccupeRecherche {
+			rechercheRes = true
+		}
+		if r.OccupeLabo {
+			laboRes = true
 		}
 	}
 	reveils := map[Source]func(){}
@@ -423,6 +514,12 @@ func (c *Coordinateur) Arbitrer(dem Candidat, donneurs []Donneur, calc Calculs, 
 			continue
 		}
 		if it.OccupeBatiment && batimentsRes[it.Planete.ID] {
+			continue
+		}
+		if it.OccupeRecherche && (rechercheRes || laboRes) {
+			continue
+		}
+		if it.OccupeLabo && rechercheRes {
 			continue
 		}
 		// Résoudre la planète complète depuis donneursLibres (utile notamment après un redémarrage

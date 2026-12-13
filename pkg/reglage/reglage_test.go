@@ -342,16 +342,16 @@ func TestFarmDuCatalogue(t *testing.T) {
 
 func TestRecherchesDuCatalogue(t *testing.T) {
 	r := New(t.TempDir())
-	if r.Actif("recherches") || r.Entier("recherches", "energie") != 0 || r.Entier("recherches", "protection") != 0 {
+	if r.Actif("recherches") || r.Booleen("recherches", "echange_ressources") || r.Entier("recherches", "energie") != 0 || r.Entier("recherches", "protection") != 0 {
 		t.Fatalf("tout doit être éteint et à 0 par défaut : %+v", r.Valeurs()["recherches"])
 	}
 	if r.Entier("recherches", "intervalle_min") != 10 || r.Entier("recherches", "intervalle_max") != 20 || r.Texte("recherches", "planete") != "" {
 		t.Fatalf("valeurs par défaut inattendues : %+v", r.Valeurs()["recherches"])
 	}
-	if err := r.Enregistrer(Valeurs{"recherches": {"actif": true, "plasma": float64(12), "planete": "3:333:15"}}); err != nil {
+	if err := r.Enregistrer(Valeurs{"recherches": {"actif": true, "echange_ressources": true, "plasma": float64(12), "planete": "3:333:15"}}); err != nil {
 		t.Fatal(err)
 	}
-	if !r.Actif("recherches") || r.Entier("recherches", "plasma") != 12 || r.Texte("recherches", "planete") != "3:333:15" {
+	if !r.Actif("recherches") || !r.Booleen("recherches", "echange_ressources") || r.Entier("recherches", "plasma") != 12 || r.Texte("recherches", "planete") != "3:333:15" {
 		t.Fatalf("valeurs non conservées : %+v", r.Valeurs()["recherches"])
 	}
 	for _, mauvais := range []map[string]any{{"plasma": float64(-1)}, {"plasma": float64(101)}, {"intervalle_min": float64(0)}} {
