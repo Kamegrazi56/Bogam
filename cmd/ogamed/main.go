@@ -506,6 +506,7 @@ func start(ctx context.Context, c *cli.Command) error {
 		}
 		return nil
 	}, gardien.Dort, pauseRobot.EnPause)
+	rapatriementTache.Coordonner(coordTransport) // ne prélève pas ce que Construire/Bâtiments/Recherches attendent (GRAZI-274)
 	rapatriementTache.Routes(e)
 	go rapatriementTache.Lancer(ctx.Done())
 	// Tâche Ferraillage automatique : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas

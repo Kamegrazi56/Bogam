@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/alaingilbert/ogame/pkg/ogame"
+	coordination "github.com/alaingilbert/ogame/pkg/transport" // alias : « transport » est déjà un type des tests du paquet
 	"github.com/labstack/echo/v4"
 )
 
@@ -51,6 +52,7 @@ const (
 	attenteRapatMax  = 10 * time.Minute // on relit les flottes au moins aussi souvent
 	reveilRapat      = 3 * time.Second  // on se réveille un peu après un retour de cargos
 	attentePlein     = 20 * time.Second // attente quand rien ne peut partir tout de suite
+	attenteGardee    = time.Minute      // attente d'une planète dont les ressources sont gardées pour une construction
 )
 
 // cycleRapat : ce qui est fait pour UNE banque en vol (reconnue par sa lune d'arrivée et son heure de
@@ -81,6 +83,8 @@ type Rapatriement struct {
 	local   func() time.Time
 	tirer   func(int) int
 	pause   func(time.Duration)
+	// coord : coordinateur partagé avec Construire, Bâtiments et Recherches (nil : aucune protection).
+	coord *coordination.Coordinateur
 
 	// Utilisés seulement par la goroutine de Controler (pas de verrou) :
 	prochaine   time.Time
@@ -92,6 +96,25 @@ type Rapatriement struct {
 	mu      sync.Mutex
 	message string
 	envois  int
+}
+
+// Coordonner branche le rapatriement sur le coordinateur partagé (GRAZI-274) : il ne prélève plus les
+// ressources que Construire, Bâtiments ou Recherches attendent sur une planète (livraison en route ou
+// arrivée mais construction pas encore lancée, ou construction en attente de ressources), et il prend le
+// verrou d'envoi le temps de lire une planète et d'y faire partir ses cargos.
+func (t *Rapatriement) Coordonner(coord *coordination.Coordinateur) { t.coord = coord }
+
+// protege donne les ressources d'une planète à ne pas rapatrier. À lire AVANT le stock de la planète :
+// si la construction se lance entre les deux, on garde trop un instant plutôt que pas assez.
+func (t *Rapatriement) protege(p Planete) ogame.Resources {
+	return t.coord.RessourcesProtegees(p.ID)
+}
+
+// libres retire du stock lu les ressources gardées pour une construction (jamais sous zéro).
+func libres(st ogame.Resources, protege ogame.Resources) ogame.Resources {
+	out := coordination.Deduit(st, protege)
+	out.Energy, out.Darkmatter, out.Food, out.Population = st.Energy, st.Darkmatter, st.Food, st.Population
+	return out
 }
 
 func (t *Rapatriement) dire(msg string) { t.mu.Lock(); t.message = msg; t.mu.Unlock() }
@@ -343,23 +366,45 @@ func (t *Rapatriement) passe(jeu JeuRapat, lunes []ogame.Coordinate, seuils Seui
 			t.pauseCourte() // un peu de temps entre deux planètes lues
 		}
 		lues++
+		// Verrou d'envoi partagé avec Construire, Bâtiments et Recherches : pendant qu'une de ces tâches
+		// lit les stocks et envoie ses cargos, le rapatriement ne touche à aucune planète (GRAZI-274).
+		if t.coord != nil && !t.coord.AcquerirEnvoi(coordination.SourceBanque) {
+			lues--
+			attendre(attentePlein)
+			continue
+		}
+		liberer := func() { t.coord.LibererEnvoi(coordination.SourceBanque) } // sans effet si coord est nil
+		garde := t.protege(x)                                                 // lu AVANT le stock
 		st, err := jeu.Stock(x)
 		if err != nil {
+			liberer()
 			t.erreur("stock"+pos.String(), "Banque (rapatriement) : "+x.String()+" illisible ("+err.Error()+").")
 			continue
 		}
-		if !seuils.Depasse(st.Ressources) {
+		dispo := libres(st.Ressources, garde)
+		if !seuils.Depasse(dispo) {
+			liberer()
+			if seuils.Depasse(st.Ressources) {
+				// Seul ce qui est gardé pour une construction fait dépasser le seuil : on ne touche à rien
+				// et on regardera de nouveau plus tard (la construction peut être lancée entre-temps).
+				t.erreur("garde"+pos.String(), fmt.Sprintf("Banque (rapatriement) : %s dépasse un seuil, mais ses ressources sont gardées pour une construction (%s) : rien n'est envoyé.", x, garde))
+				attendre(attenteGardee)
+				continue
+			}
 			c.verifie[pos] = true
 			continue
 		}
-		n, charge, ok, raisonPlan := PlanCargos(st.Ressources, st.Cargos, st.Capacite,
+		n, charge, ok, raisonPlan := PlanCargos(dispo, st.Cargos, st.Capacite,
 			func(n int64) int64 { return jeu.Carburant(x.Coord, liee.Coord, n, v) })
 		if !ok {
+			liberer()
 			c.verifie[pos] = true
 			t.erreur("plan"+pos.String(), "Banque (rapatriement) : envoi depuis "+x.String()+" impossible : "+raisonPlan+".")
 			continue
 		}
-		if err := jeu.Transporter(x, liee.Coord, n, charge, v); err != nil {
+		err = jeu.Transporter(x, liee.Coord, n, charge, v)
+		liberer()
+		if err != nil {
 			refus++
 			c.refus++
 			t.erreur("envoi"+pos.String(), fmt.Sprintf("Banque (rapatriement) : envoi depuis %s vers %s refusé (%v).", x, liee, err))
@@ -391,13 +436,14 @@ func (t *Rapatriement) passe(jeu JeuRapat, lunes []ogame.Coordinate, seuils Seui
 		}
 	default:
 		if !pret && !c.pVerifiee {
+			garde := t.protege(*liee) // lu AVANT le stock
 			st, err := jeu.Stock(*liee)
 			if err != nil {
 				t.erreur("stock"+posLiee.String(), "Banque (rapatriement) : "+liee.String()+" illisible ("+err.Error()+").")
 				attendre(attentePlein)
 			} else {
 				c.pVerifiee = true
-				if seuils.Depasse(st.Ressources) {
+				if seuils.Depasse(libres(st.Ressources, garde)) {
 					c.declenche, pret = true, true
 				}
 			}
@@ -465,11 +511,19 @@ func (t *Rapatriement) transfert(jeu JeuRapat, c *cycleRapat, liee Planete, lune
 	if t.arret() {
 		return -1, "Arrêt demandé."
 	}
+	if t.coord != nil {
+		if !t.coord.AcquerirEnvoi(coordination.SourceBanque) {
+			return attentePlein, "Étape 2 : un envoi d'une autre tâche est en cours, nouvel essai dans un instant."
+		}
+		defer t.coord.LibererEnvoi(coordination.SourceBanque)
+	}
+	garde := t.protege(liee) // lu AVANT le stock
 	st, err := jeu.Stock(liee)
 	if err != nil {
 		t.erreur("stock"+liee.String(), "Banque (rapatriement) : "+liee.String()+" illisible ("+err.Error()+").")
 		return attentePlein, "Étape 2 : planète liée illisible, nouvel essai dans un instant."
 	}
+	st.Ressources = libres(st.Ressources, garde) // ce qui est gardé pour une construction ne part pas
 	if !ResteAEnvoyer(st.Ressources, laisser) {
 		c.fini = true
 		return -1, fmt.Sprintf("Étape 2 terminée : moins de %d de chaque ressource sur la planète liée (%d aller(s) faits).", laisser, c.trajets)

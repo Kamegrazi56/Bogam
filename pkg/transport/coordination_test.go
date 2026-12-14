@@ -268,3 +268,26 @@ func TestCoordinationTroisSourcesEtFilesRechercheLabo(t *testing.T) {
 		t.Fatalf("une intention recherche bloquée par LaboReserve ne doit pas bloquer Construire : %+v", dec)
 	}
 }
+
+func TestRessourcesProtegeesReservationsEtIntentions(t *testing.T) {
+	c := NewCoordinateur()
+	pA, pB := pl(1, "A"), pl(2, "B")
+	c.Reserver(Reservation{ID: "construire:1", Source: SourceConstruire, CibleID: pA.ID,
+		Ressources: map[ogame.CelestialID]ogame.Resources{pA.ID: rs(100, 50, 10)}})
+	c.DefinirIntentions(SourceBatiments, []Intention{
+		{ID: "batiments:1", Planete: pA, Nom: "Mine", Cout: rs(1000, 0, 0)},
+		{ID: "batiments:2", Planete: pB, Nom: "Mine", Cout: rs(7, 0, 0)},
+	})
+	// Une intention qui a déjà sa réservation n'est comptée qu'une fois.
+	c.DefinirIntentions(SourceConstruire, []Intention{{ID: "construire:1", Planete: pA, Cout: rs(100, 50, 10)}})
+	if r := c.RessourcesProtegees(pA.ID); r.Metal != 1100 || r.Crystal != 50 || r.Deuterium != 10 {
+		t.Errorf("protégé sur A : %v", r)
+	}
+	if r := c.RessourcesProtegees(pB.ID); r.Metal != 7 {
+		t.Errorf("protégé sur B : %v", r)
+	}
+	var nul *Coordinateur
+	if r := nul.RessourcesProtegees(1); Positif(r) {
+		t.Errorf("coordinateur nil : rien à protéger, obtenu %v", r)
+	}
+}

@@ -16,6 +16,9 @@ const (
 	SourceConstruire Source = "construire"
 	SourceBatiments  Source = "batiments"
 	SourceRecherches Source = "recherches"
+	// SourceBanque : le rapatriement des ressources vers la banque. Il ne déclare jamais d'intention :
+	// il prend seulement le verrou d'envoi et respecte ce que les autres tâches ont mis de côté.
+	SourceBanque Source = "banque"
 )
 
 // NomSource renvoie le nom lisible de la source pour les messages et journaux.
@@ -27,6 +30,8 @@ func NomSource(s Source) string {
 		return "Bâtiments"
 	case SourceRecherches:
 		return "Recherches"
+	case SourceBanque:
+		return "Banque"
 	default:
 		return string(s)
 	}
@@ -254,6 +259,34 @@ func (c *Coordinateur) ressourcesReserveesVerrou(planeteID ogame.CelestialID, ex
 		}
 	}
 	return sum
+}
+
+// RessourcesProtegees donne ce qu'aucune tâche étrangère (ex. le rapatriement vers la banque) ne doit
+// prélever sur une planète : les ressources réservées par des livraisons en route (ou arrivées et pas
+// encore utilisées pour lancer la construction) PLUS le coût des constructions ou recherches en attente
+// de ressources sur cette planète. Une intention qui a déjà sa réservation (même identifiant) n'est
+// comptée qu'une fois.
+func (c *Coordinateur) RessourcesProtegees(planeteID ogame.CelestialID) ogame.Resources {
+	if c == nil {
+		return ogame.Resources{}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	sum := c.ressourcesReserveesVerrou(planeteID, "")
+	for _, liste := range c.intentions {
+		for _, it := range liste {
+			if it.Planete.ID != planeteID || EstLune(it.Planete.Coord) {
+				continue
+			}
+			if _, dejaReserve := c.reservations[it.ID]; dejaReserve {
+				continue
+			}
+			sum.Metal += it.Cout.Metal
+			sum.Crystal += it.Cout.Crystal
+			sum.Deuterium += it.Cout.Deuterium
+		}
+	}
+	return Res3(sum)
 }
 
 // CargosReserves additionne les grands transporteurs réservés sur planeteID (hors exclureID).

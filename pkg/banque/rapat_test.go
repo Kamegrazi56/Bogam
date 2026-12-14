@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/alaingilbert/ogame/pkg/ogame"
+	coordination "github.com/alaingilbert/ogame/pkg/transport"
 )
 
 // --- calculs ---------------------------------------------------------------------------------------
@@ -345,7 +346,7 @@ func TestRapatLesLunesNEnvoientJamais(t *testing.T) {
 	p.entiers[CleRapatSeuilMetal] = 1
 	// La planète 3:100 est celle d'une lune du trajet : on ne regarde que des planètes.
 	j.planetes = []Planete{planete(1, 100), planete(3, 300)}
-	j.stocks[1] = Stock{Cargos: 10, Capacite: capaciteCargo, Ressources: ogame.Resources{Metal: 9_000_000}}
+	j.stocks[1] = Stock{Cargos: 10, Capacite: capaciteCargo, Ressources: ogame.Resources{Metal: 9_000_000, Deuterium: 10_000}}
 	avancerRapat(tache, j, 10*time.Minute)
 	tache.Controler()
 	for _, e := range j.transports {
@@ -481,5 +482,124 @@ func TestRapatSeuilIdentiquePourToutesLesPlanetes(t *testing.T) {
 	}
 	if len(de) != 2 || de[0] != 1 || de[1] != 2 {
 		t.Fatalf("les planètes 1 et 2 dépassent le seuil de cristal, pas la 4 : envois depuis %v (%s)", de, tache.message)
+	}
+}
+
+// --- GRAZI-274 : ne pas prélever ce qu'une construction attend ---------------------------------------
+
+// Une livraison de Construire est arrivée sur la planète 3:200 mais la construction n'est pas encore
+// lancée : la réservation couvre le coût, le rapatriement ne doit rien prélever de ces ressources.
+func TestRapatEtape1GardeLesRessourcesReserveesParConstruire(t *testing.T) {
+	tache, _, j := nouveauRapat()
+	coord := coordination.NewCoordinateur()
+	tache.Coordonner(coord)
+	// Coût de la construction = la moitié du métal et tout le cristal de la planète 2 (10 M de métal restent libres).
+	coord.Reserver(coordination.Reservation{
+		ID: "construire:2", Source: coordination.SourceConstruire, CibleID: 2,
+		Ressources: map[ogame.CelestialID]ogame.Resources{2: {Metal: 10_000_000, Crystal: 3_000_000}},
+	})
+	avancerRapat(tache, j, 25*time.Minute)
+	tache.Controler()
+	if len(j.transports) != 1 {
+		t.Fatalf("un envoi attendu (le métal en trop part), obtenu %d (%s)", len(j.transports), tache.message)
+	}
+	e := j.transports[0]
+	if e.charge.Metal != 10_000_000 || e.charge.Crystal != 0 {
+		t.Errorf("les ressources réservées ne doivent pas partir : %v", e.charge)
+	}
+	if coord.EnvoiEnCours() != "" {
+		t.Error("le verrou d'envoi doit être relâché")
+	}
+}
+
+// Quand seul ce qui est réservé fait dépasser le seuil, rien ne part, la planète n'est pas écartée pour
+// la banque (la construction peut se lancer) et elle est relue plus tard.
+func TestRapatEtape1RienNeSortSiToutEstReserve(t *testing.T) {
+	tache, _, j := nouveauRapat()
+	coord := coordination.NewCoordinateur()
+	tache.Coordonner(coord)
+	coord.Reserver(coordination.Reservation{
+		ID: "construire:2", Source: coordination.SourceConstruire, CibleID: 2,
+		Ressources: map[ogame.CelestialID]ogame.Resources{2: {Metal: 20_000_000, Crystal: 3_000_000, Deuterium: 2_000_000}},
+	})
+	avancerRapat(tache, j, 25*time.Minute)
+	tache.Controler()
+	if len(j.transports) != 0 {
+		t.Fatalf("tout est gardé pour la construction : rien ne part (%v)", j.transports)
+	}
+	if tache.cycle.verifie[Position(planete(2, 200).Coord)] {
+		t.Error("la planète ne doit pas être écartée pour cette banque : la réservation peut tomber")
+	}
+	// La construction est lancée : la réservation tombe, les ressources restantes (au-dessus du seuil) partent.
+	coord.Liberer("construire:2")
+	j.stocks[2] = Stock{Cargos: 100, Capacite: capaciteCargo, Ressources: ogame.Resources{Metal: 9_000_000, Deuterium: 10_000}}
+	avancerRapat(tache, j, 30*time.Second)
+	tache.prochaine = time.Time{}
+	tache.Controler()
+	if len(j.transports) != 1 {
+		t.Fatalf("réservation tombée : un envoi attendu, obtenu %d (%s)", len(j.transports), tache.message)
+	}
+}
+
+// Une construction en attente de ressources (intention, rien encore en route) protège aussi son coût.
+func TestRapatEtape1GardeLeCoutDUneConstructionEnAttente(t *testing.T) {
+	tache, _, j := nouveauRapat()
+	coord := coordination.NewCoordinateur()
+	tache.Coordonner(coord)
+	coord.DefinirIntentions(coordination.SourceConstruire, []coordination.Intention{{
+		ID: "construire:2", Source: coordination.SourceConstruire, Nom: "Mine de métal",
+		Planete: coordination.Planete{ID: 2, Coord: planete(2, 200).Coord},
+		Cout:    ogame.Resources{Metal: 12_000_000},
+	}})
+	if r := coord.RessourcesProtegees(2); r.Metal != 12_000_000 {
+		t.Fatalf("protégé : %v", r)
+	}
+	avancerRapat(tache, j, 25*time.Minute)
+	tache.Controler()
+	if len(j.transports) != 1 {
+		t.Fatalf("un envoi attendu, obtenu %d (%s)", len(j.transports), tache.message)
+	}
+	if m := j.transports[0].charge.Metal; m != 8_000_000 {
+		t.Errorf("seuls 8 000 000 de métal sont libres, %d envoyés", m)
+	}
+}
+
+// Pendant qu'une autre tâche tient le verrou d'envoi, le rapatriement ne lit ni n'envoie rien.
+func TestRapatAttendLeVerrouDEnvoiDesAutresTaches(t *testing.T) {
+	tache, _, j := nouveauRapat()
+	coord := coordination.NewCoordinateur()
+	tache.Coordonner(coord)
+	if !coord.AcquerirEnvoi(coordination.SourceConstruire) {
+		t.Fatal("verrou")
+	}
+	avancerRapat(tache, j, 25*time.Minute)
+	tache.Controler()
+	if len(j.transports) != 0 || j.lectures != 0 {
+		t.Fatalf("verrou pris par Construire : ni lecture ni envoi (%d lectures, %d envois)", j.lectures, len(j.transports))
+	}
+	coord.LibererEnvoi(coordination.SourceConstruire)
+	tache.prochaine = time.Time{}
+	tache.Controler()
+	if len(j.transports) != 1 {
+		t.Fatalf("verrou libéré : un envoi attendu, obtenu %d (%s)", len(j.transports), tache.message)
+	}
+}
+
+// Étape 2 : la planète liée ne passe pas à la lune ce qu'une construction attend.
+func TestRapatEtape2GardeLesRessourcesReserveesSurLaPlaneteLiee(t *testing.T) {
+	tache, p, j := nouveauRapat()
+	p.entiers[CleRapatSeuilMetal] = 2_000_000
+	p.entiers[CleRapatFenetre] = 40
+	coord := coordination.NewCoordinateur()
+	tache.Coordonner(coord)
+	j.stocks[3] = Stock{Cargos: 10, Capacite: capaciteCargo, Ressources: ogame.Resources{Metal: 2_900_000}}
+	coord.Reserver(coordination.Reservation{
+		ID: "construire:3", Source: coordination.SourceConstruire, CibleID: 3,
+		Ressources: map[ogame.CelestialID]ogame.Resources{3: {Metal: 2_500_000}},
+	})
+	avancerRapat(tache, j, 25*time.Minute)
+	tache.Controler()
+	if len(j.transports) != 0 {
+		t.Fatalf("seuls 400 000 de métal sont libres (< 1 million laissé sur place) : rien ne part (%v)", j.transports)
 	}
 }
