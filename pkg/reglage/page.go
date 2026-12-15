@@ -128,6 +128,8 @@ const page = `<!doctype html>
  .grille-etat{color:var(--ambre);font-size:var(--t-meta);margin-top:var(--sp-2)}
  .grille.inactive .grille-corps{opacity:.55}
  .departs-liste{display:grid;gap:var(--sp-2);margin:0 0 var(--sp-3)}
+ .departs-liste-defilante{max-height:min(16rem,40vh);overflow-y:auto;scrollbar-gutter:stable}
+ .departs-liste-defilante:focus-visible{outline:2px solid var(--clair);outline-offset:2px}
  .departs-ligne{display:flex;flex-wrap:wrap;gap:var(--sp-2) var(--sp-4);align-items:center;background:var(--creux);border:1px solid var(--bord);border-radius:var(--rayon);padding:var(--sp-2) var(--sp-4);box-shadow:var(--ombre-creux)}
  .departs-ligne b{flex:1 1 220px;font-weight:600}
  .departs-ligne label{display:inline-flex;gap:var(--sp-2);align-items:center;font-size:var(--t-corps)}
@@ -491,7 +493,10 @@ function departs(s, c, v){
     if (!choisis[k]) choisis[k] = {p: false, l: false};
     if (lune) choisis[k].l = true; else choisis[k].p = true;
   });
-  const liste = el('div', 'departs-liste'), etatTxt = el('div', 'grille-etat'); etatTxt.setAttribute('role', 'status');
+  const liste = el('div', 'departs-liste departs-liste-defilante');
+  liste.tabIndex = 0;
+  liste.setAttribute('role', 'group'); liste.setAttribute('aria-label', c.libelle);
+  const etatTxt = el('div', 'grille-etat'); etatTxt.setAttribute('role', 'status');
   function ordre(a, b){ const x = a.split(':').map(Number), y = b.split(':').map(Number); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] - y[i]; return 0; }
   function ecrire(){
     const out = [];
