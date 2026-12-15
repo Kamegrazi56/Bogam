@@ -3,6 +3,7 @@ package reglage
 import (
 	"fmt"
 
+	"github.com/alaingilbert/ogame/pkg/defenses"
 	"github.com/alaingilbert/ogame/pkg/semaine"
 )
 
@@ -22,6 +23,7 @@ func Catalogue() []Section {
 		{Cle: "defense", Titre: "Défense contre les attaques", Description: "Surveille les attaques qui arrivent (liste des événements du jeu, lecture seule) et écrit une alerte dans le journal. Si une planète ou lune de repli est choisie, envoie aussi la flotte de la planète ou lune visée « Stationner » vers ce repli, avec ou sans ressources : dépense du carburant. Pas de son d'alarme, pas d'espionnage ni de message à l'attaquant, pas de missiles d'interception. Rien ne part tant que la destination de repli n'est pas choisie.", Disponible: true, Champs: defense()},
 		{Cle: "expeditions", Titre: "Expéditions", Description: "Envoie des expéditions vers la position 16 (espace lointain) du système de chaque départ choisi, avec la flotte que vous écrivez : une case par type de vaisseau, le nombre voulu dans chaque expédition (case vide = 0). Dépense du carburant et de vrais vaisseaux (ils peuvent être perdus en expédition). Rien ne part tant qu'aucun départ n'est choisi. Pendant le sommeil du robot, rien ne part ; un planning de la semaine peut aussi limiter les heures d'expédition.", Disponible: true, Champs: expeditions()},
 		{Cle: "cargos", Titre: "Cargos et rapatriement", Description: "Construit des cargos sur vos planètes (si un nombre à avoir est choisi) et envoie leurs ressources vers une planète ou lune cible (si une cible est choisie). Dépense de vraies ressources et de vrais vaisseaux. Rien n'est construit tant que le nombre de cargos à avoir est 0, et rien ne part tant que la cible n'est pas choisie. Les heures de sommeil sont respectées.", Disponible: true, Champs: cargos()},
+		{Cle: defenses.Section, Titre: "Construction des défenses", Description: "Objectifs communs à toutes vos planètes et objectifs distincts pour toutes vos lunes. Le robot construit ce qui manque, y compris après une attaque, en comptant les défenses déjà en production. Les objectifs sont conservés après redémarrage. 0 = aucune construction pour ce type, sans supprimer les défenses existantes. Dépense les ressources disponibles sur place. Respecte sommeil et pause. Les missiles sont réservés aux planètes et limités par le silo ; chaque bouclier est limité à un exemplaire.", Disponible: true, Champs: constructionDefenses()},
 		{Cle: "vaisseaux", Titre: "Vaisseaux par planète", Description: "Maintient un nombre voulu de vaisseaux sur vos planètes : pour chaque type de vaisseau, vous écrivez le nombre à AVOIR sur une planète (en comptant les vaisseaux à quai, les flottes en vol rattachées à la planète et les vaisseaux en cours de construction au chantier). Deux manières de régler : soit les mêmes cases pour toutes vos planètes (interrupteur « Toutes les planètes »), soit planète par planète. S'il manque des vaisseaux sur une planète, le robot envoie d'abord en Stationner les surplus d'une autre planète réglée (la plus proche d'abord), puis construit le reste au chantier spatial. Une case vide = ce type de vaisseau n'est jamais touché ; 0 = aucun souhaité (ses surplus peuvent partir vers d'autres planètes). Dépense du carburant et de vraies ressources. Les lunes ne sont jamais touchées. Les heures de sommeil et la pause sont respectées.", Disponible: true, Champs: vaisseaux()},
 		{Cle: "ferraillage", Titre: "Ferraillage automatique", Description: "Ferraille chez le Ferrailleur (Marchands) les vaisseaux en trop : pour chaque type de vaisseau, vous écrivez le nombre à GARDER sur une planète, et le robot ferraille tout ce qui dépasse. Deux manières de régler : soit les mêmes cases pour toutes vos planètes (interrupteur « Toutes les planètes »), soit planète par planète (vous choisissez vos planètes et remplissez les cases de chacune). Un ferraillage est définitif et ne rend qu'une partie du coût (35 % observé). Une case vide = ce type de vaisseau n'est jamais touché ; 0 = tous sont ferraillés. Rien n'est ferraillé tant qu'aucune planète n'est concernée. Les lunes et les défenses ne sont jamais touchées. Les heures de sommeil sont respectées.", Disponible: true, Champs: ferraillage()},
 		{Cle: "debris", Titre: "Récolte des champs de débris", Description: "Récolte les champs de débris des systèmes où vous avez une planète : ceux de vos planètes (recycleurs) et celui de l'espace profond laissé par les expéditions (éclaireurs). Seuls les champs au-dessus des seuils choisis sont récoltés. Utilise les vaisseaux déjà présents sur vos planètes et lunes (le robot n'en construit pas) et dépense le deutérium du vol. Les heures de sommeil sont respectées.", Disponible: true, Champs: debris()},
@@ -464,4 +466,26 @@ func verifierSommeil(v map[string]any) error {
 		return fmt.Errorf("« Variation au plus tôt » : ne peut pas dépasser « Variation au plus tard » (%s)", formaterDuree(max, DureeMinutes))
 	}
 	return nil
+}
+
+func constructionDefenses() []Champ {
+	zero, max, un, jour := 0, defenses.Maximum, 1, 1440
+	var champs []Champ
+	for _, lune := range []bool{false, true} {
+		lieu := "chaque planète"
+		if lune {
+			lieu = "chaque lune"
+		}
+		for _, d := range defenses.Types {
+			if lune && (d.ID == 502 || d.ID == 503) {
+				continue
+			}
+			limite := max
+			if d.ID == 407 || d.ID == 408 {
+				limite = 1
+			}
+			champs = append(champs, Champ{Cle: defenses.Cle(lune, d.ID), Libelle: d.Nom + " sur " + lieu, Aide: "Nombre à maintenir sur " + lieu + " (présent et en construction). 0 = ne pas construire ce type. Les pertes seront reconstruites lors des contrôles suivants.", Type: Entier, Defaut: 0, Min: &zero, Max: &limite})
+		}
+	}
+	return append(champs, Champ{Cle: "intervalle", Libelle: "Délai entre les contrôles", Type: Entier, Defaut: 5, Min: &un, Max: &jour, Duree: DureeMinutes})
 }

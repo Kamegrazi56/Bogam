@@ -28,14 +28,14 @@ func catalogueTest() []Section {
 
 func TestToutesLesTachesDuCatalogueSontDesactiveesParDefaut(t *testing.T) {
 	r := New(t.TempDir())
-	if len(r.catalogue) != 15 {
+	if len(r.catalogue) != 16 {
 		t.Fatalf("%d sections", len(r.catalogue))
 	}
 	for _, s := range Catalogue() {
 		if r.Actif(s.Cle) {
 			t.Errorf("%s actif par défaut", s.Cle)
 		}
-		if s.Disponible && s.Cle != "sommeil" && s.Cle != "batiments" && s.Cle != "centre_controle" && s.Cle != "recherches" && s.Cle != "formes_de_vie" && s.Cle != "decouverte" && s.Cle != "colonisation" && s.Cle != "farm" && s.Cle != "debris" && s.Cle != "cargos" && s.Cle != "vaisseaux" && s.Cle != "ferraillage" && s.Cle != "expeditions" && s.Cle != "defense" && s.Cle != "banque" {
+		if s.Disponible && s.Cle != "sommeil" && s.Cle != "batiments" && s.Cle != "centre_controle" && s.Cle != "recherches" && s.Cle != "formes_de_vie" && s.Cle != "decouverte" && s.Cle != "colonisation" && s.Cle != "farm" && s.Cle != "debris" && s.Cle != "cargos" && s.Cle != "vaisseaux" && s.Cle != "construction_defenses" && s.Cle != "ferraillage" && s.Cle != "expeditions" && s.Cle != "defense" && s.Cle != "banque" {
 			t.Errorf("%s annoncée disponible alors que rien n'est branché", s.Cle)
 		}
 	}
@@ -559,44 +559,45 @@ func TestPlanningBanqueDansLeSommeil(t *testing.T) {
 // entiers bornés, et aucun champ de durée ne doit être oublié.
 func TestChampsDureeDuCatalogue(t *testing.T) {
 	attendus := map[string]string{
-		"sommeil/variation_min":          DureeMinutes,
-		"sommeil/variation_max":          DureeMinutes,
-		"batiments/intervalle_min":       DureeMinutes,
-		"batiments/intervalle_max":       DureeMinutes,
-		"centre_controle/intervalle_min": DureeMinutes,
-		"centre_controle/intervalle_max": DureeMinutes,
-		"recherches/intervalle_min":      DureeMinutes,
-		"recherches/intervalle_max":      DureeMinutes,
-		"formes_de_vie/intervalle_min":   DureeMinutes,
-		"formes_de_vie/intervalle_max":   DureeMinutes,
-		"expeditions/duree":              DureeHeures,
-		"expeditions/attente_flotte_min": DureeSecondes,
-		"expeditions/attente_flotte_max": DureeSecondes,
-		"expeditions/attente_tour_min":   DureeSecondes,
-		"expeditions/attente_tour_max":   DureeSecondes,
-		"cargos/ecart_banque":            DureeMinutes,
-		"cargos/intervalle_min":          DureeMinutes,
-		"cargos/intervalle_max":          DureeMinutes,
-		"vaisseaux/intervalle_min":       DureeMinutes,
-		"vaisseaux/intervalle_max":       DureeMinutes,
-		"ferraillage/intervalle_min":     DureeMinutes,
-		"ferraillage/intervalle_max":     DureeMinutes,
-		"debris/intervalle_min":          DureeMinutes,
-		"debris/intervalle_max":          DureeMinutes,
-		"farm/garder_rapport":            DureeMinutes,
-		"farm/duree_vol_max":             DureeMinutes,
-		"farm/intervalle_min":            DureeMinutes,
-		"farm/intervalle_max":            DureeMinutes,
-		"banque/rapat_fenetre_min":       DureeMinutes,
-		"banque/rapat_arrivee_marge_s":   DureeSecondes,
-		"banque/rapat_avance_max_min":    DureeMinutes,
-		"banque/rapat_pose_marge_s":      DureeSecondes,
-		"defense/intervalle_min":         DureeMinutes,
-		"defense/intervalle_max":         DureeMinutes,
-		"colonisation/intervalle_min":    DureeMinutes,
-		"colonisation/intervalle_max":    DureeMinutes,
-		"decouverte/intervalle_min":      DureeMinutes,
-		"decouverte/intervalle_max":      DureeMinutes,
+		"sommeil/variation_min":            DureeMinutes,
+		"sommeil/variation_max":            DureeMinutes,
+		"batiments/intervalle_min":         DureeMinutes,
+		"batiments/intervalle_max":         DureeMinutes,
+		"centre_controle/intervalle_min":   DureeMinutes,
+		"centre_controle/intervalle_max":   DureeMinutes,
+		"recherches/intervalle_min":        DureeMinutes,
+		"recherches/intervalle_max":        DureeMinutes,
+		"formes_de_vie/intervalle_min":     DureeMinutes,
+		"formes_de_vie/intervalle_max":     DureeMinutes,
+		"expeditions/duree":                DureeHeures,
+		"expeditions/attente_flotte_min":   DureeSecondes,
+		"expeditions/attente_flotte_max":   DureeSecondes,
+		"expeditions/attente_tour_min":     DureeSecondes,
+		"expeditions/attente_tour_max":     DureeSecondes,
+		"cargos/ecart_banque":              DureeMinutes,
+		"cargos/intervalle_min":            DureeMinutes,
+		"cargos/intervalle_max":            DureeMinutes,
+		"construction_defenses/intervalle": DureeMinutes,
+		"vaisseaux/intervalle_min":         DureeMinutes,
+		"vaisseaux/intervalle_max":         DureeMinutes,
+		"ferraillage/intervalle_min":       DureeMinutes,
+		"ferraillage/intervalle_max":       DureeMinutes,
+		"debris/intervalle_min":            DureeMinutes,
+		"debris/intervalle_max":            DureeMinutes,
+		"farm/garder_rapport":              DureeMinutes,
+		"farm/duree_vol_max":               DureeMinutes,
+		"farm/intervalle_min":              DureeMinutes,
+		"farm/intervalle_max":              DureeMinutes,
+		"banque/rapat_fenetre_min":         DureeMinutes,
+		"banque/rapat_arrivee_marge_s":     DureeSecondes,
+		"banque/rapat_avance_max_min":      DureeMinutes,
+		"banque/rapat_pose_marge_s":        DureeSecondes,
+		"defense/intervalle_min":           DureeMinutes,
+		"defense/intervalle_max":           DureeMinutes,
+		"colonisation/intervalle_min":      DureeMinutes,
+		"colonisation/intervalle_max":      DureeMinutes,
+		"decouverte/intervalle_min":        DureeMinutes,
+		"decouverte/intervalle_max":        DureeMinutes,
 	}
 	vus := 0
 	for _, s := range Catalogue() {

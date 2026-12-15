@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/alaingilbert/ogame/pkg/defenses"
 	"github.com/alaingilbert/ogame/pkg/habillage"
 )
 
@@ -44,7 +45,7 @@ func presentationPage() presentation {
 			{Titre: "Rythme", Cles: []string{"sommeil"}},
 			{Titre: "Développement", Cles: []string{"batiments", "centre_controle", "recherches", "formes_de_vie"}},
 			{Titre: "Flotte et ressources", Cles: []string{"expeditions", "cargos", "vaisseaux", "ferraillage", "debris", "farm"}},
-			{Titre: "Protection et exploration", Cles: []string{"banque", "defense", "colonisation", "decouverte"}},
+			{Titre: "Protection et exploration", Cles: []string{"banque", "defense", defenses.Section, "colonisation", "decouverte"}},
 		},
 		Rubriques: map[string]rubrique{
 			"sommeil": {
@@ -187,6 +188,12 @@ func presentationPage() presentation {
 					{Titre: "Rapatriement : marges et réserves", Cles: []string{"rapat_fenetre_min", "rapat_arrivee_marge_s", "rapat_avance_max_min", "rapat_pose_marge_s", "rapat_laisser", "rapat_slots_libres"}},
 				},
 			},
+			defenses.Section: {
+				Intro:        "Choisissez les défenses à maintenir sur chaque planète et sur chaque lune.",
+				Risque:       "Dépense les ressources disponibles sur place.",
+				Consequences: "Les objectifs restent enregistrés après redémarrage. Le robot reconstruit les pertes, compte la file de production, respecte les prérequis, le sommeil et la pause. 0 = aucune construction pour ce type. Les boucliers sont limités à un exemplaire ; les missiles sont réservés aux planètes et à la capacité du silo.",
+				Groupes:      groupesDefenses(),
+			},
 			"defense": {
 				Intro:        "Choisissez la surveillance des attaques et le repli de la flotte.",
 				Risque:       "Un repli dépense du carburant.",
@@ -244,6 +251,7 @@ var correspondanceIcones = map[string]string{
 	"farm":            "reg-farm",
 	"banque":          "reg-banque",
 	"defense":         "reg-defense",
+	defenses.Section:  "reg-defense",
 	"colonisation":    "reg-colonisation",
 	"decouverte":      "reg-decouverte",
 	"_alerte":         "ui-alerte",
@@ -257,4 +265,15 @@ func construirePage() []byte {
 	p := strings.Replace(page, marquePresentation, string(b), 1)
 	p = strings.Replace(p, marqueIcones, habillage.IconesJSON(correspondanceIcones, 24), 1)
 	return []byte(habillage.Habiller(p, "/reglage"))
+}
+
+func groupesDefenses() []groupe {
+	groupes := []groupe{{Titre: "Objectifs sur toutes les planètes", Note: "Chaque planète maintient ces quantités avec ses propres ressources."}, {Titre: "Objectifs sur toutes les lunes", Note: "Chaque lune maintient ces quantités avec ses propres ressources. Les missiles ne sont pas disponibles sur les lunes."}}
+	for _, d := range defenses.Types {
+		groupes[0].Cles = append(groupes[0].Cles, defenses.Cle(false, d.ID))
+		if d.ID != 502 && d.ID != 503 {
+			groupes[1].Cles = append(groupes[1].Cles, defenses.Cle(true, d.ID))
+		}
+	}
+	return append(groupes, groupe{Titre: rythme, Cles: []string{"intervalle"}})
 }

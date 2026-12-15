@@ -13,6 +13,7 @@ import (
 	"github.com/alaingilbert/ogame/pkg/debris"
 	"github.com/alaingilbert/ogame/pkg/decouverte"
 	"github.com/alaingilbert/ogame/pkg/defense"
+	"github.com/alaingilbert/ogame/pkg/defenses"
 	"github.com/alaingilbert/ogame/pkg/device"
 	"github.com/alaingilbert/ogame/pkg/ecran"
 	"github.com/alaingilbert/ogame/pkg/expeditions"
@@ -531,6 +532,14 @@ func start(ctx context.Context, c *cli.Command) error {
 	}, auRepos)
 	vaisseauxTache.Routes(e)
 	go vaisseauxTache.Lancer(ctx.Done())
+	defensesTache := defenses.New(reglages, func() defenses.Jeu {
+		if b := comptes.Bot(); b != nil {
+			return defenses.JeuOgame{Bot: b}
+		}
+		return nil
+	}, auRepos)
+	defensesTache.Routes(e)
+	go defensesTache.Lancer(ctx.Done())
 	// Tâche Défense contre les attaques : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas
 	// allumé ; ne lit que la liste des événements, et n'envoie une flotte que si une planète ou lune
 	// de repli est choisie. Elle surveille aussi pendant le sommeil sauf si le réglage dit non.

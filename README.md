@@ -43,3 +43,9 @@ Le navigateur de l'onglet Écran (Chromium, sans fenêtre) dessine avec une cart
 - **Réglage** `BOGAM_GPU` : `auto` (défaut), `nvidia`, `intel` ou `logiciel` (processeur seul).
 - **Côté Docker** : `docker-compose.yml` donne au conteneur la NVIDIA (CDI `nvidia.com/gpu=all`) et l'Intel (`/dev/dri` + groupe `render`, 991 sur ce serveur). Si le fichier CDI de la NVIDIA disparaît de la machine, Docker refuse de démarrer : retirer alors la ligne `nvidia.com/gpu=all`.
 - Sans carte visible dans le conteneur (tests, développement) : un seul lancement, au processeur, comme avant.
+
+## Objectifs de défenses
+
+Dans **Réglage → Protection et exploration → Construction des défenses**, indiquez les quantités à maintenir pour chaque type, dans les groupes **Toutes les planètes** et **Toutes les lunes**, puis enregistrez et activez la tâche. Les quantités s’appliquent à chaque astre du groupe. Les objectifs des planètes et ceux des lunes sont indépendants.
+
+Le bot construit seulement le manque, en comptant les défenses présentes et en production. Il reconstruit donc les pertes constatées lors des contrôles suivants. Les réglages sont conservés dans `/data/reglage.json` après redémarrage. La tâche respecte le sommeil et la pause ; elle attend les ressources et les prérequis locaux, sans organiser de transport. Un objectif à 0 désactive la construction du type concerné, sans supprimer les défenses existantes. Les deux boucliers sont chacun limités à un exemplaire par astre. Les missiles sont réservés aux planètes, dans la limite de la place du silo, file comprise.
