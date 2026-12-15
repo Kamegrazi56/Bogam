@@ -81,6 +81,11 @@ const page = `<!doctype html>
  details.groupe[open]>summary::after{transform:rotate(-135deg);margin-bottom:-2px}
  details.groupe>summary:hover .titre-g{color:var(--clair)}
  .corps{padding:var(--sp-2) 0 var(--sp-4)}
+ .titre-info{display:inline-flex;align-items:center;gap:var(--sp-2);flex-wrap:wrap}
+ .info-bouton{display:inline-grid;place-items:center;flex:none;width:44px;min-height:44px;padding:10px;border:0;background:transparent;color:var(--doux);cursor:pointer;vertical-align:middle}
+ .info-bouton:hover{color:var(--clair);background:var(--carte2)}
+ .info-bouton svg{width:24px;height:24px}
+ .info-bulle{box-sizing:border-box;position:fixed;inset:auto;margin:0;width:min(420px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;padding:var(--sp-4);border:1px solid var(--bord-fort);border-radius:var(--rayon);background:var(--carte2);color:var(--texte);font:400 var(--t-corps)/1.55 var(--police);letter-spacing:normal;text-align:left;white-space:pre-line;box-shadow:0 8px 24px rgba(0,0,0,.48)}
  .note{color:var(--doux);font-size:var(--t-corps);margin:0 0 var(--sp-3);max-width:65ch;text-wrap:pretty}
  .champs{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:var(--sp-4) var(--sp-6)}
  .champ label{display:block;font-weight:600;margin-bottom:var(--sp-2)}
@@ -196,10 +201,9 @@ const page = `<!doctype html>
   <div id="scan_garde" hidden>
    <section id="scan_carte" class="carte scan-carte" aria-labelledby="scan_t">
     <div class="scan-haut">
-     <div><b id="scan_t">Vos planètes et lunes</b><span id="scan_etat" class="sous" role="status" aria-live="polite"></span></div>
+     <div><span id="scan_titre" class="titre-info"><b id="scan_t">Vos planètes et lunes</b></span><span id="scan_etat" class="sous" role="status" aria-live="polite"></span></div>
      <button id="scan_go" type="button" class="go">Scanner mes planètes</button>
     </div>
-    <button id="scan_aide_b" type="button" class="lien" aria-expanded="false" aria-controls="scan_aide">Comment ça marche ?</button>
     <p id="scan_aide" class="aide" hidden>Lit la liste de vos planètes et lunes dans le jeu. Lecture seule : aucun envoi ni construction. Les champs de position proposent ensuite ce résultat. Si le scan échoue, vos choix actuels sont conservés.</p>
    </section>
   </div>
@@ -237,11 +241,38 @@ function basculeur(libelle, cible, id, nom, cls){
   b.addEventListener('click', () => { cible.hidden = !cible.hidden; b.setAttribute('aria-expanded', String(!cible.hidden)); });
   return b;
 }
-// Ligne « libellé + bouton Aide » d'un champ ; l'aide complète s'ouvre à la demande.
+// Aides existantes : survol, clavier et clic tactile ; la couche native évite les panneaux coupés.
+function infobulle(texte, id, nom){
+  const boite = el('span', 'info'), b = el('button', 'info-bouton'), aide = el('span', 'info-bulle', texte);
+  b.type = 'button'; b.setAttribute('aria-label', nom); b.setAttribute('aria-describedby', id);
+  b.setAttribute('aria-expanded', 'false'); b.setAttribute('aria-controls', id);
+  b.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7v2"/></svg>';
+  aide.id = id; aide.setAttribute('popover', 'auto'); aide.setAttribute('role', 'tooltip');
+  let delai;
+  function fermer(){ clearTimeout(delai); if (aide.matches(':popover-open')) aide.hidePopover(); }
+  function ouvrir(){
+    clearTimeout(delai); if (!aide.matches(':popover-open')) aide.showPopover();
+    const r = b.getBoundingClientRect(), w = aide.offsetWidth, h = aide.offsetHeight;
+    aide.style.left = Math.max(16, Math.min(r.left, innerWidth - w - 16)) + 'px';
+    aide.style.top = Math.max(16, Math.min(r.bottom + 4, innerHeight - h - 16)) + 'px';
+  }
+  function differer(){ delai = setTimeout(fermer, 180); }
+  b.addEventListener('mouseenter', ouvrir); b.addEventListener('mouseleave', differer);
+  b.addEventListener('focus', ouvrir); b.addEventListener('blur', differer);
+  // Empêche le clic du bouton de replier le groupe parent.
+  b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); ouvrir(); });
+  aide.addEventListener('click', e => e.stopPropagation());
+  aide.addEventListener('mouseenter', () => clearTimeout(delai)); aide.addEventListener('mouseleave', differer);
+  aide.addEventListener('toggle', () => b.setAttribute('aria-expanded', String(aide.matches(':popover-open'))));
+  boite.append(b, aide); return boite;
+}
+window.addEventListener('resize', () => document.querySelectorAll('.info-bulle:popover-open').forEach(a => a.hidePopover()));
+
+// L'infobulle suit le libellé du champ ; son identifiant sert aussi de description accessible.
 function entete(id, c, lab){
   const ligne = el('div', 'lab-ligne'); ligne.append(lab);
-  let aide = null;
-  if (c.aide) { aide = el('div', 'aide', c.aide); ligne.append(basculeur('Aide', aide, id + '_aide', 'Aide : ' + c.libelle)); }
+  const aide = null;
+  if (c.aide) ligne.append(infobulle(c.aide, id + '_aide', c.libelle));
   return {ligne: ligne, aide: aide};
 }
 
@@ -306,7 +337,7 @@ function dureeChamp(s, c, v){
   const vals = decomposerDuree(v, unites);
   const lab = el('label', '', c.libelle); lab.id = id + '_lab'; lab.htmlFor = id + '_' + unites[0].u;
   const E = entete(id, c, lab), aide = E.aide, err = el('div', 'err'); err.id = id + '_err'; err.hidden = true;
-  const desc = (aide ? id + '_aide ' : '') + id + '_err';
+  const desc = (c.aide ? id + '_aide ' : '') + id + '_err';
   const boite = el('div', 'duree'); boite.setAttribute('role', 'group'); boite.setAttribute('aria-labelledby', lab.id);
   const inputs = [];
   function majHidden(){
@@ -349,7 +380,7 @@ function champ(s, c, v){
   const i = el('input'); i.id = id;
   const lab = el('label', '', c.libelle); lab.htmlFor = id;
   const E = entete(id, c, lab), aide = E.aide, err = el('div', 'err'); err.id = id + '_err'; err.hidden = true;
-  i.setAttribute('aria-describedby', (aide ? id + '_aide ' : '') + id + '_err');
+  i.setAttribute('aria-describedby', (c.aide ? id + '_aide ' : '') + id + '_err');
   if (c.type === 'booleen') { i.type = 'checkbox'; i.checked = !!v; w.append(i, E.ligne); }
   else {
     if (c.type === 'entier') { i.type = 'number'; i.step = 1; i.inputMode = 'numeric'; if (c.min !== undefined) i.min = c.min; if (c.max !== undefined) i.max = c.max; }
@@ -809,7 +840,9 @@ async function chargerScan(){
   majChoix(); bilanScan();
 }
 $('scan_go').addEventListener('click', lancerScan);
-$('scan_aide_b').addEventListener('click', () => { const a = $('scan_aide'); a.hidden = !a.hidden; $('scan_aide_b').setAttribute('aria-expanded', String(!a.hidden)); });
+const scanAide = $('scan_aide');
+$('scan_titre').append(infobulle(scanAide.textContent, 'scan_infobulle', $('scan_t').textContent));
+scanAide.remove();
 function lire(){
   const v = {};
   sections.forEach(s => { v[s.cle] = {}; s.champs.forEach(c => {
@@ -967,9 +1000,12 @@ function panneau(s, d, fam){
   const p = el('section'); p.id = 'rub_' + s.cle; p.hidden = true; p.setAttribute('aria-labelledby', 'titre_' + s.cle);
   const tete = el('div', 'tete'), teteTxt = el('div');
   teteTxt.append(el('p', 'ariane', 'Réglages / ' + fam));
-  const h = el('h1', '', s.titre); h.id = 'titre_' + s.cle; h.tabIndex = -1; teteTxt.append(h);
+  const h = el('h1', '', s.titre); h.id = 'titre_' + s.cle; h.tabIndex = -1;
+  const titre = el('div', 'titre-info'); titre.append(h);
+  const explications = [info.intro, s.description].filter(Boolean).join('\n\n');
+  if (explications) titre.append(infobulle(explications, 'explication_' + s.cle, s.titre));
+  teteTxt.append(titre);
   tete.append(icone(s.cle), teteTxt); p.append(tete);
-  if (info.intro) p.append(el('p', 'intro', info.intro));
   // activation : l'état est écrit en toutes lettres, distinct de l'enregistrement
   const carteAct = el('div', 'carte activation' + (on ? ' allumee' : '')), g = el('div');
   const tt = el('b', '', on ? 'Tâche activée' : 'Tâche désactivée'); tt.id = 'sw_' + s.cle;
@@ -994,8 +1030,7 @@ function panneau(s, d, fam){
     t.append(document.createTextNode(info.risque || info.consequences));
     l.append(t);
     if (info.consequences) {
-      const dt = el('p', '', info.consequences);
-      l.append(basculeur('Comprendre les risques', dt, 'risque_' + s.cle)); a.append(l, dt);
+      l.append(infobulle(info.consequences, 'risque_' + s.cle, s.titre)); a.append(l);
     } else a.append(l);
     p.append(a);
   }
@@ -1007,18 +1042,17 @@ function panneau(s, d, fam){
     dg.open = ouvertDefaut(cle);
     const sm = el('summary'), rs = el('span', 'resume');
     sm.addEventListener('click', () => setTimeout(() => { ouverts[cle] = dg.open; }, 0));
-    sm.append(el('span', 'titre-g', G.titre), rs); dg.append(sm);
+    const titreG = el('span', 'titre-g titre-info', G.titre);
+    if (G.note) titreG.append(infobulle(G.note, 'note_' + s.cle + '_' + n, G.titre));
+    sm.append(titreG, rs); dg.append(sm);
     dg.maj = () => { rs.textContent = resumeGroupe(s, G); };
     const corps = el('div', 'corps');
-    if (G.note) corps.append(el('p', 'note', G.note));
     const z = el('div', 'champs'), faits = [];
     G.cles.forEach(k => { const c = s.champs.find(x => x.cle === k); const w = champ(s, c, d.valeurs[s.cle][k]); groupeDe[s.cle + '/' + k] = dg; faits.push({c: c, w: w}); });
     if (faits.length && faits.every(f => f.c.cle.indexOf('vaisseau_') === 0 && f.c.type !== 'booleen')) corps.append(selecteurVaisseaux(s, G, faits, dg));
     faits.forEach(f => z.append(f.w));
     corps.append(z); dg.append(corps); p.append(dg);
   });
-  const bas = el('div', 'detail-bas'), expl = el('div'); expl.append(el('p', '', s.description));
-  bas.append(basculeur('Aide au fonctionnement', expl, 'explication_' + s.cle), expl); p.append(bas);
   return p;
 }
 function dessiner(d){
@@ -1076,6 +1110,7 @@ function message(t, txt, detail){
 // ---------- navigation ----------
 function placerScan(cle){ const z = $('scanp_' + cle); (z || $('scan_garde')).append($('scan_carte')); }
 function aller(cle, focus){
+  document.querySelectorAll('.info-bulle:popover-open').forEach(a => a.hidePopover());
   courante = cle; placerScan(cle);
   sections.forEach(s => {
     $('rub_' + s.cle).hidden = s.cle !== cle;
