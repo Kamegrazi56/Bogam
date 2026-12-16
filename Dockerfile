@@ -1,6 +1,6 @@
 # Bogam = ogame.mod (ogamed) v13-fix.4, repris en l'état.
 # Étape 1 : compilation du service ogamed.
-FROM golang:1.24-bookworm AS build
+FROM public.ecr.aws/docker/library/golang:1.24-bookworm AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -9,7 +9,7 @@ RUN CGO_ENABLED=0 go build -o /out/ogamed ./cmd/ogamed \
     && CGO_ENABLED=0 go build -o /out/ogamed-tbot ./cmd/ogamed-tbot
 
 # Étape 2 : image légère avec seulement le programme, les certificats, Chromium et les pilotes de dessin Mesa (carte Intel).
-FROM debian:bookworm-slim
+FROM public.ecr.aws/docker/library/debian:bookworm-slim
 LABEL org.opencontainers.image.source="https://github.com/Kamegrazi56/Bogam"
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates chromium fonts-liberation \
