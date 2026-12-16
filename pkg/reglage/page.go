@@ -128,8 +128,16 @@ const page = `<!doctype html>
  .grille-etat{color:var(--ambre);font-size:var(--t-meta);margin-top:var(--sp-2)}
  .grille.inactive .grille-corps{opacity:.55}
  .departs-liste{display:grid;gap:var(--sp-2);margin:0 0 var(--sp-3)}
- .departs-liste-defilante{max-height:min(16rem,40vh);overflow-y:auto;scrollbar-gutter:stable}
- .departs-liste-defilante:focus-visible{outline:2px solid var(--clair);outline-offset:2px}
+ .departs-grille{container-type:inline-size}
+ .departs-blocs{display:grid;gap:var(--sp-2) var(--sp-4)}
+ .departs-bloc{min-width:0;align-self:start}
+ .departs-grille .departs-ligne{display:grid;grid-template-columns:minmax(0,1fr) 4rem 3rem;gap:0;min-height:36px;padding:0 var(--sp-2);border-radius:0;box-shadow:none}
+ .departs-grille .departs-ligne+.departs-ligne{border-top:0}
+ .departs-grille .departs-ligne b{overflow-wrap:anywhere}
+ .departs-grille .departs-ligne label{display:grid;place-items:center;min-height:36px}
+ .departs-grille .departs-entete{font-size:var(--t-meta);text-align:center;background:var(--carte2)}
+ .departs-grille .departs-entete span:first-child{text-align:left}
+ @container (min-width:42rem){.departs-blocs{grid-template-columns:repeat(2,minmax(0,1fr))}}
  .departs-ligne{display:flex;flex-wrap:wrap;gap:var(--sp-2) var(--sp-4);align-items:center;background:var(--creux);border:1px solid var(--bord);border-radius:var(--rayon);padding:var(--sp-2) var(--sp-4);box-shadow:var(--ombre-creux)}
  .departs-ligne b{flex:1 1 220px;font-weight:600}
  .departs-ligne label{display:inline-flex;gap:var(--sp-2);align-items:center;font-size:var(--t-corps)}
@@ -493,8 +501,7 @@ function departs(s, c, v){
     if (!choisis[k]) choisis[k] = {p: false, l: false};
     if (lune) choisis[k].l = true; else choisis[k].p = true;
   });
-  const liste = el('div', 'departs-liste departs-liste-defilante');
-  liste.tabIndex = 0;
+  const liste = el('div', 'departs-liste departs-grille');
   liste.setAttribute('role', 'group'); liste.setAttribute('aria-label', c.libelle);
   const etatTxt = el('div', 'grille-etat'); etatTxt.setAttribute('role', 'status');
   function ordre(a, b){ const x = a.split(':').map(Number), y = b.split(':').map(Number); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] - y[i]; return 0; }
@@ -511,7 +518,17 @@ function departs(s, c, v){
     Object.keys(choisis).forEach(k => { if (!lignes[k]) lignes[k] = {nom: '', lune: false}; });
     const ks = Object.keys(lignes).sort(ordre);
     if (!ks.length) { liste.append(el('div', 'departs-vide', "Aucune planète : cliquez sur « Scanner mes planètes » en haut de la page, ou écrivez des coordonnées G:S:P ci-dessous.")); return; }
-    ks.forEach(k => {
+    const blocs = el('div', 'departs-blocs');
+    let bloc;
+    ks.forEach((k, index) => {
+      if (index === 0 || index === Math.ceil(ks.length / 2)) {
+        bloc = el('div', 'departs-bloc');
+        const entete = el('div', 'departs-ligne departs-entete');
+        entete.setAttribute('aria-hidden', 'true');
+        entete.append(el('span', '', 'Départ'), el('span', '', 'Planète'), el('span', '', 'Lune'));
+        bloc.append(entete);
+        blocs.append(bloc);
+      }
       const l = lignes[k], ligne = el('div', 'departs-ligne');
       ligne.append(el('b', '', (l.nom || 'Planète') + ' — ' + k));
       [['p', 'Planète'], ['l', 'Lune']].forEach(([cle, nom]) => {
@@ -525,10 +542,12 @@ function departs(s, c, v){
           if (!choisis[k].p && !choisis[k].l) delete choisis[k];
           ecrire();
         });
-        lb.append(i, document.createTextNode(absente ? nom + ' (aucune)' : nom)); ligne.append(lb);
+        if (absente) lb.title = 'Aucune lune détectée';
+        lb.append(i); ligne.append(lb);
       });
-      liste.append(ligne);
+      bloc.append(ligne);
     });
+    liste.append(blocs);
   }
   const barre = el('div', 'grille-barre');
   const saisie = el('input'); saisie.type = 'text'; saisie.placeholder = 'ou G:S:P à la main'; saisie.maxLength = 12; saisie.setAttribute('aria-label', 'Ajouter un départ à la main (G:S:P)');
