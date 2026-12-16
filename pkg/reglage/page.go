@@ -128,6 +128,7 @@ const page = `<!doctype html>
  .grille-etat{color:var(--ambre);font-size:var(--t-meta);margin-top:var(--sp-2)}
  .grille.inactive .grille-corps{opacity:.55}
  .departs-liste{display:grid;gap:var(--sp-2);margin:0 0 var(--sp-3)}
+ .champ.departs-expedition{grid-column:1/-1}
  .departs-grille{container-type:inline-size}
  .departs-blocs{display:grid;gap:var(--sp-2) var(--sp-4)}
  .departs-bloc{min-width:0;align-self:start}
@@ -489,7 +490,7 @@ function grille(s, c, v){
 // ---------- départs à cocher : une ligne par planète du scan, cases « Planète » et « Lune » (expéditions) ----------
 // Le texte enregistré reste « 5:63:8 lune ; 5:64:8 » (planète sans suffixe, lune avec « lune »).
 function departs(s, c, v){
-  const id = idc(s, c), w = el('div', 'champ departs'); w.id = 'w_' + id;
+  const id = idc(s, c), w = el('div', 'champ departs departs-expedition'); w.id = 'w_' + id;
   const h = el('input'); h.type = 'hidden'; h.id = id; h.value = v;
   const E = entete(id, c, el('div', 'lab-titre', c.libelle));
   const choisis = {}; // « G:S:P » -> {p: planète cochée, l: lune cochée}
