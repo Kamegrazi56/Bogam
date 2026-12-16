@@ -24,7 +24,7 @@ func (j JeuOgame) Lunes() ([]Cible, error) {
 }
 
 // Etat lit les flottes en vol et les emplacements (lecture seule : la page Flotte). Une banque en vol
-// est une flotte « Stationner », à l'aller, qui part d'une lune et arrive sur une lune.
+// est une flotte « Stationner », qui part d'une lune et arrive sur une lune.
 func (j JeuOgame) Etat() (Etat, error) {
 	fleets, slots, err := j.Bot.GetFleets()
 	if err != nil {
@@ -32,8 +32,13 @@ func (j JeuOgame) Etat() (Etat, error) {
 	}
 	e := Etat{Utilises: slots.InUse, Total: slots.Total}
 	for _, f := range fleets {
-		if f.Mission == Mission && !f.ReturnFlight && f.Origin.Type == ogame.MoonType && f.Destination.Type == ogame.MoonType {
-			e.Vols = append(e.Vols, Vol{Origine: f.Origin, Destination: f.Destination, Dans: time.Duration(f.ArriveIn) * time.Second})
+		if f.Mission == Mission && f.Origin.Type == ogame.MoonType && f.Destination.Type == ogame.MoonType {
+			restant := f.ArriveIn
+			if f.ReturnFlight {
+				restant = f.BackIn
+			}
+			e.Vols = append(e.Vols, Vol{ID: f.ID, Depart: f.StartTime, Retour: f.ReturnFlight,
+				Origine: f.Origin, Destination: f.Destination, Dans: time.Duration(restant) * time.Second})
 		}
 		// Un rapatriement : transport (aller) chargé de ressources vers une lune.
 		if f.Mission == ogame.Transport && !f.ReturnFlight && f.Resources.Total() > 0 && f.Destination.Type == ogame.MoonType {
@@ -74,16 +79,13 @@ func (j JeuOgame) Vols(c Cible, dest ogame.Coordinate, ships ogame.ShipsInfos) [
 }
 
 // EnvoyerTout envoie la flotte « Stationner » vers dest à la vitesse choisie, en lisant en direct
-// les ressources et données exactes de la page Flotte d'OGame (« Tout emporter »). C'est le seul
-// appel qui agit dans le jeu. EnsureFleetAllResources refuse l'envoi si les vaisseaux ne sont pas
+// les ressources et données exactes de la page Flotte d'OGame (« Tout emporter »). EnsureFleetAllResources refuse l'envoi si les vaisseaux ne sont pas
 // tous là ou s'il manque du deutérium.
-func (j JeuOgame) EnvoyerTout(c Cible, dest ogame.Coordinate, ships ogame.ShipsInfos, vitesse ogame.Speed) (ogame.Resources, error) {
-	fleet, err := j.Bot.EnsureFleetAllResources(c.ID, ships, vitesse, dest, Mission, 0, 0)
-	if err != nil {
-		return ogame.Resources{}, err
-	}
-	return fleet.Resources, nil
+func (j JeuOgame) EnvoyerTout(c Cible, dest ogame.Coordinate, ships ogame.ShipsInfos, vitesse ogame.Speed) (ogame.Fleet, error) {
+	return j.Bot.EnsureFleetAllResources(c.ID, ships, vitesse, dest, Mission, 0, 0)
 }
+
+func (j JeuOgame) Rappeler(id ogame.FleetID) error { return j.Bot.CancelFleet(id) }
 
 // HeureServeur donne l'heure du serveur de jeu (lecture seule) : le planning de la banque s'y règle.
 func (j JeuOgame) HeureServeur() (time.Time, error) { return j.Bot.ServerTime() }

@@ -31,21 +31,22 @@ type envoi struct {
 
 // jeuFaux : aucune requête réelle ; compte les lectures et les envois demandés.
 type jeuFaux struct {
-	lunes         []Cible
-	etat          Etat
-	inv           map[ogame.CelestialID]Inventaire
-	carburant     int64
-	carburantVol  func(dest ogame.Coordinate, v ogame.Speed) int64 // si nil : utilise carburant
-	duree         func(dest ogame.Coordinate, v ogame.Speed) time.Duration
-	avantEnvoi    func(c Cible, dest ogame.Coordinate, v ogame.Speed) // exécuté juste avant la lecture live des ressources
-	heure         time.Time                                           // heure du serveur
-	heureErr      error
-	refuser       bool
-	envois        []envoi
-	lectures      int // lectures de vaisseaux sur les lunes (Vaisseaux)
-	lecturesRes   int // lectures de ressources (uniquement dans EnvoyerTout)
-	appelsVols    int // nombre d'appels à Vols (doit être 1 par lune destination, pas 10)
-	etats         int
+	rappels      []ogame.FleetID
+	lunes        []Cible
+	etat         Etat
+	inv          map[ogame.CelestialID]Inventaire
+	carburant    int64
+	carburantVol func(dest ogame.Coordinate, v ogame.Speed) int64 // si nil : utilise carburant
+	duree        func(dest ogame.Coordinate, v ogame.Speed) time.Duration
+	avantEnvoi   func(c Cible, dest ogame.Coordinate, v ogame.Speed) // exécuté juste avant la lecture live des ressources
+	heure        time.Time                                           // heure du serveur
+	heureErr     error
+	refuser      bool
+	envois       []envoi
+	lectures     int // lectures de vaisseaux sur les lunes (Vaisseaux)
+	lecturesRes  int // lectures de ressources (uniquement dans EnvoyerTout)
+	appelsVols   int // nombre d'appels à Vols (doit être 1 par lune destination, pas 10)
+	etats        int
 }
 
 func (j *jeuFaux) Lunes() ([]Cible, error) { return append([]Cible{}, j.lunes...), nil }
@@ -73,22 +74,27 @@ func (j *jeuFaux) Vols(_ Cible, dest ogame.Coordinate, _ ogame.ShipsInfos) []Opt
 	return out
 }
 func (j *jeuFaux) HeureServeur() (time.Time, error) { return j.heure, j.heureErr }
-func (j *jeuFaux) EnvoyerTout(c Cible, dest ogame.Coordinate, f ogame.ShipsInfos, v ogame.Speed) (ogame.Resources, error) {
+func (j *jeuFaux) EnvoyerTout(c Cible, dest ogame.Coordinate, f ogame.ShipsInfos, v ogame.Speed) (ogame.Fleet, error) {
 	if j.avantEnvoi != nil {
 		j.avantEnvoi(c, dest, v)
 	}
 	j.lecturesRes++
 	if j.refuser {
-		return ogame.Resources{}, errors.New("refusé")
+		return ogame.Fleet{}, errors.New("refusé")
 	}
 	inv := j.inv[c.ID]
 	fuel := j.fuelPour(dest, v)
 	if inv.Ressources.Deuterium < fuel {
-		return ogame.Resources{}, ogame.ErrNotEnoughDeuterium
+		return ogame.Fleet{}, ogame.ErrNotEnoughDeuterium
 	}
 	charge, _, _ := Charge(inv.Ressources, inv.Capacite, fuel)
 	j.envois = append(j.envois, envoi{c, dest, f, v, charge})
-	return charge, nil
+	return ogame.Fleet{ID: ogame.FleetID(len(j.envois)), Resources: charge}, nil
+}
+
+func (j *jeuFaux) Rappeler(id ogame.FleetID) error {
+	j.rappels = append(j.rappels, id)
+	return nil
 }
 
 func cible(id int, s int64) Cible { return Cible{ID: ogame.CelestialID(id), Coord: lune(3, s, 8)} }
@@ -234,13 +240,13 @@ func TestAucuneDureeNeConvientOnChercheLeProchainCreneau(t *testing.T) {
 	if a := tache.prochaine.Sub(tache.local()); a > attenteMax {
 		t.Errorf("attente %v : plafonnée à %v pour relire les flottes", a, attenteMax)
 	}
-	avancer(tache, j, 5*time.Hour+59*time.Minute) // 15 h 59 : trop tôt
+	avancer(tache, j, 59*time.Minute) // 10 h 59 : le créneau est hors de portée
 	tache.prochaine = time.Time{}
 	tache.Controler()
 	if len(j.envois) != 0 {
-		t.Fatalf("envoi à 15 h 59 : %+v", j.envois)
+		t.Fatalf("envoi à 10 h 59 : %+v", j.envois)
 	}
-	avancer(tache, j, 2*time.Minute) // 16 h 01 : l'arrivée tombe à 18 h 01
+	avancer(tache, j, 5*time.Hour+2*time.Minute) // 16 h 01 : l'arrivée tombe à 18 h 01
 	tache.prochaine = time.Time{}
 	tache.Controler()
 	if len(j.envois) != 1 {
@@ -519,5 +525,35 @@ func TestRepliSurVitesseMoinsGourmandeSiManqueDeuterium(t *testing.T) {
 	}
 	if j.envois[0].charge.Deuterium != 40_000 {
 		t.Errorf("deutérium embarqué = %d, attendu 40000", j.envois[0].charge.Deuterium)
+	}
+}
+
+func TestRappelQuandAucunAllerDirectNeConvient(t *testing.T) {
+	tache, p, j := nouveau()
+	p.textes[CleSemaine] = planningJour("13:00", "14:00")
+	tache.Controler() // à 10 h, un aller de 2 h se poserait avant le créneau.
+	if len(j.envois) != 1 || !tache.rappelPrevu(1) {
+		t.Fatalf("un vol à rappeler était attendu : %s", tache.message)
+	}
+	envoi := j.envois[0]
+	j.etat.Vols = []Vol{{ID: 1, Origine: j.lunes[0].Coord, Destination: envoi.dest, Depart: lundi10h, Dans: 2 * time.Hour}}
+	avancer(tache, j, 89*time.Minute)
+	j.etat.Vols[0].Dans = 31 * time.Minute
+	tache.Controler()
+	if len(j.rappels) != 0 || !strings.Contains(tache.message, "11:30") {
+		t.Fatalf("rappel attendu à 11 h 30 : %s", tache.message)
+	}
+	avancer(tache, j, time.Minute)
+	j.etat.Vols[0].Dans = 30 * time.Minute
+	tache.Controler()
+	if len(j.rappels) != 1 || j.rappels[0] != 1 {
+		t.Fatalf("rappel attendu pour la banque : %v", j.rappels)
+	}
+	avancer(tache, j, intervalle)
+	j.etat.Vols[0].Retour = true
+	j.etat.Vols[0].Dans = 89 * time.Minute
+	tache.Controler()
+	if len(j.rappels) != 1 || len(j.envois) != 1 {
+		t.Fatalf("la banque en retour devait être surveillée sans envoi ni rappel supplémentaire")
 	}
 }

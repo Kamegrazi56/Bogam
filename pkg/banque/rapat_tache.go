@@ -76,13 +76,14 @@ type cycleRapat struct {
 
 // Rapatriement rapatrie les ressources des planètes vers la banque. Il se lance avec Lancer.
 type Rapatriement struct {
-	param   Parametres
-	jeu     func() JeuRapat // nil tant que le jeu n'est pas connecté
-	dort    func() bool
-	enPause func() bool
-	local   func() time.Time
-	tirer   func(int) int
-	pause   func(time.Duration)
+	rappelPrevu func(ogame.FleetID) bool
+	param       Parametres
+	jeu         func() JeuRapat // nil tant que le jeu n'est pas connecté
+	dort        func() bool
+	enPause     func() bool
+	local       func() time.Time
+	tirer       func(int) int
+	pause       func(time.Duration)
 	// coord : coordinateur partagé avec Construire, Bâtiments et Recherches (nil : aucune protection).
 	coord *coordination.Coordinateur
 
@@ -103,6 +104,9 @@ type Rapatriement struct {
 // arrivée mais construction pas encore lancée, ou construction en attente de ressources), et il prend le
 // verrou d'envoi le temps de lire une planète et d'y faire partir ses cargos.
 func (t *Rapatriement) Coordonner(coord *coordination.Coordinateur) { t.coord = coord }
+
+// SuivreBanque exclut les vols destinés à être rappelés.
+func (t *Rapatriement) SuivreBanque(b *Tache) { t.rappelPrevu = b.rappelPrevu }
 
 // protege donne les ressources d'une planète à ne pas rapatrier. À lire AVANT le stock de la planète :
 // si la construction se lance entre les deux, on garde trop un instant plutôt que pas assez.
@@ -272,6 +276,9 @@ func (t *Rapatriement) passe(jeu JeuRapat, lunes []ogame.Coordinate, seuils Seui
 	// La banque qui arrive la première sur une des lunes choisies.
 	var vol *Vol
 	for i := range etat.Vols {
+		if etat.Vols[i].Retour || (t.rappelPrevu != nil && t.rappelPrevu(etat.Vols[i].ID)) {
+			continue
+		}
 		if DansListe(lunes, etat.Vols[i].Destination) && (vol == nil || etat.Vols[i].Dans < vol.Dans) {
 			vol = &etat.Vols[i]
 		}
