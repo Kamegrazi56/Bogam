@@ -18,7 +18,7 @@ func Catalogue() []Section {
 		{Cle: "sommeil", Titre: "Sommeil", Description: "Heures où le robot est éveillé, jour par jour, sur une grille de la semaine ; le reste du temps il ne fait rien. Les heures sont celles du serveur de jeu.", Disponible: true, Champs: sommeil(), Verifier: verifierSommeil},
 		{Cle: "batiments", Titre: "Construction des bâtiments", Description: "Mines et bâtiments, montés un par un jusqu'aux niveaux maximum choisis. Dépense de vraies ressources. Mettre 0 pour ne pas construire un bâtiment.", Disponible: true, Champs: batiments()},
 		{Cle: "centre_controle", Titre: "Centre de contrôle (Scanner d'IA)", Description: "Les 7 bâtiments de l'onglet « Centre de contrôle » de la page Scanner d'IA, développés planète par planète jusqu'aux niveaux maximum choisis (le moins cher d'abord, un seul lancement à la fois par planète). Dépense de vraies ressources. Mettre 0 pour ne pas développer un bâtiment.", Disponible: true, Champs: centreControle()},
-		{Cle: "orion", Titre: "Orion – Livraisons JcE", Description: "Recherche des livraisons pacifiques, envoie des transporteurs et récupère les récompenses. Utilise les conversions de lithium existantes. Les plafonds s’appliquent à chaque scan ou retrait. Les scans renouvellent la liste des anomalies.", Disponible: true, Champs: orion()},
+		{Cle: "orion", Titre: "Orion – Livraisons JcE", Description: "Recherche des livraisons pacifiques, envoie des transporteurs et récupère les récompenses. Utilise les conversions de lithium existantes. Seuls les scans lancés par Bogam comptent dans la limite quotidienne.", Disponible: true, Champs: orion()},
 		{Cle: "recherches", Titre: "Recherches", Description: "Recherches lancées une par une jusqu'aux niveaux maximum choisis, sur la planète choisie (sinon celle au plus gros laboratoire). Dépense de vraies ressources. Mettre 0 pour ne pas lancer une recherche.", Disponible: true, Champs: recherches()},
 		{Cle: "banque", Titre: "Banque (flotte de lune en lune)", Description: "La « banque » est votre flotte qui vole de lune en lune en mission Stationner : en vol entre deux lunes, un autre joueur ne peut pas la trouver. Quand elle se pose sur une lune, le robot la renvoie aussitôt vers une autre de vos lunes, avec toutes les ressources de la lune, sauf si des cargos lui rapatrient des ressources : elle les attend. Un planning jour par jour dit à quelles heures la flotte a le droit d'être posée ; le robot choisit des vols qui arrivent dans ces heures. Dépense du carburant à chaque vol. Rien ne part tant que deux lunes, un type de vaisseau et une heure du planning ne sont pas choisis. Pour que des ressources arrivent avec la banque, deux fonctions existent, indépendantes : « Rapatrier vers la banque » dans la tâche Cargos, ou le « Rapatriement » de cette rubrique (mêmes seuils pour toutes les planètes, envoi vers la planète liée à la lune d'arrivée puis transfert vers la lune avant la pose).", Disponible: true, Champs: banque()},
 		{Cle: "defense", Titre: "Défense contre les attaques", Description: "Surveille les attaques qui arrivent (liste des événements du jeu, lecture seule) et écrit une alerte dans le journal. Si une planète ou lune de repli est choisie, envoie aussi la flotte de la planète ou lune visée « Stationner » vers ce repli, avec ou sans ressources : dépense du carburant. Pas de son d'alarme, pas d'espionnage ni de message à l'attaquant, pas de missiles d'interception. Rien ne part tant que la destination de repli n'est pas choisie.", Disponible: true, Champs: defense()},
@@ -492,14 +492,8 @@ func constructionDefenses() []Champ {
 }
 
 func orion() []Champ {
-	un, max := 1, 2000000000
 	return []Champ{
-		{Cle: "origine", Libelle: "Planète de départ", Type: Texte, Defaut: "", LongMax: 20, Position: PosPlanete},
-		{Cle: "niveau", Libelle: "Niveau maximum des anomalies", Type: Entier, Defaut: 1, Min: &un, Max: &max},
-		{Cle: "portee", Libelle: "Portée du scan (systèmes)", Type: Entier, Defaut: 10, Min: &un, Max: &max},
-		{Cle: "petits", Libelle: "Petits transporteurs par livraison", Type: Entier, Defaut: 0, Min: &zero, Max: &max},
-		{Cle: "grands", Libelle: "Grands transporteurs par livraison", Type: Entier, Defaut: 0, Min: &zero, Max: &max},
-		{Cle: "plafond_scan", Libelle: "Lithium maximum par scan", Aide: "0 = ne pas scanner.", Type: Entier, Defaut: 0, Min: &zero, Max: &max},
-		{Cle: "plafond_retrait", Libelle: "Lithium maximum par retrait", Aide: "0 = ne pas activer de livraison ni retirer de récompense.", Type: Entier, Defaut: 0, Min: &zero, Max: &max},
+		{Cle: "origine", Libelle: "Planètes de départ", Aide: "Bogam tire au sort une planète parmi celles cochées pour une nouvelle livraison.", Type: Texte, Defaut: "", LongMax: 1000, Position: PosCasesPlanetes},
+		{Cle: "scans_par_jour", Libelle: "Nombre maximal de tirages par jour", Aide: "Un tirage correspond à un scan lancé par Bogam. Compteur remis à zéro à minuit, heure du jeu. 0 = tâche en attente.", Type: Entier, Defaut: 0, Min: &zero},
 	}
 }

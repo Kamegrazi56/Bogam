@@ -389,7 +389,7 @@ func start(ctx context.Context, c *cli.Command) error {
 	}, auRepos)
 	centre.Routes(e)
 	go centre.Lancer(ctx.Done())
-	livraisons := orion.New(reglages, func() orion.Jeu {
+	livraisons := orion.New(compte.DossierDonnees(), reglages, func() orion.Jeu {
 		if b := comptes.Bot(); b != nil {
 			return b
 		}

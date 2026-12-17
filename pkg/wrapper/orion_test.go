@@ -110,3 +110,36 @@ func TestOrionRewardCost(t *testing.T) {
 	_, err = parseOrionRewardCost(offer("", "disabled"), 33727706)
 	require.Error(t, err)
 }
+
+func TestOrionScanDefaults(t *testing.T) {
+	body := []byte(`<div id="scanner"><input id="anomalyLevelInput" value="535" />
+	<span class="scannerRangeSelected" data-value="10">10 systèmes</span></div>`)
+	level, scanRange, err := orionScanDefaults(body)
+	require.NoError(t, err)
+	require.Equal(t, "535", level)
+	require.Equal(t, "10", scanRange)
+	_, _, err = orionScanDefaults([]byte(`<div id="scanner"></div>`))
+	require.Error(t, err)
+}
+
+func TestOrionCargoFromLargestWave(t *testing.T) {
+	body := []byte(`<div class="anomalyMission" data-space-object-id="33727706">
+	  <div class="fleetTooltip"><div class="fleetTooltipRow">
+	    <span class="fleetTooltipName">Grand transporteur</span><span class="fleetTooltipCount">200</span></div></div>
+	  <div class="fleetTooltip"><div class="fleetTooltipRow">
+	    <span class="fleetTooltipName">Petit transporteur</span><span class="fleetTooltipCount">1.476</span></div>
+	    <div class="fleetTooltipRow"><span class="fleetTooltipName">Grand transporteur</span><span class="fleetTooltipCount">236</span></div>
+	    <div class="fleetTooltipRow"><span class="fleetTooltipName">Sonde d'espionnage</span><span class="fleetTooltipCount">4.253</span></div></div>
+	</div>`)
+	required, err := orionCargoRequired(body, 33727706)
+	require.NoError(t, err)
+	require.EqualValues(t, 13280000, required)
+	ships, err := orionCargoFleet(required, ogame.ShipsInfos{LargeCargo: 600})
+	require.NoError(t, err)
+	require.EqualValues(t, 532, ships.LargeCargo)
+	ships, err = orionCargoFleet(required, ogame.ShipsInfos{LargeCargo: 500, SmallCargo: 160})
+	require.NoError(t, err)
+	require.EqualValues(t, 156, ships.SmallCargo)
+	_, err = orionCargoFleet(required, ogame.ShipsInfos{LargeCargo: 500, SmallCargo: 155})
+	require.Error(t, err)
+}

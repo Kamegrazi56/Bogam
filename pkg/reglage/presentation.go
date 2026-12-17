@@ -81,12 +81,12 @@ func presentationPage() presentation {
 				},
 			},
 			"orion": {
-				Intro:        "Choisissez une planète de départ, les transporteurs et les plafonds de lithium.",
+				Intro:        "Cochez les planètes de départ et choisissez le nombre maximal de tirages par jour.",
 				Risque:       "Dépense du lithium et du carburant.",
 				Consequences: "Les récompenses peuvent être retirées entre deux vagues. Le jeu les livre ensuite sur la planète de départ. Le bot n’achète pas d’antimatière.",
 				Groupes: []groupe{
-					{Titre: "Départ et flotte", Cles: []string{"origine", "petits", "grands"}},
-					{Titre: "Scanner et récompenses", Cles: []string{"niveau", "portee", "plafond_scan", "plafond_retrait"}},
+					{Titre: "Départ", Cles: []string{"origine"}},
+					{Titre: "Scanner", Cles: []string{"scans_par_jour"}},
 				},
 			},
 			"recherches": {

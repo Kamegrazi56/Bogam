@@ -17,16 +17,8 @@ import (
 // OrionMission summarizes an activated delivery associated with the selected origin.
 type OrionMission struct {
 	ID         int64
-	Level      int64
 	CanSend    bool
 	CanCollect bool
-}
-
-func (b *OGame) orionMissions(origin ogame.CelestialID) ([]byte, error) {
-	return b.getPageContent(url.Values{
-		"page": {"ingame"}, "component": {"orion"}, "tab": {"missions"},
-		"cp": {strconv.FormatInt(int64(origin), 10)},
-	})
 }
 
 // GetOrionMissions reads activated PvE deliveries shown on the departure planet.
@@ -34,7 +26,7 @@ func (b *OGame) GetOrionMissions(origin ogame.CelestialID) ([]OrionMission, erro
 	p := b.withPriority(taskRunner.Normal)
 	p.begin("GetOrionMissions")
 	defer p.done()
-	body, err := b.orionMissions(origin)
+	body, _, err := b.orionTab(origin, "missions", "fetchMissions")
 	if err != nil {
 		return nil, err
 	}
@@ -50,7 +42,7 @@ func parseOrionMissions(body []byte, origin ogame.Coordinate) ([]OrionMission, e
 	if err != nil {
 		return nil, err
 	}
-	root := doc.Find("#orion")
+	root := doc.Find("#orionMission")
 	if root.Length() != 1 {
 		return nil, errors.New("aperçu Orion introuvable")
 	}
@@ -69,16 +61,11 @@ func parseOrionMissions(body []byte, origin ogame.Coordinate) ([]OrionMission, e
 		send := row.Find("button.primaryAction").Not(":disabled, .disabled, [aria-disabled=true]")
 		canSend := row.Find(".ownFleet").Length() == 0 &&
 			orionFleetLink.MatchString(strings.TrimSpace(send.AttrOr("onclick", "")))
-		levelText := strings.Fields(row.Find(".missionLevel").Text())
-		var level int64
-		if len(levelText) > 0 {
-			level, _ = strconv.ParseInt(levelText[len(levelText)-1], 10, 64)
-		}
 		if !belongsToOrigin && !canSend {
 			return
 		}
 		collect := row.Find("button.collectRewards").Not(":disabled, .disabled, [aria-disabled=true]")
-		missions = append(missions, OrionMission{ID: id, Level: level, CanSend: canSend, CanCollect: belongsToOrigin && collect.Length() == 1})
+		missions = append(missions, OrionMission{ID: id, CanSend: canSend, CanCollect: belongsToOrigin && collect.Length() == 1})
 	})
 	return missions, nil
 }
@@ -113,7 +100,7 @@ func (b *OGame) CollectOrionDelivery(origin ogame.CelestialID, id, maxLithium in
 	p.begin("CollectOrionDelivery")
 	defer p.done()
 
-	body, err := b.orionMissions(origin)
+	body, token, err := b.orionTab(origin, "missions", "fetchMissions")
 	if err != nil {
 		return err
 	}
@@ -127,17 +114,13 @@ func (b *OGame) CollectOrionDelivery(origin ogame.CelestialID, id, maxLithium in
 	}
 	for _, mission := range missions {
 		if mission.ID == id && mission.CanCollect {
-			return b.collectOrionReward(origin, id, maxLithium, body)
+			return b.collectOrionReward(origin, id, maxLithium, token)
 		}
 	}
 	return errors.New("aucune récompense disponible pour cette livraison JcE")
 }
 
-func (b *OGame) collectOrionReward(origin ogame.CelestialID, id, maxLithium int64, missions []byte) error {
-	token, err := tokenOrion(missions)
-	if err != nil {
-		return err
-	}
+func (b *OGame) collectOrionReward(origin ogame.CelestialID, id, maxLithium int64, token string) error {
 	idText := strconv.FormatInt(id, 10)
 	body, err := b.getPageContent(url.Values{
 		"page": {"componentOnly"}, "component": {"orion"}, "action": {"fetchCollectRewardsOverlay"},

@@ -2,6 +2,10 @@ package orion
 
 import (
 	"log"
+	"math"
+	"math/rand"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/alaingilbert/ogame/pkg/ogame"
@@ -20,21 +24,24 @@ type Jeu interface {
 	GetCachedCelestial(wrapper.IntoCelestial) (wrapper.Celestial, error)
 	GetOrionMissions(ogame.CelestialID) ([]wrapper.OrionMission, error)
 	GetOrionDeliveries(ogame.CelestialID) ([]wrapper.OrionDelivery, error)
-	ScanOrion(ogame.CelestialID, int64, int64, int64) error
+	ServerTime() (time.Time, error)
+	ScanOrion(ogame.CelestialID, func() (bool, error)) error
 	ActivateOrionDelivery(ogame.CelestialID, int64, int64) error
-	SendOrionDelivery(ogame.CelestialID, int64, int64, int64) (ogame.Fleet, error)
+	SendOrionDelivery(ogame.CelestialID, int64) (ogame.Fleet, error)
 	CollectOrionDelivery(ogame.CelestialID, int64, int64) error
 }
 
 type Tache struct {
-	param        Parametres
-	jeu          func() Jeu
-	auRepos      func() bool
-	prochainScan time.Time
+	param         Parametres
+	jeu           func() Jeu
+	auRepos       func() bool
+	prochainScan  time.Time
+	departEnCours ogame.CelestialID
+	quotaPath     string
 }
 
-func New(param Parametres, jeu func() Jeu, auRepos func() bool) *Tache {
-	return &Tache{param: param, jeu: jeu, auRepos: auRepos}
+func New(dataDir string, param Parametres, jeu func() Jeu, auRepos func() bool) *Tache {
+	return &Tache{param: param, jeu: jeu, auRepos: auRepos, quotaPath: filepath.Join(dataDir, "orion-scans.json")}
 }
 
 func (t *Tache) Lancer(done <-chan struct{}) {
@@ -55,47 +62,39 @@ func (t *Tache) Lancer(done <-chan struct{}) {
 // controler effectue au plus une action par passage. Le jeu reste la source
 // de l'état des missions, y compris au redémarrage du bot.
 func (t *Tache) controler() error {
-	if !t.param.Actif(Section) || t.auRepos() {
-		return nil
-	}
-	coord, err := ogame.ParseCoord(t.param.Texte(Section, "origine"))
-	if err != nil || !coord.IsPlanet() {
+	if !t.peutAgir() {
 		return nil
 	}
 	jeu := t.jeu()
 	if jeu == nil {
 		return nil
 	}
-	origine, err := jeu.GetCachedCelestial(coord)
-	if err != nil || origine == nil {
-		return err
+	id := t.choisirDepart(jeu)
+	if id == 0 {
+		return nil
 	}
-	id := origine.GetID()
-	niveau := int64(t.param.Entier(Section, "niveau"))
-	portee := int64(t.param.Entier(Section, "portee"))
-	petits := int64(t.param.Entier(Section, "petits"))
-	grands := int64(t.param.Entier(Section, "grands"))
-	plafondScan := int64(t.param.Entier(Section, "plafond_scan"))
-	plafondRetrait := int64(t.param.Entier(Section, "plafond_retrait"))
 	missions, err := jeu.GetOrionMissions(id)
 	if err != nil {
 		return err
 	}
 	for _, mission := range missions {
-		if mission.CanCollect && plafondRetrait > 0 && t.peutAgir() {
-			return jeu.CollectOrionDelivery(id, mission.ID, plafondRetrait)
+		if mission.CanCollect && t.peutAgir() {
+			return jeu.CollectOrionDelivery(id, mission.ID, math.MaxInt64)
 		}
 	}
-	if niveau <= 0 || plafondRetrait <= 0 || (petits <= 0 && grands <= 0) {
-		return nil
-	}
 	for _, mission := range missions {
-		if mission.CanSend && mission.Level > 0 && mission.Level <= niveau && t.peutAgir() {
-			_, err := jeu.SendOrionDelivery(id, mission.ID, petits, grands)
+		if mission.CanSend && t.peutAgir() {
+			t.departEnCours = id
+			_, err := jeu.SendOrionDelivery(id, mission.ID)
 			return err
 		}
 	}
 	if len(missions) > 0 {
+		t.departEnCours = id
+		return nil
+	}
+	if t.departEnCours != 0 {
+		t.departEnCours = 0
 		return nil
 	}
 	livraisons, err := jeu.GetOrionDeliveries(id)
@@ -103,17 +102,59 @@ func (t *Tache) controler() error {
 		return err
 	}
 	for _, livraison := range livraisons {
-		if livraison.Level <= niveau && livraison.RewardLithiumCost <= plafondRetrait && t.peutAgir() {
-			return jeu.ActivateOrionDelivery(id, livraison.ID, plafondRetrait)
+		if t.peutAgir() {
+			if err := jeu.ActivateOrionDelivery(id, livraison.ID, math.MaxInt64); err != nil {
+				return err
+			}
+			t.departEnCours = id
+			return nil
 		}
 	}
-	if plafondScan <= 0 || portee <= 0 || time.Now().Before(t.prochainScan) || !t.peutAgir() {
+	if time.Now().Before(t.prochainScan) || !t.peutAgir() {
 		return nil
 	}
 	t.prochainScan = time.Now().Add(15 * time.Minute)
-	return jeu.ScanOrion(id, niveau, portee, plafondScan)
+	serverTime, err := jeu.ServerTime()
+	if err != nil {
+		return err
+	}
+	started := time.Now()
+	return jeu.ScanOrion(id, func() (bool, error) {
+		if !t.peutAgir() {
+			return false, nil
+		}
+		return reserveScan(t.quotaPath, serverTime.Add(time.Since(started)), t.param.Entier(Section, "scans_par_jour"))
+	})
 }
 
 func (t *Tache) peutAgir() bool {
-	return t.param.Actif(Section) && !t.auRepos()
+	return t.param.Actif(Section) && t.param.Entier(Section, "scans_par_jour") > 0 && !t.auRepos()
+}
+
+func (t *Tache) choisirDepart(jeu Jeu) ogame.CelestialID {
+	var ids []ogame.CelestialID
+	vus := make(map[ogame.CelestialID]bool)
+	for _, texte := range strings.FieldsFunc(t.param.Texte(Section, "origine"), func(r rune) bool { return r == ';' || r == '\n' }) {
+		coord, err := ogame.ParseCoord(strings.TrimSpace(texte))
+		if err != nil || !coord.IsPlanet() {
+			continue
+		}
+		celeste, err := jeu.GetCachedCelestial(coord)
+		if err != nil || celeste == nil {
+			continue
+		}
+		id := celeste.GetID()
+		if id == t.departEnCours {
+			return id
+		}
+		if id != 0 && !vus[id] {
+			vus[id] = true
+			ids = append(ids, id)
+		}
+	}
+	t.departEnCours = 0
+	if len(ids) == 0 {
+		return 0
+	}
+	return ids[rand.Intn(len(ids))]
 }

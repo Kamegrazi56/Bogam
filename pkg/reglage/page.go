@@ -133,6 +133,7 @@ const page = `<!doctype html>
  .departs-blocs{display:grid;gap:var(--sp-2) var(--sp-4)}
  .departs-bloc{min-width:0;align-self:start}
  .departs-grille .departs-ligne{display:grid;grid-template-columns:minmax(0,1fr) 4rem 3rem;gap:0;min-height:36px;padding:0 var(--sp-2);border-radius:0;box-shadow:none}
+ .departs-planetes .departs-grille .departs-ligne{grid-template-columns:minmax(0,1fr) 4rem}
  .departs-grille .departs-ligne+.departs-ligne{border-top:0}
  .departs-grille .departs-ligne b{overflow-wrap:anywhere}
  .departs-grille .departs-ligne label{display:grid;place-items:center;min-height:36px}
@@ -384,7 +385,7 @@ function champ(s, c, v){
   if (c.duree && c.type === 'entier') return dureeChamp(s, c, v);
   if (c.position === 'grille_vaisseaux' && c.type === 'texte') return grille(s, c, v);
   if (c.position === 'grille_semaine' && c.type === 'texte') return semaine(s, c, v);
-  if (c.position === 'cases_departs' && c.type === 'texte') return departs(s, c, v);
+  if ((c.position === 'cases_departs' || c.position === 'cases_planetes') && c.type === 'texte') return departs(s, c, v);
   if (c.position === 'cases_lunes' && c.type === 'texte') return lunes(s, c, v);
   const id = idc(s, c), w = el('div', 'champ' + (c.type === 'booleen' ? ' bool' : ''));
   w.id = 'w_' + id;
@@ -490,7 +491,8 @@ function grille(s, c, v){
 // ---------- départs à cocher : une ligne par planète du scan, cases « Planète » et « Lune » (expéditions) ----------
 // Le texte enregistré reste « 5:63:8 lune ; 5:64:8 » (planète sans suffixe, lune avec « lune »).
 function departs(s, c, v){
-  const id = idc(s, c), w = el('div', 'champ departs departs-expedition'); w.id = 'w_' + id;
+  const planetesSeules = c.position === 'cases_planetes';
+  const id = idc(s, c), w = el('div', 'champ departs departs-expedition' + (planetesSeules ? ' departs-planetes' : '')); w.id = 'w_' + id;
   const h = el('input'); h.type = 'hidden'; h.id = id; h.value = v;
   const E = entete(id, c, el('div', 'lab-titre', c.libelle));
   const choisis = {}; // « G:S:P » -> {p: planète cochée, l: lune cochée}
@@ -499,6 +501,7 @@ function departs(s, c, v){
     const m = /^\s*\[?(\d+):(\d+):(\d+)\]?\s*(lune|l|planete|planète|p)?\s*$/i.exec(part);
     if (!m) return;
     const k = normal(m[1] + ':' + m[2] + ':' + m[3]), lune = /^l/i.test(m[4] || '');
+    if (planetesSeules && lune) return;
     if (!choisis[k]) choisis[k] = {p: false, l: false};
     if (lune) choisis[k].l = true; else choisis[k].p = true;
   });
@@ -515,7 +518,7 @@ function departs(s, c, v){
   function rendu(){
     liste.textContent = '';
     const lignes = {};
-    scan.celestes.forEach(x => { const l = lignes[x.coord] || (lignes[x.coord] = {nom: '', lune: false}); if (x.lune) l.lune = true; else l.nom = x.nom; });
+    scan.celestes.forEach(x => { if (planetesSeules && x.lune) return; const l = lignes[x.coord] || (lignes[x.coord] = {nom: '', lune: false}); if (x.lune) l.lune = true; else l.nom = x.nom; });
     Object.keys(choisis).forEach(k => { if (!lignes[k]) lignes[k] = {nom: '', lune: false}; });
     const ks = Object.keys(lignes).sort(ordre);
     if (!ks.length) { liste.append(el('div', 'departs-vide', "Aucune planète : cliquez sur « Scanner mes planètes » en haut de la page, ou écrivez des coordonnées G:S:P ci-dessous.")); return; }
@@ -526,13 +529,15 @@ function departs(s, c, v){
         bloc = el('div', 'departs-bloc');
         const entete = el('div', 'departs-ligne departs-entete');
         entete.setAttribute('aria-hidden', 'true');
-        entete.append(el('span', '', 'Départ'), el('span', '', 'Planète'), el('span', '', 'Lune'));
+        entete.append(el('span', '', 'Départ'), el('span', '', 'Planète'));
+        if (!planetesSeules) entete.append(el('span', '', 'Lune'));
         bloc.append(entete);
         blocs.append(bloc);
       }
       const l = lignes[k], ligne = el('div', 'departs-ligne');
       ligne.append(el('b', '', (l.nom || 'Planète') + ' — ' + k));
       [['p', 'Planète'], ['l', 'Lune']].forEach(([cle, nom]) => {
+        if (planetesSeules && cle === 'l') return;
         const absente = cle === 'l' && scan.fait && !l.lune && !(choisis[k] && choisis[k].l);
         const lb = el('label', absente ? 'absente' : ''), i = el('input');
         i.type = 'checkbox'; i.id = id + '_' + k.replace(/:/g, '_') + '_' + cle; i.checked = !!(choisis[k] && choisis[k][cle]); i.disabled = absente;
@@ -951,7 +956,7 @@ function resumeGroupe(s, G){
       let n = 0; try { n = Object.keys(JSON.parse(v || '{}') || {}).length; } catch (_) {}
       parts.push(n ? pluriel(n, 'planète choisie', 'planètes choisies') : 'Aucune planète choisie'); return;
     }
-    if (c.position === 'cases_departs') {
+    if ((c.position === 'cases_departs' || c.position === 'cases_planetes')) {
       const n = String(v || '').split(/[;\n]/).filter(x => x.trim()).length;
       parts.push(n ? pluriel(n, 'départ choisi', 'départs choisis') : 'Aucun départ choisi'); return;
     }

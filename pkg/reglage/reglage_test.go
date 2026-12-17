@@ -365,7 +365,7 @@ func TestRecherchesDuCatalogue(t *testing.T) {
 // dans le catalogue, être des textes, et la case « lune » citée doit exister dans la même section.
 func TestChampsPositionDuCatalogue(t *testing.T) {
 	attendus := map[string]string{
-		"orion/origine":           PosPlanete,
+		"orion/origine":           PosCasesPlanetes,
 		"decouverte/origine":      PosPlanete,
 		"farm/origine":            PosPlanete,
 		"farm/exclure":            PosListePlanetes,
