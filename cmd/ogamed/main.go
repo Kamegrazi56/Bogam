@@ -25,6 +25,7 @@ import (
 	"github.com/alaingilbert/ogame/pkg/jeu"
 	"github.com/alaingilbert/ogame/pkg/journal"
 	"github.com/alaingilbert/ogame/pkg/ogame"
+	"github.com/alaingilbert/ogame/pkg/orion"
 	"github.com/alaingilbert/ogame/pkg/pause"
 	"github.com/alaingilbert/ogame/pkg/recherches"
 	"github.com/alaingilbert/ogame/pkg/reglage"
@@ -388,6 +389,13 @@ func start(ctx context.Context, c *cli.Command) error {
 	}, auRepos)
 	centre.Routes(e)
 	go centre.Lancer(ctx.Done())
+	livraisons := orion.New(reglages, func() orion.Jeu {
+		if b := comptes.Bot(); b != nil {
+			return b
+		}
+		return nil
+	}, auRepos)
+	go livraisons.Lancer(ctx.Done())
 	// Page Construire : classe les améliorations par temps d'amortissement ; le calcul ne démarre que sur
 	// clic et ne lance rien dans le jeu.
 	quoiConstruire := construire.New(compte.DossierDonnees(), func() construire.Jeu {

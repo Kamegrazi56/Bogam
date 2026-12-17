@@ -31,6 +31,8 @@ func (m MissionID) String() string {
 		return "Destroy"
 	case MissileAttack:
 		return "MissileAttack"
+	case VisitAnomaly:
+		return "VisitAnomaly"
 	case Expedition:
 		return "Expedition"
 	case SearchForLifeforms:
@@ -51,6 +53,8 @@ func (d CelestialType) String() string {
 		return "moon"
 	case DebrisType:
 		return "debris"
+	case AnomalyType:
+		return "anomaly"
 	default:
 		return strconv.FormatInt(int64(d), 10)
 	}
@@ -140,9 +144,10 @@ const (
 	Trader          AllianceClass = 2
 	Researcher      AllianceClass = 3
 
-	PlanetType CelestialType = 1
-	DebrisType CelestialType = 2
-	MoonType   CelestialType = 3
+	PlanetType  CelestialType = 1
+	DebrisType  CelestialType = 2
+	MoonType    CelestialType = 3
+	AnomalyType CelestialType = 4
 
 	//Buildings
 	MetalMineID                         ID = 1
@@ -344,6 +349,7 @@ const (
 	RecycleDebrisField MissionID = 8
 	Destroy            MissionID = 9
 	MissileAttack      MissionID = 10
+	VisitAnomaly       MissionID = 14
 	Expedition         MissionID = 15
 	SearchForLifeforms MissionID = 18
 

@@ -28,14 +28,14 @@ func catalogueTest() []Section {
 
 func TestToutesLesTachesDuCatalogueSontDesactiveesParDefaut(t *testing.T) {
 	r := New(t.TempDir())
-	if len(r.catalogue) != 16 {
+	if len(r.catalogue) != 17 {
 		t.Fatalf("%d sections", len(r.catalogue))
 	}
 	for _, s := range Catalogue() {
 		if r.Actif(s.Cle) {
 			t.Errorf("%s actif par défaut", s.Cle)
 		}
-		if s.Disponible && s.Cle != "sommeil" && s.Cle != "batiments" && s.Cle != "centre_controle" && s.Cle != "recherches" && s.Cle != "formes_de_vie" && s.Cle != "decouverte" && s.Cle != "colonisation" && s.Cle != "farm" && s.Cle != "debris" && s.Cle != "cargos" && s.Cle != "vaisseaux" && s.Cle != "construction_defenses" && s.Cle != "ferraillage" && s.Cle != "expeditions" && s.Cle != "defense" && s.Cle != "banque" {
+		if s.Disponible && s.Cle != "sommeil" && s.Cle != "batiments" && s.Cle != "centre_controle" && s.Cle != "orion" && s.Cle != "recherches" && s.Cle != "formes_de_vie" && s.Cle != "decouverte" && s.Cle != "colonisation" && s.Cle != "farm" && s.Cle != "debris" && s.Cle != "cargos" && s.Cle != "vaisseaux" && s.Cle != "construction_defenses" && s.Cle != "ferraillage" && s.Cle != "expeditions" && s.Cle != "defense" && s.Cle != "banque" {
 			t.Errorf("%s annoncée disponible alors que rien n'est branché", s.Cle)
 		}
 	}
@@ -365,6 +365,7 @@ func TestRecherchesDuCatalogue(t *testing.T) {
 // dans le catalogue, être des textes, et la case « lune » citée doit exister dans la même section.
 func TestChampsPositionDuCatalogue(t *testing.T) {
 	attendus := map[string]string{
+		"orion/origine":           PosPlanete,
 		"decouverte/origine":      PosPlanete,
 		"farm/origine":            PosPlanete,
 		"farm/exclure":            PosListePlanetes,

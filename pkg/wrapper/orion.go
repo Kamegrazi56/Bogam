@@ -1,0 +1,300 @@
+package wrapper
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/PuerkitoBio/goquery"
+	"github.com/alaingilbert/ogame/pkg/ogame"
+	"github.com/alaingilbert/ogame/pkg/taskRunner"
+)
+
+// OrionDelivery is an available PvE delivery from the Orion scanner.
+type OrionDelivery struct {
+	ID                int64
+	Name              string
+	Level             int64
+	RewardLithiumCost int64
+}
+
+var orionDiscoveryAction = regexp.MustCompile(`^scanner\.discoverAnomaly\(this,\s*([0-9]+)\);?$`)
+var orionLithiumAmount = regexp.MustCompile(`^(?:[0-9]+|[0-9]{1,3}(?:[., \x{00a0}\x{202f}][0-9]{3})+)$`)
+var orionToken = regexp.MustCompile(`\bvar token\s*=\s*['"]([a-fA-F0-9]{32})['"]`)
+var orionFleetLink = regexp.MustCompile(`^window\.location\s*=\s*['"]([^'"]+)['"];?$`)
+
+func parseOrionDeliveries(body []byte) ([]OrionDelivery, error) {
+	doc, err := goquery.NewDocumentFromReader(bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	scanner := doc.Find("#scanner")
+	if scanner.Length() != 1 {
+		return nil, errors.New("page du scanner Orion introuvable")
+	}
+	var deliveries []OrionDelivery
+	scanner.Find(".scannerResultCard").Each(func(_ int, card *goquery.Selection) {
+		if card.Find(".scannerResultTitle .scannerResultTypeIcon.pve").Length() != 1 {
+			return
+		}
+		row := card.Find(".scannerResultRow").Not(".header")
+		if row.Length() != 1 || row.Find(".titleTypeIcon.delivery").Length() != 1 {
+			return
+		}
+		button := card.Find("button.discoverButton")
+		if button.Length() != 1 || button.Is(":disabled, .disabled, [aria-disabled=true]") {
+			return
+		}
+		action := orionDiscoveryAction.FindStringSubmatch(strings.TrimSpace(button.AttrOr("onclick", "")))
+		if action == nil {
+			return
+		}
+		id, idErr := strconv.ParseInt(action[1], 10, 64)
+		level, levelErr := strconv.ParseInt(strings.TrimSpace(row.ChildrenFiltered(".cell").First().Text()), 10, 64)
+		costCell := row.Find("lithium-icon").Parent()
+		if costCell.Length() != 1 {
+			return
+		}
+		costText := strings.TrimSpace(costCell.AttrOr("data-tooltip-title", ""))
+		if !orionLithiumAmount.MatchString(costText) {
+			return
+		}
+		cost, costErr := strconv.ParseInt(strings.NewReplacer(".", "", ",", "", " ", "", "\u00a0", "", "\u202f", "").Replace(costText), 10, 64)
+		name := strings.TrimSpace(card.Find(".scannerResultName").Text())
+		if idErr != nil || levelErr != nil || costErr != nil || id < 1 || level < 1 || name == "" {
+			return
+		}
+		deliveries = append(deliveries, OrionDelivery{ID: id, Name: name, Level: level, RewardLithiumCost: cost})
+	})
+	return deliveries, nil
+}
+
+// GetOrionDeliveries reads discovered PvE deliveries without performing a scan.
+func (b *OGame) GetOrionDeliveries(celestialID ogame.CelestialID) ([]OrionDelivery, error) {
+	p := b.withPriority(taskRunner.Normal)
+	p.begin("GetOrionDeliveries")
+	defer p.done()
+	body, err := b.orionScanner(celestialID)
+	if err != nil {
+		return nil, err
+	}
+	return parseOrionDeliveries(body)
+}
+
+func (b *OGame) orionScanner(celestialID ogame.CelestialID) ([]byte, error) {
+	if celestialID < 1 {
+		return nil, errors.New("planète du scanner Orion invalide")
+	}
+	return b.getPageContent(url.Values{
+		"page": {"ingame"}, "component": {"orion"}, "tab": {"scanner"},
+		"cp": {strconv.FormatInt(int64(celestialID), 10)},
+	})
+}
+
+func tokenOrion(body []byte) (string, error) {
+	match := orionToken.FindSubmatch(body)
+	if match == nil {
+		return "", errors.New("jeton Orion introuvable")
+	}
+	return string(match[1]), nil
+}
+
+type orionScanQuote struct {
+	Cost    *float64 `json:"scanCost"`
+	Lithium *float64 `json:"currentLithium"`
+	Token   string   `json:"newAjaxToken"`
+}
+
+func (q orionScanQuote) verify(limit int64) error {
+	if q.Cost == nil || q.Lithium == nil || q.Token == "" || *q.Cost < 0 || *q.Lithium < 0 {
+		return errors.New("devis Orion incomplet")
+	}
+	if *q.Cost > float64(limit) || *q.Cost > *q.Lithium {
+		return errors.New("le coût du scan dépasse le plafond ou le lithium disponible")
+	}
+	return nil
+}
+
+// ScanOrion requests one scan after checking its live price, without purchasing lithium or slots.
+func (b *OGame) ScanOrion(celestialID ogame.CelestialID, level, scanRange, maxLithium int64) error {
+	if level < 1 || scanRange < 1 || maxLithium < 1 {
+		return errors.New("le niveau, la portée et le plafond du scan doivent être positifs")
+	}
+	p := b.withPriority(taskRunner.Normal)
+	p.begin("ScanOrion")
+	defer p.done()
+	body, err := b.orionScanner(celestialID)
+	if err != nil {
+		return err
+	}
+	token, err := tokenOrion(body)
+	if err != nil {
+		return err
+	}
+	levelText, rangeText := strconv.FormatInt(level, 10), strconv.FormatInt(scanRange, 10)
+	raw, err := b.postOrion(celestialID, "fetchScanCost", url.Values{
+		"anomalyQuantity": {levelText}, "scannerRange": {rangeText}, "token": {token},
+	})
+	if err != nil {
+		return err
+	}
+	var quote orionScanQuote
+	if err := json.Unmarshal(raw, &quote); err != nil {
+		return fmt.Errorf("devis Orion illisible : %w", err)
+	}
+	if err := quote.verify(maxLithium); err != nil {
+		return err
+	}
+	return b.orionAction(celestialID, "performScan", url.Values{
+		"anomalyQuantity": {levelText}, "range": {rangeText}, "force": {"0"}, "token": {quote.Token},
+	})
+}
+
+// ActivateOrionDelivery checks that the result still identifies a PvE delivery before activating it.
+func (b *OGame) ActivateOrionDelivery(celestialID ogame.CelestialID, id, maxRewardCost int64) error {
+	p := b.withPriority(taskRunner.Normal)
+	p.begin("ActivateOrionDelivery")
+	defer p.done()
+	body, err := b.orionScanner(celestialID)
+	if err != nil {
+		return err
+	}
+	deliveries, err := parseOrionDeliveries(body)
+	if err != nil {
+		return err
+	}
+	for _, delivery := range deliveries {
+		if delivery.ID != id || delivery.RewardLithiumCost > maxRewardCost {
+			continue
+		}
+		token, err := tokenOrion(body)
+		if err != nil {
+			return err
+		}
+		return b.orionAction(celestialID, "activateMission", url.Values{
+			"anomalyMissionId": {strconv.FormatInt(id, 10)}, "token": {token},
+		})
+	}
+	return errors.New("livraison JcE introuvable ou trop chère")
+}
+
+// SendOrionDelivery sends only cargo ships to an activated PvE delivery without a player's fleet.
+// spaceObjectID is the ID from the missions overview, distinct from the scan result ID.
+func (b *OGame) SendOrionDelivery(origin ogame.CelestialID, spaceObjectID, smallCargo, largeCargo int64) (ogame.Fleet, error) {
+	if origin < 1 || spaceObjectID < 1 || smallCargo < 0 || largeCargo < 0 || (smallCargo == 0 && largeCargo == 0) {
+		return ogame.Fleet{}, errors.New("origine, mission ou nombre de transporteurs Orion invalide")
+	}
+	p := b.withPriority(taskRunner.Normal)
+	p.begin("SendOrionDelivery")
+	defer p.done()
+	requestedAt := time.Now()
+	body, err := b.getPageContent(url.Values{
+		"page": {"ingame"}, "component": {"orion"}, "tab": {"missions"},
+		"cp": {strconv.FormatInt(int64(origin), 10)},
+	})
+	if err != nil {
+		return ogame.Fleet{}, err
+	}
+	target, secondsUntilWave, err := orionDeliveryTarget(body, spaceObjectID)
+	if err != nil {
+		return ogame.Fleet{}, err
+	}
+	celestial, err := b.getCachedCelestial(origin)
+	if err != nil || celestial == nil || GetFleetSpeedForMission(b.getServerData(), ogame.VisitAnomaly) <= 0 {
+		return ogame.Fleet{}, errors.New("temps de vol Orion impossible à estimer")
+	}
+	ships := ogame.ShipsInfos{SmallCargo: smallCargo, LargeCargo: largeCargo}
+	secondsInFlight, _ := p.flightTime(celestial.GetCoordinate(), target, ogame.HundredPercent, ships, ogame.VisitAnomaly, 0, false)
+	if err := verifyOrionArrival(requestedAt, secondsUntilWave, secondsInFlight); err != nil {
+		return ogame.Fleet{}, err
+	}
+	return b.sendFleet(origin, ships, ogame.HundredPercent,
+		target, ogame.VisitAnomaly, ogame.Resources{}, 0, 0, true, false)
+}
+
+func verifyOrionArrival(requestedAt time.Time, secondsUntilWave, secondsInFlight int64) error {
+	if secondsUntilWave <= 0 || secondsInFlight <= 0 ||
+		time.Since(requestedAt)+time.Duration(secondsInFlight)*time.Second >= time.Duration(secondsUntilWave)*time.Second {
+		return errors.New("le transporteur ne peut pas arriver avant la vague Orion")
+	}
+	return nil
+}
+
+func verifyOrionFleetOrigin(body []byte, expected ogame.Coordinate) error {
+	page := parseFleetDispatchPage(body)
+	if !page.HasCurrentPlanet {
+		return errors.New("la page de flotte ne permet pas de vérifier le départ Orion")
+	}
+	if !page.CurrentPlanet.Equal(expected) {
+		return fmt.Errorf("départ Orion différent de celui demandé : %s au lieu de %s", page.CurrentPlanet, expected)
+	}
+	return nil
+}
+
+func orionDeliveryTarget(body []byte, spaceObjectID int64) (ogame.Coordinate, int64, error) {
+	doc, err := goquery.NewDocumentFromReader(bytes.NewReader(body))
+	if err != nil {
+		return ogame.Coordinate{}, 0, err
+	}
+	mission := doc.Find(fmt.Sprintf(`.anomalyMission.pve[data-space-object-id="%d"]`, spaceObjectID))
+	if mission.Length() != 1 || mission.Find(".titleTypeIcon.delivery").Length() != 1 || mission.Find(".ownFleet").Length() != 0 {
+		return ogame.Coordinate{}, 0, errors.New("livraison JcE indisponible pour l’envoi")
+	}
+	var secondsUntilWave int64
+	mission.Find(".missionCountdown[data-seconds]").Each(func(_ int, timer *goquery.Selection) {
+		seconds, err := strconv.ParseInt(timer.AttrOr("data-seconds", ""), 10, 64)
+		if err == nil && seconds > 0 && (secondsUntilWave == 0 || seconds < secondsUntilWave) {
+			secondsUntilWave = seconds
+		}
+	})
+	if secondsUntilWave == 0 {
+		return ogame.Coordinate{}, 0, errors.New("heure de la vague Orion inconnue")
+	}
+	button := mission.Find("button.primaryAction").Not(":disabled, .disabled, [aria-disabled=true]")
+	link := orionFleetLink.FindStringSubmatch(strings.TrimSpace(button.AttrOr("onclick", "")))
+	if button.Length() != 1 || link == nil {
+		return ogame.Coordinate{}, 0, errors.New("bouton d’envoi Orion introuvable")
+	}
+	targetURL, err := url.Parse(link[1])
+	if err != nil {
+		return ogame.Coordinate{}, 0, err
+	}
+	params := targetURL.Query()
+	if params.Get("component") != "fleetdispatch" || params.Get("type") != "4" || params.Get("mission") != "14" {
+		return ogame.Coordinate{}, 0, errors.New("le bouton Orion ne cible pas une visite d’anomalie")
+	}
+	target, err := ogame.ParseCoord(strings.Join([]string{params.Get("galaxy"), params.Get("system"), params.Get("position")}, ":"))
+	if err != nil || target.Galaxy < 1 || target.System < 1 || target.Position < 1 {
+		return ogame.Coordinate{}, 0, errors.New("coordonnées Orion invalides")
+	}
+	target.Type = ogame.AnomalyType
+	return target, secondsUntilWave, nil
+}
+
+func (b *OGame) postOrion(celestialID ogame.CelestialID, action string, payload url.Values) ([]byte, error) {
+	return b.postPageContent(url.Values{
+		"page": {"ingame"}, "component": {"orion"}, "action": {action}, "asJson": {"1"},
+		"cp": {strconv.FormatInt(int64(celestialID), 10)},
+	}, payload, SkipRetry)
+}
+
+func (b *OGame) orionAction(celestialID ogame.CelestialID, action string, payload url.Values) error {
+	raw, err := b.postOrion(celestialID, action, payload)
+	if err != nil {
+		return fmt.Errorf("résultat Orion inconnu, consulter le jeu avant de réessayer : %w", err)
+	}
+	var response reponseConstruction
+	if err := json.Unmarshal(raw, &response); err != nil {
+		return fmt.Errorf("réponse Orion illisible, consulter le jeu avant de réessayer : %w", err)
+	}
+	if reason := response.refus(); reason != "" {
+		return fmt.Errorf("le jeu a refusé l’action Orion : %s", reason)
+	}
+	return nil
+}

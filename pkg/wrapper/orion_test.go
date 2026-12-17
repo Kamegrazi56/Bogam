@@ -1,0 +1,112 @@
+package wrapper
+
+import (
+	"encoding/json"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/alaingilbert/ogame/pkg/ogame"
+	"github.com/stretchr/testify/require"
+)
+
+func TestVerifyOrionFleetOrigin(t *testing.T) {
+	page := []byte(`<script>var currentPlanet = {"galaxy":2,"system":258,"position":15,"type":1};</script>`)
+	require.NoError(t, verifyOrionFleetOrigin(page, ogame.NewPlanetCoordinate(2, 258, 15)))
+	require.Error(t, verifyOrionFleetOrigin(page, ogame.NewPlanetCoordinate(6, 135, 15)))
+	require.Error(t, verifyOrionFleetOrigin(page, ogame.NewMoonCoordinate(2, 258, 15)))
+	require.Error(t, verifyOrionFleetOrigin(nil, ogame.NewPlanetCoordinate(2, 258, 15)))
+}
+
+func TestOrionDeliveryTarget(t *testing.T) {
+	html := func(mode, fleet string) []byte {
+		return []byte(fmt.Sprintf(`<div class="anomalyMission %s" data-space-object-id="123">
+			<span class="titleTypeIcon delivery"></span>%s
+			<div class="targetNode"><span class="missionCountdown" data-seconds="4476"></span></div>
+			<button class="primaryAction" onclick="window.location='https://game.example/game/index.php?page=ingame&amp;component=fleetdispatch&amp;galaxy=2&amp;system=255&amp;position=11&amp;type=4&amp;mission=14'">Envoyer</button>
+		</div>`, mode, fleet))
+	}
+	target, secondsUntilWave, err := orionDeliveryTarget(html("pve", ""), 123)
+	require.NoError(t, err)
+	require.Equal(t, ogame.Coordinate{Galaxy: 2, System: 255, Position: 11, Type: ogame.AnomalyType}, target)
+	require.EqualValues(t, 4476, secondsUntilWave)
+	_, _, err = orionDeliveryTarget(html("pvp", ""), 123)
+	require.Error(t, err)
+	_, _, err = orionDeliveryTarget(html("pve", `<span class="ownFleet"></span>`), 123)
+	require.Error(t, err)
+}
+
+func TestVerifyOrionArrival(t *testing.T) {
+	require.NoError(t, verifyOrionArrival(time.Now(), 4476, 954))
+	require.Error(t, verifyOrionArrival(time.Now(), 4476, 4923))
+	require.Error(t, verifyOrionArrival(time.Now().Add(-30*time.Second), 100, 80))
+	require.Error(t, verifyOrionArrival(time.Now(), 100, 0))
+}
+
+func TestOrionScanQuote(t *testing.T) {
+	var quote orionScanQuote
+	require.NoError(t, json.Unmarshal([]byte(`{"scanCost":1772,"currentLithium":3200.5,"newAjaxToken":"token"}`), &quote))
+	require.NoError(t, quote.verify(1772))
+	require.Error(t, quote.verify(1771))
+
+	var insufficient orionScanQuote
+	require.NoError(t, json.Unmarshal([]byte(`{"scanCost":1772,"currentLithium":1771.99,"newAjaxToken":"token"}`), &insufficient))
+	require.Error(t, insufficient.verify(1772))
+	require.Error(t, (orionScanQuote{}).verify(1772))
+}
+
+func TestParseOrionDeliveries(t *testing.T) {
+	card := func(mode, kind, buttonAttrs, cost string, id int) string {
+		return fmt.Sprintf(`<div class="scannerResultCard">
+			<div class="scannerResultTitle">
+				<span class="scannerResultName">Livraison</span>
+				<span class="scannerResultTypeIcon %s"></span>
+			</div>
+			<div class="scannerResultRow header"><span class="cell">Niveau</span></div>
+			<div class="scannerResultRow">
+				<span class="cell">473</span>
+				<span class="cell"><span class="titleTypeIcon %s"></span></span>
+				<span class="cell" data-tooltip-title="%s"><lithium-icon></lithium-icon>706K</span>
+			</div>
+			<button class="discoverButton" onclick="scanner.discoverAnomaly(this, %d)" %s>Rechercher</button>
+		</div>`, mode, kind, cost, id, buttonAttrs)
+	}
+	html := `<div id="scanner">` +
+		card("pve", "delivery", "", "706.217", 100) +
+		card("pvp", "delivery", "", "706.217", 101) +
+		card("pve", "pvp", "", "706.217", 102) +
+		card("pve", "delivery", "disabled", "706.217", 103) +
+		card("pve", "delivery", "", "706K", 104) + `</div>`
+
+	got, err := parseOrionDeliveries([]byte(html))
+	require.NoError(t, err)
+	require.Equal(t, []OrionDelivery{{ID: 100, Name: "Livraison", Level: 473, RewardLithiumCost: 706217}}, got)
+}
+
+func TestParseOrionDeliveriesEmptyOrMissingScanner(t *testing.T) {
+	got, err := parseOrionDeliveries([]byte(`<div id="scanner"></div>`))
+	require.NoError(t, err)
+	require.Empty(t, got)
+
+	_, err = parseOrionDeliveries([]byte(`<h1>Connexion</h1>`))
+	require.Error(t, err)
+}
+
+func TestOrionRewardCost(t *testing.T) {
+	offer := func(extra, buttonAttr string) []byte {
+		return []byte(`<div class="orionCollectRewards" data-space-object-id="33727706">
+			<div class="cwCost">Cout en lithium : 431.400</div>
+			<div>Cout total : 862.800</div>` + extra + `
+			<button class="orionCollectConfirm" ` + buttonAttr + `>Accepter</button>
+		</div>`)
+	}
+	cost, err := parseOrionRewardCost(offer("", ""), 33727706)
+	require.NoError(t, err)
+	require.EqualValues(t, 862800, cost)
+	_, err = parseOrionRewardCost(offer("", ""), 123)
+	require.Error(t, err)
+	_, err = parseOrionRewardCost(offer("<div>Antimatière : 51</div>", ""), 33727706)
+	require.Error(t, err)
+	_, err = parseOrionRewardCost(offer("", "disabled"), 33727706)
+	require.Error(t, err)
+}

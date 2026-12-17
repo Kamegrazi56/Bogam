@@ -43,7 +43,7 @@ func presentationPage() presentation {
 	return presentation{
 		Familles: []famille{
 			{Titre: "Rythme", Cles: []string{"sommeil"}},
-			{Titre: "Développement", Cles: []string{"batiments", "centre_controle", "recherches", "formes_de_vie"}},
+			{Titre: "Développement", Cles: []string{"batiments", "centre_controle", "orion", "recherches", "formes_de_vie"}},
 			{Titre: "Flotte et ressources", Cles: []string{"expeditions", "cargos", "vaisseaux", "ferraillage", "debris", "farm"}},
 			{Titre: "Protection et exploration", Cles: []string{"banque", "defense", defenses.Section, "colonisation", "decouverte"}},
 		},
@@ -78,6 +78,15 @@ func presentationPage() presentation {
 				Groupes: []groupe{
 					{Titre: "Niveaux maximum", Cles: []string{"collecte", "lithium", "recyclage_metal", "cristaux", "analyse", "reservoir_deuterium", "catalyseur"}},
 					{Titre: "Rythme et exclusions", Cles: []string{"intervalle_min", "intervalle_max", "exclure"}},
+				},
+			},
+			"orion": {
+				Intro:        "Choisissez une planète de départ, les transporteurs et les plafonds de lithium.",
+				Risque:       "Dépense du lithium et du carburant.",
+				Consequences: "Les récompenses peuvent être retirées entre deux vagues. Le jeu les livre ensuite sur la planète de départ. Le bot n’achète pas d’antimatière.",
+				Groupes: []groupe{
+					{Titre: "Départ et flotte", Cles: []string{"origine", "petits", "grands"}},
+					{Titre: "Scanner et récompenses", Cles: []string{"niveau", "portee", "plafond_scan", "plafond_retrait"}},
 				},
 			},
 			"recherches": {

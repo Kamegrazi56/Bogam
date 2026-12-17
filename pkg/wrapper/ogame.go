@@ -3463,7 +3463,22 @@ func (b *OGame) sendFleet(celestialID ogame.CelestialID, ships ogame.ShipsInfos,
 	}
 
 	// Page 1 : get to fleet page
-	pageHTML, err := b.getPage(FleetdispatchPageName, ChangePlanet(celestialID))
+	var pageHTML []byte
+	if mission == ogame.VisitAnomaly {
+		pageHTML, err = b.getPageContent(url.Values{
+			"page": {"ingame"}, "component": {"fleetdispatch"},
+			"cp": {utils.FI64(celestialID)},
+		})
+		if err == nil {
+			origin, originErr := b.getCachedCelestial(celestialID)
+			if originErr != nil || origin == nil {
+				return zeroFleet, errors.New("origine de la livraison Orion inconnue")
+			}
+			err = verifyOrionFleetOrigin(pageHTML, origin.GetCoordinate())
+		}
+	} else {
+		pageHTML, err = b.getPage(FleetdispatchPageName, ChangePlanet(celestialID))
+	}
 	if err != nil {
 		return zeroFleet, err
 	}
@@ -3555,7 +3570,11 @@ func (b *OGame) sendFleet(celestialID ogame.CelestialID, ships ogame.ShipsInfos,
 	}
 
 	// Check
-	by1, err := b.postPageContent(url.Values{"page": {"ingame"}, "component": {"fleetdispatch"}, "action": {"checkTarget"}, "ajax": {"1"}, "asJson": {"1"}}, payload)
+	checkQuery := url.Values{"page": {"ingame"}, "component": {"fleetdispatch"}, "action": {"checkTarget"}, "ajax": {"1"}, "asJson": {"1"}}
+	if mission == ogame.VisitAnomaly {
+		checkQuery.Set("cp", utils.FI64(celestialID))
+	}
+	by1, err := b.postPageContent(checkQuery, payload)
 	if err != nil {
 		return zeroFleet, err
 	}
@@ -3669,7 +3688,13 @@ func (b *OGame) sendFleet(celestialID ogame.CelestialID, ships ogame.ShipsInfos,
 	}
 
 	// Page 4 : send the fleet
-	res, err := b.postPageContent(url.Values{"page": {"ingame"}, "component": {"fleetdispatch"}, "action": {"sendFleet"}, "ajax": {"1"}, "asJson": {"1"}}, payload)
+	sendQuery := url.Values{"page": {"ingame"}, "component": {"fleetdispatch"}, "action": {"sendFleet"}, "ajax": {"1"}, "asJson": {"1"}}
+	var sendOptions []Option
+	if mission == ogame.VisitAnomaly {
+		sendQuery.Set("cp", utils.FI64(celestialID))
+		sendOptions = append(sendOptions, SkipRetry)
+	}
+	res, err := b.postPageContent(sendQuery, payload, sendOptions...)
 	if err != nil {
 		return zeroFleet, err
 	}
