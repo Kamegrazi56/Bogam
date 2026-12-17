@@ -65,8 +65,12 @@ const page = `<!doctype html>
  .avertir button.lien{color:var(--ambre)}
  .lab-ligne{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-1) var(--sp-3);flex-wrap:wrap}
  .champ>.lab-ligne label,.champ>.lab-ligne .lab-titre{margin:0}
- .champ>.lab-ligne .lab-batiment{display:flex;align-items:center;gap:var(--sp-2);min-width:0}
+ .champ-batiment{display:grid;grid-template-columns:minmax(0,1fr) 4.5rem;align-items:center;gap:var(--sp-1) var(--sp-2);padding:var(--sp-2);border:1px solid var(--bord);border-radius:var(--rayon-s);background:var(--creux)}
+ .champ-batiment>.lab-ligne{flex-wrap:nowrap;gap:0;min-width:0}
+ .champ-batiment>.lab-ligne .lab-batiment{display:flex;align-items:center;gap:var(--sp-2);min-width:0;overflow-wrap:anywhere}
  .lab-batiment img{flex:none;object-fit:cover;border-radius:var(--r-xs)}
+ .champ-batiment>input[type=number]{width:100%;min-width:0;min-height:44px;padding-inline:var(--sp-2);text-align:center;font-variant-numeric:tabular-nums}
+ .champ-batiment>.err{grid-column:1/-1}
  .lab-titre{font-weight:600}
  .champ.bool>.lab-ligne{min-height:44px}
  .detail-bas{margin:var(--sp-2) 0 var(--sp-4)}
@@ -421,13 +425,14 @@ function champ(s, c, v){
   if (image) {
     const img = el('img');
     img.alt = '';
-    img.width = img.height = 36;
+    img.width = img.height = 44;
     img.loading = 'lazy';
     img.referrerPolicy = 'no-referrer';
     img.addEventListener('error', () => img.remove(), {once: true});
     img.src = 'https://starempirex.hu/img/thumbs/' + image + '.webp';
+    w.classList.add('champ-batiment');
     lab.classList.add('lab-batiment');
-    lab.prepend(img);
+    lab.replaceChildren(img, el('span', '', c.libelle));
   }
   const E = entete(id, c, lab), aide = E.aide, err = el('div', 'err'); err.id = id + '_err'; err.hidden = true;
   i.setAttribute('aria-describedby', (c.aide ? id + '_aide ' : '') + id + '_err');
