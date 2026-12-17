@@ -65,12 +65,12 @@ const page = `<!doctype html>
  .avertir button.lien{color:var(--ambre)}
  .lab-ligne{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-1) var(--sp-3);flex-wrap:wrap}
  .champ>.lab-ligne label,.champ>.lab-ligne .lab-titre{margin:0}
- .champ-batiment{display:grid;grid-template-columns:minmax(0,1fr) 4.5rem;align-items:center;gap:var(--sp-1) var(--sp-2);padding:var(--sp-2);border:1px solid var(--bord);border-radius:var(--rayon-s);background:var(--creux)}
- .champ-batiment>.lab-ligne{flex-wrap:nowrap;gap:0;min-width:0}
- .champ-batiment>.lab-ligne .lab-batiment{display:flex;align-items:center;gap:var(--sp-2);min-width:0;overflow-wrap:anywhere}
- .lab-batiment img{flex:none;object-fit:cover;border-radius:var(--r-xs)}
- .champ-batiment>input[type=number]{width:100%;min-width:0;min-height:44px;padding-inline:var(--sp-2);text-align:center;font-variant-numeric:tabular-nums}
- .champ-batiment>.err{grid-column:1/-1}
+ .champ-illustre{display:grid;grid-template-columns:minmax(0,1fr) 4.5rem;align-items:center;gap:var(--sp-1) var(--sp-2);padding:var(--sp-2);border:1px solid var(--bord);border-radius:var(--rayon-s);background:var(--creux)}
+ .champ-illustre>.lab-ligne{flex-wrap:nowrap;gap:0;min-width:0}
+ .champ-illustre>.lab-ligne .lab-illustre{display:flex;align-items:center;gap:var(--sp-2);min-width:0;overflow-wrap:anywhere}
+ .lab-illustre img{flex:none;object-fit:cover;border-radius:var(--r-xs)}
+ .champ-illustre>input[type=number]{width:100%;min-width:0;min-height:44px;padding-inline:var(--sp-2);text-align:center;font-variant-numeric:tabular-nums}
+ .champ-illustre>.err{grid-column:1/-1}
  .lab-titre{font-weight:600}
  .champ.bool>.lab-ligne{min-height:44px}
  .detail-bas{margin:var(--sp-2) 0 var(--sp-4)}
@@ -411,6 +411,24 @@ const IMAGES_BATIMENTS = {
   lune_phalange: 'buildings/Sensor_Phalanx',
   lune_chantier: 'buildings/Shipyard'
 };
+const IMAGES_RECHERCHES = {
+  energie: 'techs/Energy_Technology',
+  laser: 'techs/Laser_Technology',
+  ions: 'techs/Ion_Technology',
+  hyperespace: 'techs/Hyperspace_Technology',
+  plasma: 'techs/Plasma_Technology',
+  combustion: 'techs/Combustion_Drive',
+  impulsion: 'techs/Impulse_Drive',
+  propulsion_hyperespace: 'techs/Hyperspace_Drive',
+  espionnage: 'techs/Espionage_Technology',
+  ordinateur: 'techs/Computer_Technology',
+  astrophysique: 'techs/Astrophysics_and_Expedition_Technologies',
+  reseau_recherche: 'techs/Intergalactic_Research_Network',
+  armes: 'techs/Weapons_Technology',
+  bouclier: 'techs/Shielding_Technology',
+  protection: 'techs/Armour_Technology'
+};
+const IMAGES_NIVEAUX = {batiments: IMAGES_BATIMENTS, recherches: IMAGES_RECHERCHES};
 function champ(s, c, v){
   if (c.duree && c.type === 'entier') return dureeChamp(s, c, v);
   if (c.position === 'grille_vaisseaux' && c.type === 'texte') return grille(s, c, v);
@@ -421,7 +439,7 @@ function champ(s, c, v){
   w.id = 'w_' + id;
   const i = el('input'); i.id = id;
   const lab = el('label', '', c.libelle); lab.htmlFor = id;
-  const image = s.cle === 'batiments' && IMAGES_BATIMENTS[c.cle];
+  const image = IMAGES_NIVEAUX[s.cle]?.[c.cle];
   if (image) {
     const img = el('img');
     img.alt = '';
@@ -430,8 +448,8 @@ function champ(s, c, v){
     img.referrerPolicy = 'no-referrer';
     img.addEventListener('error', () => img.remove(), {once: true});
     img.src = 'https://starempirex.hu/img/thumbs/' + image + '.webp';
-    w.classList.add('champ-batiment');
-    lab.classList.add('lab-batiment');
+    w.classList.add('champ-illustre');
+    lab.classList.add('lab-illustre');
     lab.replaceChildren(img, el('span', '', c.libelle));
   }
   const E = entete(id, c, lab), aide = E.aide, err = el('div', 'err'); err.id = id + '_err'; err.hidden = true;
