@@ -65,6 +65,8 @@ const page = `<!doctype html>
  .avertir button.lien{color:var(--ambre)}
  .lab-ligne{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-1) var(--sp-3);flex-wrap:wrap}
  .champ>.lab-ligne label,.champ>.lab-ligne .lab-titre{margin:0}
+ .champ>.lab-ligne .lab-batiment{display:flex;align-items:center;gap:var(--sp-2);min-width:0}
+ .lab-batiment img{flex:none;object-fit:cover;border-radius:var(--r-xs)}
  .lab-titre{font-weight:600}
  .champ.bool>.lab-ligne{min-height:44px}
  .detail-bas{margin:var(--sp-2) 0 var(--sp-4)}
@@ -381,6 +383,30 @@ function dureeChamp(s, c, v){
   w.append(err);
   return w;
 }
+// Vignettes OGame hébergées par StarEmpireX. Les variantes lunaires partagent le même visuel.
+const IMAGES_BATIMENTS = {
+  mine_metal: 'buildings/iron',
+  mine_cristal: 'buildings/crystal',
+  synthetiseur_deuterium: 'buildings/deuterium',
+  centrale_solaire: 'buildings/Solar_Plant',
+  centrale_fusion: 'buildings/Fusion',
+  entrepot_metal: 'buildings/Metal_Storage',
+  entrepot_cristal: 'buildings/Crystal_Storage',
+  reservoir_deuterium: 'buildings/Deuterium_Tank',
+  usine_robots: 'buildings/Robotics_Factory',
+  chantier_spatial: 'buildings/Shipyard',
+  laboratoire: 'buildings/Research_Lab',
+  silo_missiles: 'buildings/Missile_Silo',
+  usine_nanites: 'buildings/Nanite_Factory',
+  terraformeur: 'buildings/Terraformer',
+  dock_spatial: 'buildings/Space_Dock',
+  scanner_anomalies: 'orion/ias',
+  lune_base: 'buildings/moon_base',
+  lune_usine_robots: 'buildings/Robotics_Factory',
+  lune_porte_saut: 'buildings/Jump_Gate',
+  lune_phalange: 'buildings/Sensor_Phalanx',
+  lune_chantier: 'buildings/Shipyard'
+};
 function champ(s, c, v){
   if (c.duree && c.type === 'entier') return dureeChamp(s, c, v);
   if (c.position === 'grille_vaisseaux' && c.type === 'texte') return grille(s, c, v);
@@ -391,6 +417,18 @@ function champ(s, c, v){
   w.id = 'w_' + id;
   const i = el('input'); i.id = id;
   const lab = el('label', '', c.libelle); lab.htmlFor = id;
+  const image = s.cle === 'batiments' && IMAGES_BATIMENTS[c.cle];
+  if (image) {
+    const img = el('img');
+    img.alt = '';
+    img.width = img.height = 36;
+    img.loading = 'lazy';
+    img.referrerPolicy = 'no-referrer';
+    img.addEventListener('error', () => img.remove(), {once: true});
+    img.src = 'https://starempirex.hu/img/thumbs/' + image + '.webp';
+    lab.classList.add('lab-batiment');
+    lab.prepend(img);
+  }
   const E = entete(id, c, lab), aide = E.aide, err = el('div', 'err'); err.id = id + '_err'; err.hidden = true;
   i.setAttribute('aria-describedby', (c.aide ? id + '_aide ' : '') + id + '_err');
   if (c.type === 'booleen') { i.type = 'checkbox'; i.checked = !!v; w.append(i, E.ligne); }
