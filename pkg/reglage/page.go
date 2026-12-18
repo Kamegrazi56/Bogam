@@ -431,7 +431,20 @@ const IMAGES_RECHERCHES = {
   bouclier: 'techs/Shielding_Technology',
   protection: 'techs/Armour_Technology'
 };
-const IMAGES_NIVEAUX = {batiments: IMAGES_BATIMENTS, recherches: IMAGES_RECHERCHES};
+const IMAGES_CENTRE_CONTROLE = {
+  collecte: 'orion/cc-recovery',
+  lithium: 'orion/cc-lithium',
+  recyclage_metal: 'orion/cc-metal',
+  cristaux: 'orion/cc-crystal',
+  analyse: 'orion/cc-analysis',
+  reservoir_deuterium: 'orion/cc-deuterium',
+  catalyseur: 'orion/cc-catalyst'
+};
+const IMAGES_NIVEAUX = {
+  batiments: IMAGES_BATIMENTS,
+  recherches: IMAGES_RECHERCHES,
+  centre_controle: IMAGES_CENTRE_CONTROLE
+};
 const IMAGES_VAISSEAUX = {
   202: 'shipyard/sc',
   203: 'shipyard/lc',
