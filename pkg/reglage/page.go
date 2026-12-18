@@ -69,7 +69,10 @@ const page = `<!doctype html>
  .champ-illustre>.lab-ligne{flex-wrap:nowrap;gap:0;min-width:0}
  .champ-illustre>.lab-ligne .lab-illustre{display:flex;align-items:center;gap:var(--sp-2);min-width:0;overflow-wrap:anywhere}
  .lab-illustre img{flex:none;object-fit:cover;border-radius:var(--r-xs)}
- .champ-illustre>input[type=number]{width:100%;min-width:0;min-height:44px;padding-inline:var(--sp-2);text-align:center;font-variant-numeric:tabular-nums}
+ .champ-illustre>input{width:100%;min-width:0;min-height:44px;padding-inline:var(--sp-2);text-align:center;font-variant-numeric:tabular-nums}
+ .champ-quantite{grid-template-columns:minmax(0,1fr) min(8rem,38%)}
+ .grille-cases.grille-vaisseaux-illustres{grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr))}
+ .grille-vaisseaux-illustres .lab-illustre{display:flex;align-items:center;gap:var(--sp-2);min-width:0;margin:0;overflow-wrap:anywhere}
  .champ-illustre>.err{grid-column:1/-1}
  .lab-titre{font-weight:600}
  .champ.bool>.lab-ligne{min-height:44px}
@@ -120,7 +123,7 @@ const page = `<!doctype html>
  .scan-carte b{font-family:var(--police-titre);font-size:var(--t-h3);display:block}
  #scan_etat.ko{color:var(--rouge)}#scan_etat.ok{color:var(--vert)}
  .grille-barre{display:flex;flex-wrap:wrap;gap:var(--sp-2);align-items:center;margin:0 0 var(--sp-3)}
- .grille-barre select{flex:1 1 260px;width:auto}
+ .grille-barre select{flex:1 1 260px;width:auto;min-width:0;max-width:100%}
  .grille-barre input[type=text]{flex:0 1 190px;width:auto}
  button.sec{min-height:44px;padding:var(--sp-2) var(--sp-4);border:1px solid var(--bord-fort);border-radius:var(--rayon-s);background:var(--carte2);color:var(--texte);font-size:var(--t-meta);cursor:pointer}
  button.sec:hover:not(:disabled){background:#223044;border-color:var(--clair)}
@@ -180,7 +183,7 @@ const page = `<!doctype html>
  button.go{min-height:44px;padding:var(--sp-2) var(--sp-6);font-size:var(--t-corps)}
  .vide{color:var(--doux);padding:var(--sp-5)}
  @media(max-width:1023px){
-  .page{grid-template-columns:1fr;padding:var(--sp-5) var(--sp-5) 160px}
+  .page{grid-template-columns:minmax(0,1fr);padding:var(--sp-5) var(--sp-5) 160px}
   .lateral{display:none}
   .mobile{display:block}
   .sem-ligne{grid-template-columns:40px minmax(0,1fr)}
@@ -191,7 +194,7 @@ const page = `<!doctype html>
  @media(max-width:639px){
   .page{padding:var(--sp-4) var(--sp-4) 172px}
   .tete .ico{width:44px;height:44px}
-  .champs{grid-template-columns:1fr}
+  .champs{grid-template-columns:minmax(0,1fr)}
   .barre-in{padding:var(--sp-3) var(--sp-4)}
   button.go{width:100%}
  }
@@ -429,6 +432,48 @@ const IMAGES_RECHERCHES = {
   protection: 'techs/Armour_Technology'
 };
 const IMAGES_NIVEAUX = {batiments: IMAGES_BATIMENTS, recherches: IMAGES_RECHERCHES};
+const IMAGES_VAISSEAUX = {
+  202: 'shipyard/sc',
+  203: 'shipyard/lc',
+  204: 'shipyard/lf',
+  205: 'shipyard/hf',
+  206: 'shipyard/cr',
+  207: 'shipyard/bs',
+  208: 'shipyard/cs',
+  209: 'shipyard/rec',
+  210: 'shipyard/esp',
+  211: 'shipyard/bo',
+  212: 'shipyard/sol',
+  213: 'shipyard/de',
+  214: 'shipyard/ds',
+  215: 'shipyard/bc',
+  217: 'shipyard/cra',
+  218: 'shipyard/re',
+  219: 'shipyard/pa'
+};
+const IMAGES_DEFENSES = {
+  401: 'shipyard/Rocket_Launcher',
+  402: 'shipyard/Light_Laser',
+  403: 'shipyard/Heavy_Laser',
+  404: 'shipyard/Gauss_Cannon',
+  405: 'shipyard/Ion_Cannon',
+  406: 'shipyard/Plasma_Turret',
+  407: 'shipyard/Small_Shield_Dome',
+  408: 'shipyard/Large_Shield_Dome',
+  502: 'shipyard/Anti-Ballistic_Missile',
+  503: 'shipyard/Interplanetary_Missile'
+};
+function illustrerLibelle(lab, nom, image){
+  const img = el('img');
+  img.alt = '';
+  img.width = img.height = 44;
+  img.loading = 'lazy';
+  img.referrerPolicy = 'no-referrer';
+  img.addEventListener('error', () => img.remove(), {once: true});
+  img.src = 'https://starempirex.hu/img/thumbs/' + image + '.webp';
+  lab.classList.add('lab-illustre');
+  lab.replaceChildren(img, el('span', '', nom));
+}
 function champ(s, c, v){
   if (c.duree && c.type === 'entier') return dureeChamp(s, c, v);
   if (c.position === 'grille_vaisseaux' && c.type === 'texte') return grille(s, c, v);
@@ -439,18 +484,14 @@ function champ(s, c, v){
   w.id = 'w_' + id;
   const i = el('input'); i.id = id;
   const lab = el('label', '', c.libelle); lab.htmlFor = id;
-  const image = IMAGES_NIVEAUX[s.cle]?.[c.cle];
+  const quantite = s.cle === 'vaisseaux' || s.cle === 'construction_defenses';
+  const image = s.cle === 'vaisseaux' ? IMAGES_VAISSEAUX[c.cle.slice('cible_'.length)]
+    : s.cle === 'construction_defenses' ? IMAGES_DEFENSES[c.cle.split('_')[1]]
+    : IMAGES_NIVEAUX[s.cle]?.[c.cle];
   if (image) {
-    const img = el('img');
-    img.alt = '';
-    img.width = img.height = 44;
-    img.loading = 'lazy';
-    img.referrerPolicy = 'no-referrer';
-    img.addEventListener('error', () => img.remove(), {once: true});
-    img.src = 'https://starempirex.hu/img/thumbs/' + image + '.webp';
     w.classList.add('champ-illustre');
-    lab.classList.add('lab-illustre');
-    lab.replaceChildren(img, el('span', '', c.libelle));
+    if (quantite) w.classList.add('champ-quantite');
+    illustrerLibelle(lab, c.libelle, image);
   }
   const E = entete(id, c, lab), aide = E.aide, err = el('div', 'err'); err.id = id + '_err'; err.hidden = true;
   i.setAttribute('aria-describedby', (c.aide ? id + '_aide ' : '') + id + '_err');
@@ -458,7 +499,7 @@ function champ(s, c, v){
   else {
     if (c.type === 'entier') { i.type = 'number'; i.step = 1; i.inputMode = 'numeric'; if (c.min !== undefined) i.min = c.min; if (c.max !== undefined) i.max = c.max; }
     else if (c.type === 'heure') { i.type = 'time'; i.required = true; }
-    else { i.type = 'text'; i.maxLength = c.longMax || 500; }
+    else { i.type = 'text'; i.maxLength = c.longMax || 500; if (image && quantite) i.inputMode = 'numeric'; }
     i.value = v; w.append(E.ligne, i);
   }
   if (c.position && c.type === 'texte') w.append(choixScan(s, c, i));
@@ -510,12 +551,18 @@ function grille(s, c, v){
       rt.addEventListener('click', () => { delete etat[coord]; rendu(); ecrire(); });
       act.append(cp, rt); tete.append(act); carte.append(tete);
       const cases = el('div', 'grille-cases');
+      if (s.cle === 'vaisseaux') cases.classList.add('grille-vaisseaux-illustres');
       types.forEach(t => {
         const d = el('div'), l = el('label', '', t.nom + suf), i = el('input');
         const iid = id + '_' + coord.replace(/:/g, '_') + '_' + t.id; i.id = iid; l.htmlFor = iid;
         i.type = 'text'; i.inputMode = 'numeric'; i.maxLength = 12; i.placeholder = 'vide = jamais touché';
         i.value = etat[coord][t.id] || '';
         i.addEventListener('input', () => { etat[coord][t.id] = i.value; ecrire(); });
+        if (s.cle === 'vaisseaux' && IMAGES_VAISSEAUX[t.id]) {
+          d.classList.add('champ-illustre', 'champ-quantite');
+          illustrerLibelle(l, t.nom + suf, IMAGES_VAISSEAUX[t.id]);
+          i.removeAttribute('placeholder');
+        }
         d.append(l, i); cases.append(d);
       });
       carte.append(cases); liste.append(carte);
