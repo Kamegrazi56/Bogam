@@ -104,7 +104,7 @@ func presentationPage() presentation {
 				},
 			},
 			"formes_de_vie": {
-				Intro:        "Choisissez les niveaux des bâtiments et recherches des formes de vie.",
+				Intro:        "Les vignettes montrent les quatre variantes de chaque emplacement. Pour les recherches, le niveau s'applique à la technologie choisie dans le jeu sur chaque planète.",
 				Risque:       "Dépense de vraies ressources.",
 				Consequences: "Dépense de vraies ressources. Un niveau réglé à 0 ne lance ni bâtiment ni recherche.",
 				Groupes: []groupe{

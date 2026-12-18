@@ -69,6 +69,8 @@ const page = `<!doctype html>
  .champ-illustre>.lab-ligne{flex-wrap:nowrap;gap:0;min-width:0}
  .champ-illustre>.lab-ligne .lab-illustre{display:flex;align-items:center;gap:var(--sp-2);min-width:0;overflow-wrap:anywhere}
  .lab-illustre img{flex:none;object-fit:cover;border-radius:var(--r-xs)}
+ .mosaique-formes-de-vie{display:grid;grid-template-columns:repeat(2,21px);grid-template-rows:repeat(2,21px);gap:2px;flex:none}
+ .mosaique-formes-de-vie:empty{display:none}
  .champ-illustre>input{width:100%;min-width:0;min-height:44px;padding-inline:var(--sp-2);text-align:center;font-variant-numeric:tabular-nums}
  .champ-quantite{grid-template-columns:minmax(0,1fr) min(8rem,38%)}
  .grille-cases.grille-vaisseaux-illustres{grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr))}
@@ -476,16 +478,44 @@ const IMAGES_DEFENSES = {
   502: 'shipyard/Anti-Ballistic_Missile',
   503: 'shipyard/Interplanetary_Missile'
 };
-function illustrerLibelle(lab, nom, image){
+function imagesFormesDeVie(cle){
+  const premiersBatiments = ['base_population', 'base_nourriture', 'base_techno', 'batiment_t2', 'batiment_t3'];
+  const batiment = cle.match(/^batiment_([6-9]|1[0-2])$/);
+  const numero = batiment ? Number(batiment[1]) : premiersBatiments.indexOf(cle) + 1;
+  if (numero) {
+    return ['Humans', 'Rocktal', 'Mechas', 'Kaelesh'].map(espece => 'lifeforms/Buildings/' + espece + '-buildings-' + numero + '-200px');
+  }
+  const recherche = cle.match(/^tech_([1-3])([1-6])$/);
+  if (!recherche) return;
+  const [, palier, place] = recherche;
+  const rang = (Number(palier) - 1) * 6 + Number(place);
+  return [
+    'lifeforms/Research/Humans-research-' + rang + '-200px',
+    'lifeforms/Research/Rocktal-research-' + rang + '-200px',
+    'lifeforms/Research/MechaT' + palier + 'S' + place,
+    'lifeforms/Research/KaeleshT' + palier + 'S' + place
+  ];
+}
+function vignette(image, taille){
   const img = el('img');
   img.alt = '';
-  img.width = img.height = 44;
+  img.width = img.height = taille;
   img.loading = 'lazy';
   img.referrerPolicy = 'no-referrer';
   img.addEventListener('error', () => img.remove(), {once: true});
   img.src = 'https://starempirex.hu/img/thumbs/' + image + '.webp';
+  return img;
+}
+function illustrerLibelle(lab, nom, image){
+  let visuel;
+  if (Array.isArray(image)) {
+    visuel = el('span', 'mosaique-formes-de-vie');
+    visuel.append(...image.map(chemin => vignette(chemin, 21)));
+  } else {
+    visuel = vignette(image, 44);
+  }
   lab.classList.add('lab-illustre');
-  lab.replaceChildren(img, el('span', '', nom));
+  lab.replaceChildren(visuel, el('span', '', nom));
 }
 function champ(s, c, v){
   if (c.duree && c.type === 'entier') return dureeChamp(s, c, v);
@@ -500,6 +530,7 @@ function champ(s, c, v){
   const quantite = s.cle === 'vaisseaux' || s.cle === 'construction_defenses';
   const image = s.cle === 'vaisseaux' ? IMAGES_VAISSEAUX[c.cle.slice('cible_'.length)]
     : s.cle === 'construction_defenses' ? IMAGES_DEFENSES[c.cle.split('_')[1]]
+    : s.cle === 'formes_de_vie' ? imagesFormesDeVie(c.cle)
     : IMAGES_NIVEAUX[s.cle]?.[c.cle];
   if (image) {
     w.classList.add('champ-illustre');
