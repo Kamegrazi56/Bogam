@@ -527,8 +527,9 @@ function champ(s, c, v){
   w.id = 'w_' + id;
   const i = el('input'); i.id = id;
   const lab = el('label', '', c.libelle); lab.htmlFor = id;
-  const quantite = s.cle === 'vaisseaux' || s.cle === 'construction_defenses';
+  const quantite = s.cle === 'vaisseaux' || s.cle === 'ferraillage' || s.cle === 'construction_defenses';
   const image = s.cle === 'vaisseaux' ? IMAGES_VAISSEAUX[c.cle.slice('cible_'.length)]
+    : s.cle === 'ferraillage' ? IMAGES_VAISSEAUX[c.cle.slice('garder_'.length)]
     : s.cle === 'construction_defenses' ? IMAGES_DEFENSES[c.cle.split('_')[1]]
     : s.cle === 'formes_de_vie' ? imagesFormesDeVie(c.cle)
     : IMAGES_NIVEAUX[s.cle]?.[c.cle];
@@ -594,15 +595,14 @@ function grille(s, c, v){
       const rt = el('button', 'sec', 'Retirer'); rt.type = 'button'; rt.setAttribute('aria-label', 'Retirer la planète ' + coord);
       rt.addEventListener('click', () => { delete etat[coord]; rendu(); ecrire(); });
       act.append(cp, rt); tete.append(act); carte.append(tete);
-      const cases = el('div', 'grille-cases');
-      if (s.cle === 'vaisseaux') cases.classList.add('grille-vaisseaux-illustres');
+      const cases = el('div', 'grille-cases grille-vaisseaux-illustres');
       types.forEach(t => {
         const d = el('div'), l = el('label', '', t.nom + suf), i = el('input');
         const iid = id + '_' + coord.replace(/:/g, '_') + '_' + t.id; i.id = iid; l.htmlFor = iid;
         i.type = 'text'; i.inputMode = 'numeric'; i.maxLength = 12; i.placeholder = 'vide = jamais touché';
         i.value = etat[coord][t.id] || '';
         i.addEventListener('input', () => { etat[coord][t.id] = i.value; ecrire(); });
-        if (s.cle === 'vaisseaux' && IMAGES_VAISSEAUX[t.id]) {
+        if (IMAGES_VAISSEAUX[t.id]) {
           d.classList.add('champ-illustre', 'champ-quantite');
           illustrerLibelle(l, t.nom + suf, IMAGES_VAISSEAUX[t.id]);
           i.removeAttribute('placeholder');
