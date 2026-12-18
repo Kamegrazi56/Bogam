@@ -92,6 +92,8 @@ const page = `<!doctype html>
  details.groupe{background:var(--carte);border:1px solid var(--bord);border-radius:var(--rayon);padding:var(--sp-2) var(--sp-5);margin-bottom:var(--sp-3);box-shadow:var(--ombre)}
  details.groupe>summary{font-family:var(--police-titre);font-size:var(--t-h3);font-weight:600;letter-spacing:.02em;justify-content:flex-start;padding:var(--sp-2) 0}
  details.groupe>summary .titre-g{flex:1 1 auto;min-width:0;flex-wrap:nowrap}
+ details.groupe>summary .titre-g-texte{min-width:0;overflow-wrap:anywhere}
+ details.groupe>summary .titre-g>.info{flex:none}
  details.groupe>summary .resume{min-width:0;max-width:34%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--police);font-size:var(--t-meta);font-weight:400;letter-spacing:0;color:var(--doux);text-align:right;background:var(--carte2);border:1px solid var(--bord);border-radius:var(--r-xs);padding:2px var(--sp-3)}
  details.groupe[open]>summary .resume{display:none}
  details.groupe>summary::after{content:"";flex:none;width:8px;height:8px;margin:0 var(--sp-1) 4px var(--sp-1);border-right:2px solid var(--clair);border-bottom:2px solid var(--clair);transform:rotate(45deg);transition:transform .2s ease-out}
@@ -1249,7 +1251,8 @@ function panneau(s, d, fam){
     dg.open = ouvertDefaut(cle);
     const sm = el('summary'), rs = el('span', 'resume');
     sm.addEventListener('click', () => setTimeout(() => { ouverts[cle] = dg.open; }, 0));
-    const titreG = el('span', 'titre-g titre-info', G.titre);
+    const titreG = el('span', 'titre-g titre-info');
+    titreG.append(el('span', 'titre-g-texte', G.titre));
     if (G.note) titreG.append(infobulle(G.note, 'note_' + s.cle + '_' + n, G.titre));
     sm.append(titreG, rs); dg.append(sm);
     dg.maj = () => { rs.textContent = resumeGroupe(s, G); };
