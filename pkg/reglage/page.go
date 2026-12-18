@@ -65,17 +65,24 @@ const page = `<!doctype html>
  .avertir button.lien{color:var(--ambre)}
  .lab-ligne{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-1) var(--sp-3);flex-wrap:wrap}
  .champ>.lab-ligne label,.champ>.lab-ligne .lab-titre{margin:0}
- .champ-illustre{display:grid;grid-template-columns:minmax(0,1fr) 4.5rem;align-items:center;gap:var(--sp-1) var(--sp-2);padding:var(--sp-2);border:1px solid var(--bord);border-radius:var(--rayon-s);background:var(--creux)}
+ .champ-illustre,.champ-compact{display:grid;grid-template-columns:minmax(0,1fr) 4.5rem;align-items:center;gap:var(--sp-1) var(--sp-2);padding:var(--sp-2);border:1px solid var(--bord);border-radius:var(--rayon-s);background:var(--creux)}
  .champ-illustre>.lab-ligne{flex-wrap:nowrap;gap:0;min-width:0}
  .champ-illustre>.lab-ligne .lab-illustre{display:flex;align-items:center;gap:var(--sp-2);min-width:0;overflow-wrap:anywhere}
  .lab-illustre img{flex:none;object-fit:cover;border-radius:var(--r-xs)}
  .mosaique-formes-de-vie{display:grid;grid-template-columns:repeat(2,21px);grid-template-rows:repeat(2,21px);gap:2px;flex:none}
  .mosaique-formes-de-vie:empty{display:none}
- .champ-illustre>input{width:100%;min-width:0;min-height:44px;padding-inline:var(--sp-2);text-align:center;font-variant-numeric:tabular-nums}
+ .champ-illustre>input,.champ-compact>input[type=number]{width:100%;min-width:0;min-height:44px;padding-inline:var(--sp-2);text-align:center;font-variant-numeric:tabular-nums}
  .champ-quantite{grid-template-columns:minmax(0,1fr) min(8rem,38%)}
  .grille-cases.grille-vaisseaux-illustres{grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr))}
  .grille-vaisseaux-illustres .lab-illustre{display:flex;align-items:center;gap:var(--sp-2);min-width:0;margin:0;overflow-wrap:anywhere}
- .champ-illustre>.err{grid-column:1/-1}
+ .champ-illustre>.err,.champ-compact>.err{grid-column:1/-1}
+ .rub-flotte .champ-compact{grid-template-columns:minmax(0,1fr) min(8rem,38%)}
+ .rub-flotte .champ-compact>.lab-ligne{min-width:0;overflow-wrap:anywhere}
+ .rub-flotte .champ>input[type=text]:not([hidden]){max-width:28ch}
+ .rub-flotte .champ>input.coord-courte[type=text]{max-width:16ch}
+ .rub-flotte .champ-quantite>input[type=text]{max-width:100%}
+ .rub-flotte .choix-scan select{max-width:32ch}
+ .rub-flotte .sem-texte{max-width:19ch}
  .lab-titre{font-weight:600}
  .champ.bool>.lab-ligne{min-height:44px}
  .detail-bas{margin:var(--sp-2) 0 var(--sp-4)}
@@ -197,6 +204,10 @@ const page = `<!doctype html>
   .page{padding:var(--sp-4) var(--sp-4) 172px}
   .tete .ico{width:44px;height:44px}
   .champs{grid-template-columns:minmax(0,1fr)}
+  .rub-flotte .champ-quantite,.rub-flotte .champ-compact{grid-template-columns:minmax(0,1fr)}
+  .rub-flotte .champ-quantite>input,.rub-flotte .champ-compact>input[type=number]{max-width:8rem;justify-self:end}
+  .rub-flotte .champ-quantite>.lab-ligne{flex-wrap:wrap}
+  .rub-flotte .champ-quantite>.lab-ligne .lab-illustre{overflow-wrap:normal}
   .barre-in{padding:var(--sp-3) var(--sp-4)}
   button.go{width:100%}
  }
@@ -517,7 +528,12 @@ function illustrerLibelle(lab, nom, image){
   lab.classList.add('lab-illustre');
   lab.replaceChildren(visuel, el('span', '', nom));
 }
-function champ(s, c, v){
+const IMAGES_REGLAGES_FLOTTE = {
+  cargos: {cargos_a_garder: 203, cargos_par_passage: 203},
+  debris: {min_propres: 209, min_espace_profond: 219},
+  farm: {sondes: 210, cargos_garder: 203, cargos_min: 203}
+};
+function champ(s, c, v, flotte){
   if (c.duree && c.type === 'entier') return dureeChamp(s, c, v);
   if (c.position === 'grille_vaisseaux' && c.type === 'texte') return grille(s, c, v);
   if (c.position === 'grille_semaine' && c.type === 'texte') return semaine(s, c, v);
@@ -527,17 +543,21 @@ function champ(s, c, v){
   w.id = 'w_' + id;
   const i = el('input'); i.id = id;
   const lab = el('label', '', c.libelle); lab.htmlFor = id;
-  const quantite = s.cle === 'vaisseaux' || s.cle === 'ferraillage' || s.cle === 'construction_defenses';
+  const quantite = flotte || s.cle === 'vaisseaux' || s.cle === 'ferraillage' || s.cle === 'construction_defenses';
   const image = s.cle === 'vaisseaux' ? IMAGES_VAISSEAUX[c.cle.slice('cible_'.length)]
+    : s.cle === 'expeditions' ? IMAGES_VAISSEAUX[c.cle.slice('vaisseau_'.length)]
     : s.cle === 'ferraillage' ? IMAGES_VAISSEAUX[c.cle.slice('garder_'.length)]
     : s.cle === 'construction_defenses' ? IMAGES_DEFENSES[c.cle.split('_')[1]]
     : s.cle === 'formes_de_vie' ? imagesFormesDeVie(c.cle)
-    : IMAGES_NIVEAUX[s.cle]?.[c.cle];
+    : IMAGES_NIVEAUX[s.cle]?.[c.cle] || IMAGES_VAISSEAUX[IMAGES_REGLAGES_FLOTTE[s.cle]?.[c.cle]];
   if (image) {
     w.classList.add('champ-illustre');
     if (quantite) w.classList.add('champ-quantite');
     illustrerLibelle(lab, c.libelle, image);
+  } else if (flotte && c.type === 'entier') {
+    w.classList.add('champ-compact');
   }
+  if (flotte && c.type === 'texte' && c.position && !estListe(c)) i.classList.add('coord-courte');
   const E = entete(id, c, lab), aide = E.aide, err = el('div', 'err'); err.id = id + '_err'; err.hidden = true;
   i.setAttribute('aria-describedby', (c.aide ? id + '_aide ' : '') + id + '_err');
   if (c.type === 'booleen') { i.type = 'checkbox'; i.checked = !!v; w.append(i, E.ligne); }
@@ -1179,7 +1199,8 @@ function selecteurVaisseaux(s, G, items, dg){
 
 function panneau(s, d, fam){
   const on = !!d.valeurs[s.cle].actif, info = PRES.rubriques[s.cle] || {consequences: '', groupes: []};
-  const p = el('section'); p.id = 'rub_' + s.cle; p.hidden = true; p.setAttribute('aria-labelledby', 'titre_' + s.cle);
+  const flotte = fam === 'Flotte et ressources';
+  const p = el('section', flotte ? 'rub-flotte' : ''); p.id = 'rub_' + s.cle; p.hidden = true; p.setAttribute('aria-labelledby', 'titre_' + s.cle);
   const tete = el('div', 'tete'), teteTxt = el('div');
   teteTxt.append(el('p', 'ariane', 'Réglages / ' + fam));
   const h = el('h1', '', s.titre); h.id = 'titre_' + s.cle; h.tabIndex = -1;
@@ -1230,7 +1251,7 @@ function panneau(s, d, fam){
     dg.maj = () => { rs.textContent = resumeGroupe(s, G); };
     const corps = el('div', 'corps');
     const z = el('div', 'champs'), faits = [];
-    G.cles.forEach(k => { const c = s.champs.find(x => x.cle === k); const w = champ(s, c, d.valeurs[s.cle][k]); groupeDe[s.cle + '/' + k] = dg; faits.push({c: c, w: w}); });
+    G.cles.forEach(k => { const c = s.champs.find(x => x.cle === k); const w = champ(s, c, d.valeurs[s.cle][k], flotte); groupeDe[s.cle + '/' + k] = dg; faits.push({c: c, w: w}); });
     if (faits.length && faits.every(f => f.c.cle.indexOf('vaisseau_') === 0 && f.c.type !== 'booleen')) corps.append(selecteurVaisseaux(s, G, faits, dg));
     faits.forEach(f => z.append(f.w));
     corps.append(z); dg.append(corps); p.append(dg);

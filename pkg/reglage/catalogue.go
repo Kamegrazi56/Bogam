@@ -266,8 +266,8 @@ func cargos() []Champ {
 	un, jour, vingt, nb, enorme := 1, 1440, 20, 1000000, 2000000000
 	return []Champ{
 		{Cle: "grands_cargos", Libelle: "Utiliser des grands transporteurs", Aide: "Oui : grands transporteurs. Non : petits transporteurs. Sert à la construction et au rapatriement.", Type: Booleen, Defaut: true},
-		{Cle: "cargos_a_garder", Libelle: "Cargos à avoir sur chaque planète (0 = ne pas construire)", Aide: "Nombre maximum de cargos de ce type sur une planète : le robot n'en construit jamais au-delà.", Type: Entier, Defaut: 0, Min: &zero, Max: &nb},
-		{Cle: "cargos_par_passage", Libelle: "Cargos construits au plus par passage", Aide: "Nombre maximum de cargos mis en production sur une planète à chaque passage.", Type: Entier, Defaut: 50, Min: &un, Max: &nb},
+		{Cle: "cargos_a_garder", Libelle: "Objectif de cargos par planète", Aide: "0 désactive la construction. Le robot ne dépasse pas cet objectif.", Type: Entier, Defaut: 0, Min: &zero, Max: &nb},
+		{Cle: "cargos_par_passage", Libelle: "Cargos construits par passage", Aide: "Nombre maximum de cargos mis en production sur une planète à chaque passage.", Type: Entier, Defaut: 50, Min: &un, Max: &nb},
 		{Cle: "limiter_capacite", Libelle: "Construire seulement si la capacité manque", Aide: "Construit si la soute disponible est inférieure aux ressources à transporter.", Type: Booleen, Defaut: true},
 		{Cle: "sans_lunes_construction", Libelle: "Ne pas construire de cargos sur les lunes", Aide: "Oui : seules les planètes reçoivent des cargos.", Type: Booleen, Defaut: true},
 		{Cle: "cible", Libelle: "Cible du rapatriement", Aide: "Coordonnées G:S:P de la planète ou lune vers où partent les ressources, par exemple 3:190:15. Vide = rien n'est envoyé.", Type: Texte, Defaut: "", LongMax: 20, Position: PosCelesteCase, CaseLune: "cible_lune"},
