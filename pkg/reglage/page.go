@@ -286,9 +286,13 @@ function infobulle(texte, id, nom){
   function fermer(){ clearTimeout(delai); if (aide.matches(':popover-open')) aide.hidePopover(); }
   function ouvrir(){
     clearTimeout(delai); if (!aide.matches(':popover-open')) aide.showPopover();
-    const r = b.getBoundingClientRect(), w = aide.offsetWidth, h = aide.offsetHeight;
-    aide.style.left = Math.max(16, Math.min(r.left, innerWidth - w - 16)) + 'px';
-    aide.style.top = Math.max(16, Math.min(r.bottom + 4, innerHeight - h - 16)) + 'px';
+    const r = b.getBoundingClientRect(), marge = 16, espace = 4;
+    const dessus = r.top - espace - marge, dessous = innerHeight - r.bottom - espace - marge;
+    aide.style.removeProperty('max-height');
+    const placerDessus = aide.offsetHeight > dessous && dessus > dessous;
+    aide.style.maxHeight = Math.max(0, placerDessus ? dessus : dessous) + 'px';
+    aide.style.left = Math.max(marge, Math.min(r.left, innerWidth - aide.offsetWidth - marge)) + 'px';
+    aide.style.top = (placerDessus ? r.top - espace - aide.getBoundingClientRect().height : r.bottom + espace) + 'px';
   }
   function differer(){ delai = setTimeout(fermer, 180); }
   b.addEventListener('mouseenter', ouvrir); b.addEventListener('mouseleave', differer);
