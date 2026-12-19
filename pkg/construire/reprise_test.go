@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/alaingilbert/ogame/pkg/ogame"
+	"github.com/alaingilbert/ogame/pkg/transport"
 	"github.com/labstack/echo/v4"
 )
 
@@ -158,6 +159,8 @@ func TestRepriseEnVol(t *testing.T) {
 	t0 := time.Now()
 	Avancer(f, &p, t0, false)
 	c := New(t.TempDir(), nil)
+	coord := transport.NewCoordinateur()
+	c.Coordonner(coord)
 	c.mu.Lock()
 	c.plan = &p
 	c.garderPlan()
@@ -169,15 +172,18 @@ func TestRepriseEnVol(t *testing.T) {
 	c.mu.Lock()
 	q := *copiePlan(c.plan)
 	c.mu.Unlock()
-	_ = c.arreter()
+	if r := coord.RessourcesProtegees(2); r.Metal != 800 || r.Crystal != 400 {
+		t.Fatalf("livraison engagée après redémarrage : %v", r)
+	}
 	if q.ProchainEssai.Before(t0.Add(time.Hour + graceArrivee)) {
 		t.Fatalf("doit attendre l'arrivée : %v", q.ProchainEssai)
 	}
 	f.livrer()
 	t1 := t0.Add(2 * time.Hour)
 	for i := 0; i < 4; i++ {
-		Avancer(f, &q, t1.Add(time.Duration(i)*time.Minute), false)
+		AvancerAvecCoord(f, &q, t1.Add(time.Duration(i)*time.Minute), false, coord)
 	}
+	_ = c.arreter()
 	if len(f.envois) != 1 || len(f.lancees) != 2 || q.Etape != EtapeFini {
 		t.Fatalf("envois %v, lancées %v, %s", f.envois, f.lancees, q.Etape)
 	}

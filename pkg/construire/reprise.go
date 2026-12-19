@@ -116,6 +116,12 @@ func Replanifier(plan *Plan, lus []Lu, calc Calculs) {
 // coordinateur partagé avec Bâtiments.
 func ReplanifierAvecCoord(plan *Plan, lus []Lu, calc Calculs, coord *transport.Coordinateur) {
 	libres := map[ogame.CelestialID]ogame.Resources{}
+	anciennesLivraisons := map[ogame.CelestialID]string{}
+	for _, c := range plan.Cibles {
+		if c.Etat == CibleAttente && !c.Arrivee.IsZero() {
+			anciennesLivraisons[c.ID] = resIDConstruire(c.ID)
+		}
+	}
 	cargos := map[ogame.CelestialID]int64{}
 	parID := map[ogame.CelestialID]Lu{}
 	var donneurs []Lu
@@ -125,7 +131,7 @@ func ReplanifierAvecCoord(plan *Plan, lus []Lu, calc Calculs, coord *transport.C
 			resLibres := res3(l.Etat.Ressources)
 			cargosLibres := l.Etat.Cargos
 			if coord != nil {
-				resLibres = transport.Deduit(resLibres, coord.RessourcesReservees(l.Planete.ID, ""))
+				resLibres = transport.Deduit(resLibres, coord.RessourcesReservees(l.Planete.ID, anciennesLivraisons[l.Planete.ID]))
 				cargosLibres -= coord.CargosReserves(l.Planete.ID, "")
 				if cargosLibres < 0 {
 					cargosLibres = 0

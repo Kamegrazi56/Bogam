@@ -71,7 +71,8 @@ func (c *Construire) synchroniserCoord() {
 	if c.plan != nil && c.plan.Etape == EtapeEnCours {
 		now := time.Now()
 		for _, ci := range c.plan.Cibles {
-			if ci.Etat == CibleEnRoute {
+			// Une livraison engagée reste protégée pendant la relecture après redémarrage.
+			if ci.Etat == CibleEnRoute || (ci.Etat == CibleAttente && !ci.Arrivee.IsZero()) {
 				reservations = append(reservations, reservationCible(c.plan.Demande, ci))
 			}
 			if !c.plan.EnvoisArretes && (ci.Etat == CibleAttente || ci.Etat == CiblePrevue) && positif(ci.Cout) {
@@ -274,9 +275,11 @@ func (c *Construire) arreter() error {
 // executer fait avancer le plan jusqu'à la fin ou l'arrêt.
 func (c *Construire) executer(reveil chan struct{}) {
 	for {
+		c.tourMu.Lock()
 		c.mu.Lock()
 		if c.plan == nil || c.plan.Etape != EtapeEnCours {
 			c.mu.Unlock()
+			c.tourMu.Unlock()
 			return
 		}
 		courant := c.plan
@@ -299,6 +302,7 @@ func (c *Construire) executer(reveil chan struct{}) {
 		if c.plan != courant { // effacé entre-temps
 			c.mu.Unlock()
 			c.synchroniserCoord()
+			c.tourMu.Unlock()
 			return
 		}
 		if c.plan.Etape == EtapeArrete { // arrêté pendant le tour : on garde ce qui a été fait
@@ -310,6 +314,7 @@ func (c *Construire) executer(reveil chan struct{}) {
 		fin := c.plan.Etape != EtapeEnCours
 		c.mu.Unlock()
 		c.synchroniserCoord()
+		c.tourMu.Unlock()
 		if fin {
 			return
 		}

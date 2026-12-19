@@ -220,6 +220,10 @@ func lireDonneursPourArbitrage(jeu JeuAction, capHint int64) []transport.Donneur
 // preparer contrôle une planète prévue puis envoie ses ressources (ou lance la construction si elle est
 // payée sur place).
 func preparer(jeu JeuAction, plan *Plan, c *CiblePlan, maintenant time.Time, coord *transport.Coordinateur) time.Duration {
+	return preparerEscale(jeu, plan, c, maintenant, coord, nil)
+}
+
+func preparerEscale(jeu JeuAction, plan *Plan, c *CiblePlan, maintenant time.Time, coord *transport.Coordinateur, escale *jeuEscale) time.Duration {
 	if coord != nil {
 		if !coord.AcquerirEnvoi(transport.SourceConstruire) {
 			if src := coord.EnvoiEnCours(); src != "" {
@@ -258,6 +262,14 @@ func preparer(jeu JeuAction, plan *Plan, c *CiblePlan, maintenant time.Time, coo
 		}
 	}
 	c.Cout = res3(e.Cout) // prix relu dans le jeu
+	var lune ogame.CelestialID
+	if escale != nil {
+		lune = escale.lune.ID
+		c.Envois = escale.envois(c.Planete, e, coord, resID)
+		if len(c.Envois) == 0 {
+			return tourNormal
+		}
+	}
 	// Ce qui sera là à l'arrivée : ressources libres de la planète + charges prévues.
 	dispo := res3(e.Ressources)
 	if coord != nil {
@@ -274,12 +286,13 @@ func preparer(jeu JeuAction, plan *Plan, c *CiblePlan, maintenant time.Time, coo
 	}
 	// Donneurs et emplacements de flotte : contrôles partagés avec la tâche Bâtiments.
 	if len(c.Envois) > 0 {
-		verif := transport.VerifierDonneursEtSlots(
+		verif := transport.VerifierDonneursEscale(
 			versEnvoisTransport(c.Envois),
 			func(p transport.Planete) (ogame.Resources, int64, error) { return jeu.Stock(versPlaneteConstruire(p)) },
 			jeu.EmplacementsLibres,
 			coord,
 			resID,
+			lune,
 		)
 		switch verif.Etat {
 		case transport.VerifErreur:

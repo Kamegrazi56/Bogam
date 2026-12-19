@@ -3,7 +3,7 @@
 // et les tâches automatiques Bâtiments et Recherches.
 //
 // Règles partagées :
-//   - planètes uniquement : les lunes ne donnent et ne reçoivent jamais de ressources ici ;
+//   - planètes uniquement, sauf le transport de la Banque vers sa planète liée pendant une escale ;
 //   - grands transporteurs uniquement, au moins MinCargos (2) par envoi ;
 //   - aucun envoi si l'ensemble des planètes ne couvre pas le coût complet (carburant compris) ;
 //   - coordination et arbitrage de priorité entre Construire, Bâtiments et Recherches : la première
@@ -36,6 +36,18 @@ type Planete struct {
 // EstLune dit si une coordonnée désigne une lune.
 func EstLune(c ogame.Coordinate) bool {
 	return c.Type == ogame.MoonType
+}
+
+// LuneLiee vérifie qu'un transport va d'une lune à sa propre planète.
+func LuneLiee(lune, planete ogame.Coordinate) bool {
+	return lune.Type == ogame.MoonType && planete.Type == ogame.PlanetType &&
+		lune.Galaxy > 0 && lune.System > 0 && lune.Position > 0 &&
+		lune.Galaxy == planete.Galaxy && lune.System == planete.System && lune.Position == planete.Position
+}
+
+func donneurAutorise(de, vers Planete, banque ogame.CelestialID) bool {
+	return !EstLune(de.Coord) && !EstLune(vers.Coord) ||
+		banque != 0 && de.ID == banque && LuneLiee(de.Coord, vers.Coord)
 }
 
 // Donneur décrit le stock disponible sur une planète (ressources et grands transporteurs à quai).
@@ -208,6 +220,21 @@ func CalculerEnvois(
 	cargos map[ogame.CelestialID]int64,
 	calc Calculs,
 ) Resultat {
+	return calculerEnvois(cible, cout, donneurs, libres, cargos, calc, 0)
+}
+
+// CalculerEnvoisEscale autorise le don de cette seule lune vers sa planète liée.
+func CalculerEnvoisEscale(cible Planete, cout ogame.Resources, donneurs []Donneur, calc Calculs, banque ogame.CelestialID) Resultat {
+	libres := make(map[ogame.CelestialID]ogame.Resources, len(donneurs))
+	cargos := make(map[ogame.CelestialID]int64, len(donneurs))
+	for _, d := range donneurs {
+		libres[d.Planete.ID] = Res3(d.Ressources)
+		cargos[d.Planete.ID] = d.Cargos
+	}
+	return calculerEnvois(cible, cout, donneurs, libres, cargos, calc, banque)
+}
+
+func calculerEnvois(cible Planete, cout ogame.Resources, donneurs []Donneur, libres map[ogame.CelestialID]ogame.Resources, cargos map[ogame.CelestialID]int64, calc Calculs, banque ogame.CelestialID) Resultat {
 	if EstLune(cible.Coord) {
 		return Resultat{Raison: "les échanges de ressources ne s'appliquent pas aux lunes"}
 	}
@@ -215,11 +242,11 @@ func CalculerEnvois(
 	if !Positif(cout) {
 		return Resultat{Raison: "coût illisible dans le jeu"}
 	}
-	// Planètes uniquement : les lunes ne peuvent ni donner ni être comptées.
+	// Les donneurs exclus ne comptent pas dans le stock disponible.
 	planetes := make([]Donneur, 0, len(donneurs))
 	cibleDansDonneurs := false
 	for _, d := range donneurs {
-		if EstLune(d.Planete.Coord) {
+		if !donneurAutorise(d.Planete, cible, banque) {
 			continue
 		}
 		if d.Planete.ID == cible.ID {
@@ -313,6 +340,9 @@ func CalculerEnvois(
 		car[d.Planete.ID] -= env.N
 		besoin = Manque(besoin, env.Charge)
 		envois = append(envois, env)
+		if EstLune(d.Planete.Coord) {
+			lib[d.Planete.ID] = ogame.Resources{} // un seul vol depuis la lune pendant l’escale
+		}
 	}
 
 	if Positif(besoin) {
@@ -465,13 +495,18 @@ func VerifierDonneursEtSlots(
 	coord *Coordinateur,
 	exclureResID string,
 ) ResultatVerif {
+	return VerifierDonneursEscale(envois, lireStock, lireSlots, coord, exclureResID, 0)
+}
+
+// VerifierDonneursEscale vérifie aussi le transport de la lune de la banque vers sa planète liée.
+func VerifierDonneursEscale(envois []Envoi, lireStock func(Planete) (ogame.Resources, int64, error), lireSlots func() (int64, error), coord *Coordinateur, exclureResID string, banque ogame.CelestialID) ResultatVerif {
 	if len(envois) == 0 {
 		return ResultatVerif{Etat: VerifOK}
 	}
 	parDonneur := map[ogame.CelestialID]ogame.Resources{}
 	cargosDonneur := map[ogame.CelestialID]int64{}
 	for _, env := range envois {
-		if EstLune(env.De.Coord) || EstLune(env.Vers.Coord) {
+		if !donneurAutorise(env.De, env.Vers, banque) {
 			return ResultatVerif{Etat: VerifErreur, Message: "échange de ressources interdit depuis ou vers une lune"}
 		}
 		r := parDonneur[env.De.ID]

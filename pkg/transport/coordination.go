@@ -264,8 +264,8 @@ func (c *Coordinateur) ressourcesReserveesVerrou(planeteID ogame.CelestialID, ex
 // RessourcesProtegees donne ce qu'aucune tâche étrangère (ex. le rapatriement vers la banque) ne doit
 // prélever sur une planète : les ressources réservées par des livraisons en route (ou arrivées et pas
 // encore utilisées pour lancer la construction) PLUS le coût des constructions ou recherches en attente
-// de ressources sur cette planète. Une intention qui a déjà sa réservation (même identifiant) n'est
-// comptée qu'une fois.
+// de ressources sur cette planète, hors intentions de Construire. Une intention avec une réservation
+// du même identifiant est comptée une seule fois.
 func (c *Coordinateur) RessourcesProtegees(planeteID ogame.CelestialID) ogame.Resources {
 	if c == nil {
 		return ogame.Resources{}
@@ -273,7 +273,10 @@ func (c *Coordinateur) RessourcesProtegees(planeteID ogame.CelestialID) ogame.Re
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	sum := c.ressourcesReserveesVerrou(planeteID, "")
-	for _, liste := range c.intentions {
+	for source, liste := range c.intentions {
+		if source == SourceConstruire {
+			continue
+		}
 		for _, it := range liste {
 			if it.Planete.ID != planeteID || EstLune(it.Planete.Coord) {
 				continue

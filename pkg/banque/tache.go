@@ -88,12 +88,13 @@ const (
 
 // Tache renvoie la banque de lune en lune. Elle se lance avec Lancer.
 type Tache struct {
-	param   Parametres
-	jeu     func() Jeu // nil tant que le jeu n'est pas connecté
-	dort    func() bool
-	enPause func() bool
-	local   func() time.Time
-	tirer   func(int) int
+	param    Parametres
+	jeu      func() Jeu // nil tant que le jeu n'est pas connecté
+	dort     func() bool
+	enPause  func() bool
+	local    func() time.Time
+	tirer    func(int) int
+	financer func(ogame.CelestialID, ogame.Coordinate, int64, int64, ogame.ShipsInfos) bool
 
 	// Utilisés seulement par la goroutine de Controler (pas de verrou) :
 	prochaine   time.Time
@@ -131,6 +132,11 @@ func New(param Parametres, jeu func() Jeu, dort, enPause func() bool) *Tache {
 	}
 	return &Tache{param: param, jeu: jeu, dort: dort, enPause: enPause, local: time.Now, tirer: hasard,
 		derniereErr: map[string]time.Time{}, venue: map[ogame.Coordinate]ogame.Coordinate{}, rappels: map[ogame.FleetID]Vol{}}
+}
+
+// FinancerConstruction branche le passage de Construire à quai. À appeler avant Lancer.
+func (t *Tache) FinancerConstruction(f func(ogame.CelestialID, ogame.Coordinate, int64, int64, ogame.ShipsInfos) bool) {
+	t.financer = f
 }
 
 // Lancer surveille jusqu'à l'arrêt de done.
@@ -343,6 +349,9 @@ func (t *Tache) passe(jeu Jeu, lunes []ogame.Coordinate, types []ogame.ID, sem s
 						t.erreur("creneau"+c.String(), "Banque : aucun créneau du planning dans les 8 jours pour la flotte posée sur "+c.String()+".")
 						break
 					}
+					if places > 1 && t.construireAEscale(c, flotte, o.Carburant) {
+						return time.Second, "Livraison pour Construire lancée, relecture de la flotte de la Banque."
+					}
 					attente := depart.Sub(maintenant) + time.Duration(t.tirer(6))*time.Second
 					msg := fmt.Sprintf("Aucun vol depuis %s n'arrive dans une heure autorisée maintenant : prochain départ possible à %s (vers %s, vitesse %d %%, arrivée à %s, heure du serveur).",
 						c, depart.Format("15:04"), texteLune(o.Destination), int(o.Vitesse)*10, arrivee.Format("15:04"))
@@ -350,6 +359,23 @@ func (t *Tache) passe(jeu Jeu, lunes []ogame.Coordinate, types []ogame.ID, sem s
 					attendre(attente, msg)
 				}
 				break
+			}
+			if essai == 0 && places > 1 && t.construireAEscale(c, flotte, choix.Carburant) {
+				// Le prochain passage relit les vaisseaux et les emplacements avant de partir.
+				return time.Second, "Livraison pour Construire lancée, relecture de la flotte de la Banque."
+			}
+			maintenant = t.local().Add(t.decalage).In(t.lieu)
+			if retour.IsZero() && !ArriveeAutorisee(sem, maintenant.Add(choix.Duree)) {
+				return time.Second, "Le créneau a changé pendant les vérifications, nouveau calcul du départ."
+			}
+			if !retour.IsZero() {
+				_, retour, ok = choisirVolAvecRappel([]Option{choix}, maintenant, sem)
+				if !ok {
+					return time.Second, "Le créneau de rappel a changé pendant les vérifications, nouveau calcul du départ."
+				}
+			}
+			if t.arret() {
+				return attenteErr, "Arrêt demandé pendant le passage."
 			}
 			dest, vitesse, duree := choix.Destination, choix.Vitesse, choix.Duree
 			vol, err := jeu.EnvoyerTout(c, dest, flotte, vitesse)
@@ -418,6 +444,17 @@ func (t *Tache) passe(jeu Jeu, lunes []ogame.Coordinate, types []ogame.ID, sem s
 
 // options calcule, pour chaque autre lune du trajet et chaque vitesse, la durée et le carburant
 // estimés (aucune lecture de ressources ni action dans le jeu).
+func (t *Tache) construireAEscale(c Cible, flotte ogame.ShipsInfos, carburant int64) bool {
+	if t.financer == nil {
+		return false
+	}
+	garderGT := int64(0)
+	if NombreVaisseaux(flotte) == flotte.LargeCargo {
+		garderGT = 1
+	}
+	return t.financer(c.ID, c.Coord, carburant, garderGT, flotte)
+}
+
 func (t *Tache) options(jeu Jeu, c Cible, coords []ogame.Coordinate, flotte ogame.ShipsInfos) []Option {
 	var options []Option
 	for _, dest := range coords {

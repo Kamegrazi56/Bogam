@@ -557,3 +557,34 @@ func TestRappelQuandAucunAllerDirectNeConvient(t *testing.T) {
 		t.Fatalf("la banque en retour devait être surveillée sans envoi ni rappel supplémentaire")
 	}
 }
+
+func TestEscaleRelitLaFlotteApresUnApportAConstruire(t *testing.T) {
+	tache, _, j := nouveau()
+	inventaire := j.inv[1]
+	appels := 0
+	tache.FinancerConstruction(func(id ogame.CelestialID, lune ogame.Coordinate, carburant, garderGT int64, f ogame.ShipsInfos) bool {
+		appels++
+		if id != j.lunes[0].ID || lune != j.lunes[0].Coord || carburant != j.carburant || garderGT != 1 {
+			t.Fatalf("mauvaise escale : %d %v %d %d", id, lune, carburant, garderGT)
+		}
+		if appels == 1 {
+			inventaire.Vaisseaux.LargeCargo -= 2
+			j.inv[id] = inventaire
+			j.etat.Utilises++
+			return true
+		}
+		if f.LargeCargo != inventaire.Vaisseaux.LargeCargo {
+			t.Fatalf("flotte non relue : %+v", f)
+		}
+		return false
+	})
+	tache.Controler()
+	if appels != 1 || len(j.envois) != 0 {
+		t.Fatalf("le premier passage doit livrer puis relire : %d, %v", appels, j.envois)
+	}
+	avancer(tache, j, intervalle)
+	tache.Controler()
+	if len(j.envois) != 1 || j.envois[0].flotte != inventaire.Vaisseaux {
+		t.Fatalf("le départ doit utiliser la flotte restante : %v", j.envois)
+	}
+}

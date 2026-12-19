@@ -94,22 +94,22 @@ type Calculs interface {
 
 // États d'une planète du plan.
 const (
-	CiblePrevue   = "prevue"   // servie par le plan, rien n'est encore fait
-	CibleEcartee  = "ecartee"  // rien ne part vers elle, voir Message
-	CibleAttente  = "attente"  // coût pas encore couvert : nouvel essai toutes les RepriseH heures
-	CibleEnRoute  = "en_route" // ressources envoyées, construction lancée à l'arrivée
-	CibleLancee   = "lancee"   // construction lancée dans le jeu
-	CibleArretee  = "arretee"  // arrêt (plan arrêté ou ressources manquantes à l'arrivée)
-	EnvoiPrevu    = "prevu"
-	EnvoiParti    = "parti"
-	EnvoiRefuse   = "refuse"
-	EtapePret     = "pret"     // plan calculé, démarré aussitôt
-	EtapeEnCours  = "en_cours" // le bot avance
-	EtapeFini     = "fini"
-	EtapeArrete   = "arrete"
-	EtapeCalcul   = "calcul" // lecture des planètes en cours
-	EtapeErreur = "erreur"
-	MinCargos   = transport.MinCargos
+	CiblePrevue  = "prevue"   // servie par le plan, rien n'est encore fait
+	CibleEcartee = "ecartee"  // rien ne part vers elle, voir Message
+	CibleAttente = "attente"  // coût pas encore couvert : nouvel essai toutes les RepriseH heures
+	CibleEnRoute = "en_route" // ressources envoyées, construction lancée à l'arrivée
+	CibleLancee  = "lancee"   // construction lancée dans le jeu
+	CibleArretee = "arretee"  // arrêt (plan arrêté ou ressources manquantes à l'arrivée)
+	EnvoiPrevu   = "prevu"
+	EnvoiParti   = "parti"
+	EnvoiRefuse  = "refuse"
+	EtapePret    = "pret"     // plan calculé, démarré aussitôt
+	EtapeEnCours = "en_cours" // le bot avance
+	EtapeFini    = "fini"
+	EtapeArrete  = "arrete"
+	EtapeCalcul  = "calcul" // lecture des planètes en cours
+	EtapeErreur  = "erreur"
+	MinCargos    = transport.MinCargos
 )
 
 // Envoi est un vol de grands transporteurs d'une planète vers une autre.
@@ -393,18 +393,7 @@ func servir(l Lu, donneurs []Lu, libres map[ogame.CelestialID]ogame.Resources, c
 	if len(res.Envois) > 0 {
 		cp.Envois = make([]Envoi, 0, len(res.Envois))
 		for _, env := range res.Envois {
-			cp.Envois = append(cp.Envois, Envoi{
-				De:        versPlaneteConstruire(env.De),
-				Vers:      versPlaneteConstruire(env.Vers),
-				DeNom:     env.DeNom,
-				VersNom:   env.VersNom,
-				N:         env.N,
-				Charge:    env.Charge,
-				Carburant: env.Carburant,
-				Duree:     env.Duree,
-				DureeS:    int64(env.Duree / time.Second),
-				Etat:      EnvoiPrevu,
-			})
+			cp.Envois = append(cp.Envois, depuisTransport(env))
 		}
 	}
 	cp.Etat = CiblePrevue
@@ -414,4 +403,19 @@ func servir(l Lu, donneurs []Lu, libres map[ogame.CelestialID]ogame.Resources, c
 		cp.Message = fmt.Sprintf("%d envoi(s), construction lancée à l'arrivée", len(cp.Envois))
 	}
 	return cp
+}
+
+func depuisTransport(env transport.Envoi) Envoi {
+	return Envoi{
+		De:        versPlaneteConstruire(env.De),
+		Vers:      versPlaneteConstruire(env.Vers),
+		DeNom:     env.DeNom,
+		VersNom:   env.VersNom,
+		N:         env.N,
+		Charge:    env.Charge,
+		Carburant: env.Carburant,
+		Duree:     env.Duree,
+		DureeS:    int64(env.Duree / time.Second),
+		Etat:      EnvoiPrevu,
+	}
 }

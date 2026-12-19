@@ -541,8 +541,8 @@ func TestRapatEtape1RienNeSortSiToutEstReserve(t *testing.T) {
 	}
 }
 
-// Une construction en attente de ressources (intention, rien encore en route) protège aussi son coût.
-func TestRapatEtape1GardeLeCoutDUneConstructionEnAttente(t *testing.T) {
+// Une construction en attente de ressources ne bloque pas le rapatriement.
+func TestRapatEtape1IgnoreLeCoutDUneConstructionEnAttente(t *testing.T) {
 	tache, _, j := nouveauRapat()
 	coord := coordination.NewCoordinateur()
 	tache.Coordonner(coord)
@@ -551,7 +551,7 @@ func TestRapatEtape1GardeLeCoutDUneConstructionEnAttente(t *testing.T) {
 		Planete: coordination.Planete{ID: 2, Coord: planete(2, 200).Coord},
 		Cout:    ogame.Resources{Metal: 12_000_000},
 	}})
-	if r := coord.RessourcesProtegees(2); r.Metal != 12_000_000 {
+	if r := coord.RessourcesProtegees(2); r.Metal != 0 {
 		t.Fatalf("protégé : %v", r)
 	}
 	avancerRapat(tache, j, 25*time.Minute)
@@ -559,8 +559,8 @@ func TestRapatEtape1GardeLeCoutDUneConstructionEnAttente(t *testing.T) {
 	if len(j.transports) != 1 {
 		t.Fatalf("un envoi attendu, obtenu %d (%s)", len(j.transports), tache.message)
 	}
-	if m := j.transports[0].charge.Metal; m != 8_000_000 {
-		t.Errorf("seuls 8 000 000 de métal sont libres, %d envoyés", m)
+	if m := j.transports[0].charge.Metal; m != 20_000_000 {
+		t.Errorf("les 20 000 000 de métal sont libres, %d envoyés", m)
 	}
 }
 

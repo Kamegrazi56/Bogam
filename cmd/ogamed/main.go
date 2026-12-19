@@ -504,6 +504,7 @@ func start(ctx context.Context, c *cli.Command) error {
 		}
 		return nil
 	}, gardien.Dort, pauseRobot.EnPause)
+	banqueTache.FinancerConstruction(quoiConstruire.FinancerEscale)
 	banqueTache.Routes(e)
 	go banqueTache.Lancer(ctx.Done())
 	// Rapatriement des ressources vers la banque (section « banque » des réglages) : éteint tant que son

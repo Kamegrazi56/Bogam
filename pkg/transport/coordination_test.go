@@ -278,8 +278,10 @@ func TestRessourcesProtegeesReservationsEtIntentions(t *testing.T) {
 		{ID: "batiments:1", Planete: pA, Nom: "Mine", Cout: rs(1000, 0, 0)},
 		{ID: "batiments:2", Planete: pB, Nom: "Mine", Cout: rs(7, 0, 0)},
 	})
-	// Une intention qui a déjà sa réservation n'est comptée qu'une fois.
-	c.DefinirIntentions(SourceConstruire, []Intention{{ID: "construire:1", Planete: pA, Cout: rs(100, 50, 10)}})
+	// Les intentions de Construire ne bloquent pas le rapatriement.
+	c.DefinirIntentions(SourceConstruire, []Intention{{ID: "construire:1", Planete: pA, Cout: rs(100, 50, 10)},
+		{ID: "construire:2", Planete: pB, Cout: rs(9000, 0, 0)},
+	})
 	if r := c.RessourcesProtegees(pA.ID); r.Metal != 1100 || r.Crystal != 50 || r.Deuterium != 10 {
 		t.Errorf("protégé sur A : %v", r)
 	}

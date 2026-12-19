@@ -9,8 +9,10 @@ import (
 	"github.com/alaingilbert/ogame/pkg/wrapper"
 )
 
-func planeteCoord(c ogame.Coordinate) ogame.Coordinate {
-	c.Type = ogame.PlanetType
+func coordVol(c ogame.Coordinate) ogame.Coordinate {
+	if !EstLune(c) {
+		c.Type = ogame.PlanetType
+	}
 	return c
 }
 
@@ -29,6 +31,11 @@ func StockPlanete(bot *wrapper.OGame, id ogame.CelestialID) (ogame.Resources, in
 
 // CapaciteGT calcule la capacité d'un grand transporteur (même calcul que Construire et Banque).
 func CapaciteGT(bot *wrapper.OGame) int64 {
+	return CapaciteFlotte(bot, ogame.ShipsInfos{LargeCargo: 1})
+}
+
+// CapaciteFlotte calcule la capacité totale des vaisseaux sélectionnés.
+func CapaciteFlotte(bot *wrapper.OGame, flotte ogame.ShipsInfos) int64 {
 	techs, err := bot.GetResearch()
 	if err != nil {
 		return 0
@@ -36,18 +43,18 @@ func CapaciteGT(bot *wrapper.OGame) int64 {
 	bonuses, _ := bot.GetCachedLfBonuses()
 	multiplier := float64(bot.GetServerData().CargoHyperspaceTechMultiplier) / 100
 	probeRaids := bot.GetServer().OGameSettings().ProbeRaidsEnabled()
-	return ogame.ShipsInfos{LargeCargo: 1}.Cargo(techs, bonuses, bot.CharacterClass(), multiplier, probeRaids)
+	return flotte.Cargo(techs, bonuses, bot.CharacterClass(), multiplier, probeRaids)
 }
 
-// Carburant calcule le deutérium d'un vol de n grands transporteurs à 100 % entre deux planètes.
+// Carburant calcule le deutérium d'un vol de n grands transporteurs à 100 % entre deux astres.
 func Carburant(bot *wrapper.OGame, de, vers ogame.Coordinate, n int64) int64 {
-	_, fuel := bot.FastFlightTime(planeteCoord(de), planeteCoord(vers), ogame.HundredPercent, ogame.ShipsInfos{LargeCargo: n}, ogame.Transport, 0)
+	_, fuel := bot.FastFlightTime(coordVol(de), coordVol(vers), ogame.HundredPercent, ogame.ShipsInfos{LargeCargo: n}, ogame.Transport, 0)
 	return fuel
 }
 
-// Duree calcule la durée d'un vol de grands transporteurs à 100 % entre deux planètes.
+// Duree calcule la durée d'un vol de grands transporteurs à 100 % entre deux astres.
 func Duree(bot *wrapper.OGame, de, vers ogame.Coordinate) time.Duration {
-	secs, _ := bot.FastFlightTime(planeteCoord(de), planeteCoord(vers), ogame.HundredPercent, ogame.ShipsInfos{LargeCargo: 1}, ogame.Transport, 0)
+	secs, _ := bot.FastFlightTime(coordVol(de), coordVol(vers), ogame.HundredPercent, ogame.ShipsInfos{LargeCargo: 1}, ogame.Transport, 0)
 	return time.Duration(secs) * time.Second
 }
 
@@ -72,9 +79,21 @@ func Transporter(bot *wrapper.OGame, de, vers Planete, n int64, charge ogame.Res
 	if EstLune(de.Coord) || EstLune(vers.Coord) {
 		return errors.New("échange de ressources interdit depuis ou vers une lune")
 	}
+	return transporter(bot, de, vers, n, charge)
+}
+
+// TransporterEscale n’autorise qu’un transport de la lune vers sa propre planète.
+func TransporterEscale(bot *wrapper.OGame, de, vers Planete, n int64, charge ogame.Resources) error {
+	if !LuneLiee(de.Coord, vers.Coord) {
+		return errors.New("la planète doit être liée à la lune de la banque")
+	}
+	return transporter(bot, de, vers, n, charge)
+}
+
+func transporter(bot *wrapper.OGame, de, vers Planete, n int64, charge ogame.Resources) error {
 	if n < MinCargos {
 		return fmt.Errorf("au moins %d grands transporteurs requis (%d demandé)", MinCargos, n)
 	}
-	_, err := bot.EnsureFleet(de.ID, ogame.ShipsInfos{LargeCargo: n}, ogame.HundredPercent, planeteCoord(vers.Coord), ogame.Transport, charge, 0, 0)
+	_, err := bot.EnsureFleet(de.ID, ogame.ShipsInfos{LargeCargo: n}, ogame.HundredPercent, coordVol(vers.Coord), ogame.Transport, charge, 0, 0)
 	return err
 }

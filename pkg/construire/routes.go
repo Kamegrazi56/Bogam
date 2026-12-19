@@ -16,6 +16,7 @@ import (
 // Construire garde les réglages et le dernier classement, et sert la page /construire.
 type Construire struct {
 	mu       sync.Mutex
+	tourMu   sync.Mutex
 	path     string
 	params   Parametres
 	jeu      func() Jeu

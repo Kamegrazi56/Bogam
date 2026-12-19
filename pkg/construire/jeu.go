@@ -164,6 +164,10 @@ func (j JeuOgame) Stock(p Planete) (ogame.Resources, int64, error) {
 // CapaciteGT : capacité d'un grand transporteur (même calcul que Bâtiments et Banque), 0 si illisible.
 func (j JeuOgame) CapaciteGT() int64 { return transport.CapaciteGT(j.Bot) }
 
+func (j JeuOgame) CapaciteFlotte(flotte ogame.ShipsInfos) int64 {
+	return transport.CapaciteFlotte(j.Bot, flotte)
+}
+
 func (j JeuOgame) capaciteGT() int64 { return j.CapaciteGT() }
 
 // Carburant : deutérium d'un vol de n grands transporteurs à 100 % (calcul local, sans appel au jeu ;
@@ -191,6 +195,10 @@ func (j JeuOgame) EmplacementsLibres() (int64, error) {
 // l'envoi si les cargos ne sont pas tous là. Agit dans le jeu.
 func (j JeuOgame) Transporter(de Planete, vers Planete, n int64, charge ogame.Resources) error {
 	return transport.Transporter(j.Bot, versPlaneteTransport(de), versPlaneteTransport(vers), n, charge)
+}
+
+func (j JeuOgame) TransporterEscale(de, vers Planete, n int64, charge ogame.Resources) error {
+	return transport.TransporterEscale(j.Bot, versPlaneteTransport(de), versPlaneteTransport(vers), n, charge)
 }
 
 // Lancer lance l'amélioration avec les mêmes appels que les tâches Bâtiments, Formes de vie et
