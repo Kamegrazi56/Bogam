@@ -30,6 +30,7 @@ const (
 
 // livraison suit des ressources envoyées vers une planète jusqu'au lancement du bâtiment à l'arrivée.
 type livraison struct {
+	Escale  bool
 	Cible   Cible
 	BatID   ogame.ID
 	De      int64
@@ -649,4 +650,62 @@ func (t *Tache) traiterLivraisons(jeu Jeu, jt JeuTransport, planeteParID map[oga
 		t.prochaine[id] = now.Add(duree + margeFin + time.Duration(rand.Int63n(int64(10*time.Second))))
 	}
 	t.syncCoord()
+}
+
+// FinancerEscale suit un apport lunaire comme les autres livraisons de Bâtiments.
+func (t *Tache) FinancerEscale(lune ogame.Coordinate, apporter transport.ApportEscale) bool {
+	if !t.param.Actif(Section) || t.dort() || !t.tourMu.TryLock() {
+		return false
+	}
+	defer t.tourMu.Unlock()
+	jeu := t.jeu()
+	if _, ok := jeu.(JeuTransport); !ok {
+		return false
+	}
+	exclus, err := ParserExclusions(t.param.Texte(Section, CleExclure))
+	if err != nil {
+		return false
+	}
+	cibles, err := jeu.Cibles()
+	if err != nil {
+		return false
+	}
+	for _, p := range cibles {
+		cible := versPlaneteTransport(p)
+		if !transport.LuneLiee(lune, cible.Coord) || exclus[p.cle()] || t.livraisons[p.ID] != nil {
+			continue
+		}
+		if _, pris := t.coord.BatimentReserve(p.ID, ""); pris {
+			return false
+		}
+		e, err := jeu.Etat(p)
+		if err != nil || e.Construction != 0 {
+			return false
+		}
+		id, ok := Prochain(e, LireMaxima(t.param.Entier, false), false)
+		if !ok {
+			return false
+		}
+		if id == ogame.ResearchLabID {
+			if _, pris := t.coord.RechercheReservee(""); pris {
+				return false
+			}
+		}
+		cout, duree, err := jeu.Cout(p, id)
+		if err != nil || !transport.Positif(transport.Manque(cout, e.Dispo)) || t.dort() || !t.param.Actif(Section) {
+			return false
+		}
+		vol, parti := apporter(cible, cout)
+		if !parti {
+			return false
+		}
+		niv := e.niveau(id)
+		t.livraisons[p.ID] = &livraison{Escale: true, Cible: p, BatID: id, De: niv, Vers: niv + 1, Cout: cout, Duree: duree, Arrivee: t.local().Add(vol), Envois: 1}
+		delete(t.attentes, p.ID)
+		t.syncCoord()
+		t.direCible(p, "Apport de la Banque en route pour "+Nom(id)+".")
+		log.Printf("Bâtiments : apport de la Banque pour %s niveau %d sur %s.", Nom(id), niv+1, p)
+		return true
+	}
+	return false
 }

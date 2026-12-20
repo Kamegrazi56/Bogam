@@ -517,3 +517,45 @@ func TestEchangeCoordinationBatimentsAvecRecherches(t *testing.T) {
 		t.Fatalf("un laboratoire ne doit pas être lancé pendant une livraison Recherches : envois=%v const=%v msg=%q", j.envois, j.construit, tache.etats[2])
 	}
 }
+
+func TestEscaleBatiments(t *testing.T) {
+	for _, echange := range []bool{false, true} {
+		p, j, dort, tache, now := setupDeuxPlanetes(echange)
+		coord := transport.NewCoordinateur()
+		tache.Coordonner(coord)
+		lune := luneCible(99, 2, "Lune").Coord
+		appels := 0
+		apporter := func(c transport.Planete, cout ogame.Resources) (time.Duration, bool) {
+			appels++
+			if c.ID != 2 || cout != j.couts[2] {
+				t.Fatalf("cible ou coût incorrect : %+v %v", c, cout)
+			}
+			return time.Minute, true
+		}
+		*dort = true
+		if tache.FinancerEscale(lune, apporter) {
+			t.Fatal("sommeil")
+		}
+		*dort = false
+		p.exclure = "1:2:8"
+		if tache.FinancerEscale(lune, apporter) {
+			t.Fatal("exclusion")
+		}
+		p.exclure = ""
+		if !tache.FinancerEscale(lune, apporter) || tache.FinancerEscale(lune, apporter) || appels != 1 {
+			t.Fatal("une seule livraison attendue")
+		}
+		tache.Controler()
+		if len(j.envois) != 0 || len(j.construit) != 0 || coord.RessourcesProtegees(2) != j.couts[2] {
+			t.Fatal("livraison non protégée")
+		}
+		*now = now.Add(2 * time.Minute)
+		e := j.etats[2]
+		e.Dispo = j.couts[2]
+		j.etats[2] = e
+		tache.Controler()
+		if len(j.construit) != 1 || j.construit[0].cible != 2 || transport.Positif(coord.RessourcesProtegees(2)) {
+			t.Fatalf("arrivée : %v", j.construit)
+		}
+	}
+}

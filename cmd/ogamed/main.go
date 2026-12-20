@@ -388,6 +388,7 @@ func start(ctx context.Context, c *cli.Command) error {
 		}
 		return nil
 	}, auRepos)
+	centre.Coordonner(coordTransport)
 	centre.Routes(e)
 	go centre.Lancer(ctx.Done(), reglages.Brancher(centrecontrole.Section))
 	livraisons := orion.New(compte.DossierDonnees(), reglages, func() orion.Jeu {
@@ -507,7 +508,7 @@ func start(ctx context.Context, c *cli.Command) error {
 		}
 		return nil
 	}, gardien.Dort, pauseRobot.EnPause)
-	banqueTache.FinancerConstruction(quoiConstruire.FinancerEscale)
+	banqueTache.FinancerConstruction(quoiConstruire.AvecTaches(constructeur.FinancerEscale, centre.FinancerEscale))
 	banqueTache.Routes(e)
 	go banqueTache.Lancer(ctx.Done(), reglages.Brancher(banque.Section))
 	// Rapatriement des ressources vers la banque (section « banque » des réglages) : éteint tant que son

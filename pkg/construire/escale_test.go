@@ -85,3 +85,47 @@ func TestFinancerEscale(t *testing.T) {
 		})
 	}
 }
+
+func (f fauxJeuEscale) CapaciteFlotte(flotte ogame.ShipsInfos) int64 {
+	return flotte.LargeCargo * f.CapaciteGT()
+}
+
+func TestApportAutomatiqueSansPlan(t *testing.T) {
+	for _, cas := range []struct {
+		nom                          string
+		metal, deut, slots, attaques int64
+		attendu                      bool
+	}{
+		{"complément", 1000, 1200, 2, 0, true},
+		{"coût incomplet", 699, 1200, 2, 0, false},
+		{"carburant insuffisant", 1000, 1199, 2, 0, false},
+		{"dernier emplacement", 1000, 1200, 1, 0, false},
+		{"soute restante insuffisante", 50000, 1200, 2, 0, false},
+		{"attaque", 1000, 1200, 2, 1, false},
+	} {
+		t.Run(cas.nom, func(t *testing.T) {
+			f := fauxJeuEscale{deuxPlanetes()}
+			cible := versPlaneteTransport(f.planetes[1])
+			lune := cible.Coord
+			lune.Type = ogame.MoonType
+			f.etats[99] = etat(0, ogame.Resources{}, rs(cas.metal, 400, cas.deut), 3)
+			f.libres = cas.slots
+			f.attaques = int(cas.attaques)
+			c := New(t.TempDir(), nil)
+			c.Coordonner(transport.NewCoordinateur())
+			c.Brancher(func() JeuAction { return f }, nil)
+			demander := func(_ ogame.Coordinate, apporter transport.ApportEscale) bool {
+				_, parti := apporter(cible, f.etats[2].Cout)
+				return parti
+			}
+			financer := c.AvecTaches(demander, demander)
+			parti := financer(99, lune, 1000, 1, ogame.ShipsInfos{LargeCargo: 3})
+			if parti != cas.attendu || len(f.envois) > 1 || (!parti && len(f.envois) != 0) {
+				t.Fatalf("envois : %+v", f.envois)
+			}
+			if parti && (f.envois[0].de != 99 || f.envois[0].vers != 2 || f.envois[0].charge != rs(700, 400, 0)) {
+				t.Fatalf("montant ou destination : %+v", f.envois)
+			}
+		})
+	}
+}

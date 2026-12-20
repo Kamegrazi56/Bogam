@@ -7,6 +7,7 @@ import (
 
 	"github.com/alaingilbert/ogame/pkg/ogame"
 	"github.com/alaingilbert/ogame/pkg/reglage"
+	"github.com/alaingilbert/ogame/pkg/transport"
 )
 
 func TestCandidatsEtMoinsCher(t *testing.T) {
@@ -248,5 +249,54 @@ func TestNiveauxMaximumAtteints(t *testing.T) {
 	}
 	if d := tache.prochaine[1].Sub(*now); d != 10*time.Minute {
 		t.Errorf("attente %v, attendu 10 min", d)
+	}
+}
+
+func TestEscaleCentre(t *testing.T) {
+	for _, b := range Batiments {
+		t.Run(b.Cle, func(t *testing.T) {
+			p, j, dort := base()
+			p.entiers = map[string]int{b.Cle: 3}
+			j.couts[b.ID] = ogame.Resources{Metal: 5000}
+			j.etat.Dispo = ogame.Resources{}
+			j.etat.Autorise[b.ID] = false
+			tache, now := nouvelle(p, j, dort)
+			coord := transport.NewCoordinateur()
+			tache.Coordonner(coord)
+			lune := j.cibles[0].Coord
+			lune.Type = ogame.MoonType
+			appels := 0
+			apporter := func(c transport.Planete, cout ogame.Resources) (time.Duration, bool) {
+				appels++
+				if c.ID != 1 || cout.Metal != 5000 {
+					t.Fatal("mauvaise demande")
+				}
+				return time.Minute, true
+			}
+			p.actif = false
+			if tache.FinancerEscale(lune, apporter) {
+				t.Fatal("désactivé")
+			}
+			p.actif = true
+			p.exclure = "1:2:3"
+			if tache.FinancerEscale(lune, apporter) {
+				t.Fatal("exclusion")
+			}
+			p.exclure = ""
+			if !tache.FinancerEscale(lune, apporter) || tache.FinancerEscale(lune, apporter) || appels != 1 {
+				t.Fatal("une livraison attendue")
+			}
+			tache.Controler()
+			if len(j.appels) > 0 || coord.RessourcesProtegees(1).Metal != 5000 {
+				t.Fatal("livraison non protégée")
+			}
+			*now = now.Add(2 * time.Minute)
+			j.etat.Dispo = j.couts[b.ID]
+			j.etat.Autorise[b.ID] = true
+			tache.Controler()
+			if len(j.appels) != 1 || j.appels[0] != b.ID || transport.Positif(coord.RessourcesProtegees(1)) {
+				t.Fatalf("lancement : %v", j.appels)
+			}
+		})
 	}
 }

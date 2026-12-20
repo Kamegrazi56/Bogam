@@ -19,6 +19,8 @@ const (
 	// SourceBanque : le rapatriement des ressources vers la banque. Il ne déclare jamais d'intention :
 	// il prend seulement le verrou d'envoi et respecte ce que les autres tâches ont mis de côté.
 	SourceBanque Source = "banque"
+	SourceEscale Source = "escale"
+	SourceCentre Source = "centre_controle"
 )
 
 // NomSource renvoie le nom lisible de la source pour les messages et journaux.
@@ -30,6 +32,10 @@ func NomSource(s Source) string {
 		return "Bâtiments"
 	case SourceRecherches:
 		return "Recherches"
+	case SourceCentre:
+		return "Centre de contrôle"
+	case SourceEscale:
+		return "Banque à quai"
 	case SourceBanque:
 		return "Banque"
 	default:
@@ -602,3 +608,9 @@ func (c *Coordinateur) Arbitrer(dem Candidat, donneurs []Donneur, calc Calculs, 
 			NomSource(gagnant.Source), gagnant.Nom, NomCoord(gagnant.Planete), Milliers(Total(gagnant.Cout))),
 	}
 }
+
+// ApportEscale envoie le complément depuis la lune et rend la durée du vol confirmé.
+type ApportEscale func(Planete, ogame.Resources) (time.Duration, bool)
+
+// TacheEscale choisit sa construction selon ses réglages et suit la livraison si elle part.
+type TacheEscale func(ogame.Coordinate, ApportEscale) bool

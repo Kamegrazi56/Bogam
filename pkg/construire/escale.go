@@ -1,6 +1,7 @@
 package construire
 
 import (
+	"log"
 	"time"
 
 	"github.com/alaingilbert/ogame/pkg/ogame"
@@ -151,7 +152,8 @@ func (j *jeuEscale) envois(cible Planete, e EtatPlanete, coord *transport.Coordi
 		return transport.CalculerEnvoisEscale(planete, e.Cout, libres, j, j.lune.ID)
 	}
 	resultat := calculer()
-	if !resultat.Couvert {
+	// Les tâches automatiques ne sollicitent que la lune liée.
+	if !resultat.Couvert && resID != "" {
 		planetes, err := j.Planetes()
 		if err != nil {
 			return nil
@@ -206,4 +208,69 @@ func (j *jeuEscale) gardeCapaciteBanque(env transport.Envoi, res ogame.Resources
 	avant := max(0, total-dispo)
 	apres := max(0, total-transport.Total(env.Charge)-env.Carburant-(dispo-retire*capGT))
 	return apres <= avant
+}
+
+// AvecTaches donne la priorité au plan explicite puis consulte les tâches automatiques.
+// Un seul envoi à la fois, avant la relecture des vaisseaux de la Banque.
+func (c *Construire) AvecTaches(taches ...transport.TacheEscale) func(ogame.CelestialID, ogame.Coordinate, int64, int64, ogame.ShipsInfos) bool {
+	return func(id ogame.CelestialID, lune ogame.Coordinate, carburant, garderGT int64, flotte ogame.ShipsInfos) bool {
+		if c.FinancerEscale(id, lune, carburant, garderGT, flotte) {
+			return true
+		}
+		jeu := c.jeuAction()
+		envoi, ok := jeu.(transportEscale)
+		coord := c.coordinateur()
+		if !ok || coord == nil || c.auRepos() || !coord.AcquerirEnvoi(transport.SourceEscale) {
+			return false
+		}
+		defer coord.LibererEnvoi(transport.SourceEscale)
+		j := &jeuEscale{
+			JeuAction: jeu, transportEscale: envoi,
+			lune:      Planete{ID: id, Coord: lune, Nom: "Lune de la Banque"},
+			carburant: carburant, garderGT: garderGT, flotte: flotte,
+		}
+		apporter := func(p transport.Planete, cout ogame.Resources) (time.Duration, bool) {
+			return j.completer(p, cout, coord, c.auRepos)
+		}
+		for _, tache := range taches {
+			if tache(lune, apporter) {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+func (j *jeuEscale) completer(p transport.Planete, cout ogame.Resources, coord *transport.Coordinateur, repos func() bool) (time.Duration, bool) {
+	id, lune := j.lune.ID, j.lune.Coord
+
+	if repos() || !transport.LuneLiee(lune, p.Coord) || !transport.Positif(cout) || transport.Positif(coord.RessourcesReservees(p.ID, "")) {
+		return 0, false
+	}
+	if n, err := j.Attaques(); err != nil || n > 0 {
+		return 0, false
+	}
+	cible := versPlaneteConstruire(p)
+	stock, _, err := j.Stock(cible)
+	if err != nil || !positif(manque(cout, stock)) {
+		return 0, false
+	}
+	envois := j.envois(cible, EtatPlanete{Cout: cout, Ressources: stock}, coord, "")
+	if len(envois) != 1 || envois[0].De.ID != id {
+		return 0, false
+	}
+	lireStock := func(p transport.Planete) (ogame.Resources, int64, error) {
+		return j.Stock(versPlaneteConstruire(p))
+	}
+	verif := transport.VerifierDonneursEscale(versEnvoisTransport(envois), lireStock, j.EmplacementsLibres, coord, "", id)
+	if verif.Etat != transport.VerifOK || repos() {
+		return 0, false
+	}
+	env := envois[0]
+	if err := j.Transporter(env.De, env.Vers, env.N, env.Charge); err != nil {
+		log.Printf("Banque : apport vers %s refusé (%v).", env.VersNom, err)
+		return 0, false
+	}
+	log.Printf("Banque : complément envoyé de %s vers %s avec %s.", env.DeNom, env.VersNom, texteRes(env.Charge))
+	return env.Duree, true
 }

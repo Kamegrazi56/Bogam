@@ -12,6 +12,7 @@ import (
 	"github.com/alaingilbert/ogame/pkg/batiments"
 	"github.com/alaingilbert/ogame/pkg/ogame"
 	"github.com/alaingilbert/ogame/pkg/passage"
+	"github.com/alaingilbert/ogame/pkg/transport"
 	"github.com/labstack/echo/v4"
 )
 
@@ -50,7 +51,10 @@ type Tache struct {
 	local func() time.Time
 	pause func(time.Duration)
 
-	// Utilisés seulement par la goroutine de Controler (pas de verrou) :
+	coord      *transport.Coordinateur
+	tourMu     sync.Mutex
+	livraisons map[ogame.CelestialID]livraison
+
 	prochaine   map[ogame.CelestialID]time.Time
 	derniereErr map[string]time.Time
 	etaitActif  bool
@@ -76,8 +80,10 @@ func New(param Parametres, jeu func() Jeu, dort func() bool) *Tache {
 	}
 	return &Tache{
 		param: param, jeu: jeu, dort: dort, local: time.Now, pause: time.Sleep,
-		prochaine: map[ogame.CelestialID]time.Time{}, etats: map[ogame.CelestialID]string{},
-		noms: map[ogame.CelestialID]string{}, derniereErr: map[string]time.Time{},
+		livraisons: map[ogame.CelestialID]livraison{},
+		prochaine:  map[ogame.CelestialID]time.Time{},
+		etats:      map[ogame.CelestialID]string{},
+		noms:       map[ogame.CelestialID]string{}, derniereErr: map[string]time.Time{},
 	}
 }
 
@@ -100,7 +106,10 @@ func (t *Tache) tousZero() bool {
 func (t *Tache) Controler() { t.controlerPassage(false) }
 
 func (t *Tache) controlerPassage(force bool) {
+	t.tourMu.Lock()
+	defer t.tourMu.Unlock()
 	if !t.param.Actif(Section) {
+		t.libererToutes()
 		t.dire("Tâche éteinte.")
 		t.etaitActif = false
 		t.prochaine = map[ogame.CelestialID]time.Time{}
@@ -121,6 +130,7 @@ func (t *Tache) controlerPassage(force bool) {
 		return
 	}
 	if t.tousZero() {
+		t.libererToutes()
 		t.dire("Tous les niveaux maximum sont à 0 : rien à lancer.")
 		return
 	}
@@ -139,12 +149,28 @@ func (t *Tache) controlerPassage(force bool) {
 		t.dire("Aucune planète connue pour l'instant.")
 		return
 	}
+	for id := range t.livraisons {
+		presente := false
+		for _, p := range cibles {
+			if p.ID == id {
+				presente = true
+				break
+			}
+		}
+		if !presente {
+			t.liberer(id)
+		}
+	}
 	t.dire("Active.")
 	max := LireMaxima(t.param.Entier)
 	premier := true
 	for _, c := range cibles {
 		if exclus[c.cle()] {
+			t.liberer(c.ID)
 			t.direCible(c, "Exclue dans les réglages.")
+			continue
+		}
+		if liv, ok := t.livraisons[c.ID]; ok && t.local().Before(liv.arrivee) {
 			continue
 		}
 		if now := t.local(); !force && now.Before(t.prochaine[c.ID]) {
@@ -186,26 +212,25 @@ func (t *Tache) passe(jeu Jeu, c Cible, max Maxima) (time.Duration, string) {
 		t.erreur("etat"+c.String(), fmt.Sprintf("Centre de contrôle : %s illisible (%v).", c, err))
 		return attenteErr, "État illisible, nouvel essai dans quelques minutes."
 	}
-	cands := Candidats(e, max)
-	if len(cands) == 0 {
+	id, cout, duree, err := choix(jeu, c, e, max)
+	if err != nil {
+		t.erreur("cout"+c.String(), fmt.Sprintf("Centre de contrôle : coût illisible sur %s (%v).", c, err))
+		return attenteErr, "Coût illisible, nouvel essai dans quelques minutes."
+	}
+	if liv, ok := t.livraisons[c.ID]; ok {
+		if liv.id != id || liv.niveau != e.Niveaux[id]+1 || t.local().After(liv.arrivee.Add(5*time.Minute)) {
+			t.liberer(c.ID)
+		} else if !e.Autorise[id] || manquant(cout, e.Dispo) != "" {
+			return attenteMin, "Apport de la Banque attendu ou construction indisponible."
+		} else {
+			defer t.liberer(c.ID)
+		}
+	}
+	if id == 0 {
 		return t.intervalleAlea(), "Rien à construire (niveaux maximum atteints ou à 0)."
 	}
-	couts := map[ogame.ID]ogame.Resources{}
-	durees := map[ogame.ID]time.Duration{}
-	for _, id := range cands {
-		cout, duree, err := jeu.Cout(c, id)
-		if err != nil {
-			t.erreur("cout"+c.String(), fmt.Sprintf("Centre de contrôle : coût de %s illisible sur %s (%v).", Nom(id), c, err))
-			return attenteErr, "Coût illisible, nouvel essai dans quelques minutes."
-		}
-		couts[id], durees[id] = cout, duree
-	}
-	id, ok := MoinsCher(cands, couts)
-	if !ok {
-		return t.intervalleAlea(), "Rien à construire."
-	}
 	niv := e.Niveaux[id] + 1
-	cout := couts[id]
+	e.Dispo = transport.Deduit(e.Dispo, t.coord.RessourcesReservees(c.ID, resID(c.ID)))
 	if manque := manquant(cout, e.Dispo); manque != "" {
 		return t.attenteRessources(cout, e), fmt.Sprintf("Attend les ressources pour %s niveau %d (manque %s).", Nom(id), niv, manque)
 	}
@@ -218,7 +243,6 @@ func (t *Tache) passe(jeu Jeu, c Cible, max Maxima) (time.Duration, string) {
 	}
 	log.Printf("Centre de contrôle : %s niveau %d lancé sur %s (métal %d, cristal %d, deutérium %d).",
 		Nom(id), niv, c, cout.Metal, cout.Crystal, cout.Deuterium)
-	duree := durees[id]
 	if duree <= 0 {
 		duree = attenteMin
 	}
@@ -315,4 +339,93 @@ func (t *Tache) Routes(e *echo.Echo) {
 		t.mu.Unlock()
 		return c.JSON(http.StatusOK, s)
 	})
+}
+
+type livraison struct {
+	id      ogame.ID
+	niveau  int64
+	arrivee time.Time
+}
+
+func (t *Tache) Coordonner(coord *transport.Coordinateur) { t.coord = coord }
+
+func resID(id ogame.CelestialID) string { return fmt.Sprintf("centre_controle:%d", id) }
+
+func (t *Tache) liberer(id ogame.CelestialID) {
+	delete(t.livraisons, id)
+	t.coord.Liberer(resID(id))
+}
+
+func (t *Tache) libererToutes() {
+	for id := range t.livraisons {
+		t.liberer(id)
+	}
+}
+
+func choix(jeu Jeu, c Cible, e Etat, max Maxima) (ogame.ID, ogame.Resources, time.Duration, error) {
+	cands := Candidats(e, max)
+	couts := map[ogame.ID]ogame.Resources{}
+	durees := map[ogame.ID]time.Duration{}
+	for _, id := range cands {
+		cout, duree, err := jeu.Cout(c, id)
+		if err != nil {
+			return 0, ogame.Resources{}, 0, err
+		}
+		couts[id], durees[id] = cout, duree
+	}
+	id, _ := MoinsCher(cands, couts)
+	return id, couts[id], durees[id], nil
+}
+
+// FinancerEscale suit le même choix que le passage normal. Le jeu peut désactiver
+// le bouton tant que les ressources manquent. L'autorisation est relue à l'arrivée.
+func (t *Tache) FinancerEscale(lune ogame.Coordinate, apporter transport.ApportEscale) bool {
+	if !t.param.Actif(Section) || t.dort() || t.tousZero() || !t.tourMu.TryLock() {
+		return false
+	}
+	defer t.tourMu.Unlock()
+	jeu := t.jeu()
+	if jeu == nil {
+		return false
+	}
+	exclus, err := batiments.ParserExclusions(t.param.Texte(Section, CleExclure))
+	if err != nil {
+		return false
+	}
+	cibles, err := jeu.Cibles()
+	if err != nil {
+		return false
+	}
+	for _, p := range cibles {
+		if !transport.LuneLiee(lune, p.Coord) || exclus[p.cle()] {
+			continue
+		}
+		if _, ok := t.livraisons[p.ID]; ok {
+			return false
+		}
+		if _, ok := t.coord.BatimentReserve(p.ID, ""); ok {
+			return false
+		}
+		e, err := jeu.Etat(p)
+		if err != nil {
+			return false
+		}
+		id, cout, _, err := choix(jeu, p, e, LireMaxima(t.param.Entier))
+		if err != nil || id == 0 || !transport.Positif(transport.Manque(cout, e.Dispo)) || t.dort() || !t.param.Actif(Section) {
+			return false
+		}
+		vol, parti := apporter(transport.Planete{ID: p.ID, Coord: p.Coord}, cout)
+		if !parti {
+			return false
+		}
+		arrivee := t.local().Add(vol + 10*time.Second)
+		niv := e.Niveaux[id] + 1
+		t.livraisons[p.ID] = livraison{id: id, niveau: niv, arrivee: arrivee}
+		t.prochaine[p.ID] = arrivee
+		t.coord.Reserver(transport.Reservation{ID: resID(p.ID), Source: transport.SourceCentre, CibleID: p.ID, OccupeBatiment: true, Ressources: map[ogame.CelestialID]ogame.Resources{p.ID: transport.Res3(cout)}})
+		t.direCible(p, "Apport de la Banque en route pour "+Nom(id)+".")
+		log.Printf("Centre de contrôle : apport de la Banque pour %s niveau %d sur %s.", Nom(id), niv, p)
+		return true
+	}
+	return false
 }

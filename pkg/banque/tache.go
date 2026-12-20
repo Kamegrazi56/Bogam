@@ -349,7 +349,7 @@ func (t *Tache) passe(jeu Jeu, lunes []ogame.Coordinate, types []ogame.ID, sem s
 						break
 					}
 					if places > 1 && t.construireAEscale(c, flotte, o.Carburant) {
-						return time.Second, "Livraison pour Construire lancée, relecture de la flotte de la Banque."
+						return time.Second, "Livraison pour une construction lancée, relecture de la flotte de la Banque."
 					}
 					attente := depart.Sub(maintenant) + time.Duration(t.tirer(6))*time.Second
 					msg := fmt.Sprintf("Aucun vol depuis %s n'arrive dans une heure autorisée maintenant : prochain départ possible à %s (vers %s, vitesse %d %%, arrivée à %s, heure du serveur).",
@@ -361,7 +361,7 @@ func (t *Tache) passe(jeu Jeu, lunes []ogame.Coordinate, types []ogame.ID, sem s
 			}
 			if essai == 0 && places > 1 && t.construireAEscale(c, flotte, choix.Carburant) {
 				// Le prochain passage relit les vaisseaux et les emplacements avant de partir.
-				return time.Second, "Livraison pour Construire lancée, relecture de la flotte de la Banque."
+				return time.Second, "Livraison pour une construction lancée, relecture de la flotte de la Banque."
 			}
 			maintenant = t.local().Add(t.decalage).In(t.lieu)
 			if retour.IsZero() && !ArriveeAutorisee(sem, maintenant.Add(choix.Duree)) {

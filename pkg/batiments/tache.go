@@ -63,7 +63,8 @@ type Tache struct {
 	coord  *transport.Coordinateur
 	reveil chan struct{}
 
-	// Utilisés seulement par la goroutine de Controler (pas de verrou) :
+	// Passage normal et financement à quai partagent le suivi des livraisons.
+	tourMu      sync.Mutex
 	prochaine   map[ogame.CelestialID]time.Time
 	derniereErr map[string]time.Time
 	livraisons  map[ogame.CelestialID]*livraison
@@ -137,6 +138,8 @@ func (t *Tache) Lancer(done, manuel <-chan struct{}) {
 func (t *Tache) Controler() { t.controlerPassage(false) }
 
 func (t *Tache) controlerPassage(force bool) {
+	t.tourMu.Lock()
+	defer t.tourMu.Unlock()
 	if !t.param.Actif(Section) {
 		t.dire("Tâche éteinte.")
 		t.etaitActif = false
@@ -183,12 +186,29 @@ func (t *Tache) controlerPassage(force bool) {
 		return
 	}
 	if len(t.livraisons) > 0 || len(t.attentes) > 0 {
-		t.livraisons = map[ogame.CelestialID]*livraison{}
+		// Même sans échanges entre planètes, suivre les vols de la Banque.
+		planeteParID := map[ogame.CelestialID]Cible{}
+		for _, p := range cibles {
+			if !p.Lune && !exclus[p.cle()] {
+				planeteParID[p.ID] = p
+			}
+		}
+		for id, liv := range t.livraisons {
+			if !liv.Escale {
+				delete(t.livraisons, id)
+			}
+		}
 		t.attentes = map[ogame.CelestialID]transport.Intention{}
+		if jt, ok := jeu.(JeuTransport); ok {
+			t.traiterLivraisons(jeu, jt, planeteParID, maxP)
+		}
 		t.syncCoord()
 	}
 	premier := true
 	for _, c := range cibles {
+		if t.livraisons[c.ID] != nil {
+			continue
+		}
 		if exclus[c.cle()] {
 			t.direCible(c, "Exclue dans les réglages.")
 			continue
