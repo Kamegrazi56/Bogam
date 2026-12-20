@@ -52,6 +52,8 @@ type Inventaire struct {
 // VolBanque est une banque en vol (flotte « Stationner » de lune à lune) : la lune où elle arrive et le
 // temps qui restait avant son arrivée au moment de la lecture.
 type VolBanque struct {
+	ID          ogame.FleetID
+	Manuel      bool
 	Destination ogame.Coordinate
 	Dans        time.Duration
 }
@@ -251,7 +253,7 @@ func (t *Tache) passe(jeu Jeu, exclus map[[3]int64]bool, cible ogame.Coordinate,
 	etat, err := jeu.Etat()
 	if err != nil {
 		t.erreur("etat", "Cargos : flottes illisibles ("+err.Error()+").")
-		return attenteErr, "Flottes illisibles, nouvel essai dans quelques minutes."
+		return attenteErr, "Lecture des flottes : " + err.Error()
 	}
 	grands := t.param.Booleen(Section, CleGrands)
 	var capUnit int64
@@ -363,6 +365,16 @@ func (t *Tache) passe(jeu Jeu, exclus map[[3]int64]bool, cible ogame.Coordinate,
 		if t.arret() {
 			return attenteErr, "Arrêt demandé pendant le passage."
 		}
+		if len(vols) == 1 && vols[0].Manuel {
+			actualise, err := jeu.Etat()
+			if err != nil || len(actualise.Banques) != 1 || actualise.Banques[0].ID != vols[0].ID {
+				return attenteErr, "La banque doit être identifiée à nouveau avant le rapatriement."
+			}
+			nouvelleDest, nouvelleVitesse, raison := t.calerSurBanque(jeu, c, grands, actualise.Banques, t.local())
+			if raison != calageOK || nouvelleDest != dest || nouvelleVitesse != vitesse {
+				return attenteErr, "Le vol de la banque a changé. Recalcul du rapatriement."
+			}
+		}
 		if err := jeu.Envoyer(c, dest, grands, charge.Cargos, charge.Ressources, vitesse); err != nil {
 			refus++
 			t.erreur("envoi"+c.String(), fmt.Sprintf("Cargos : envoi depuis %s vers [%d:%d:%d] refusé (%v).", c, dest.Galaxy, dest.System, dest.Position, err))
@@ -423,7 +435,7 @@ func (t *Tache) volsBanque(etat Etat, suivre bool) []VolBanque {
 	}
 	var out []VolBanque
 	for _, v := range etat.Banques {
-		if banque.DansListe(lunes, v.Destination) {
+		if v.Manuel || banque.DansListe(lunes, v.Destination) {
 			out = append(out, v)
 		}
 	}
@@ -443,7 +455,7 @@ func (t *Tache) calerSurBanque(jeu Jeu, c Cible, grands bool, vols []VolBanque, 
 		raison = calageTropTard
 	)
 	for _, v := range vols {
-		if c.Lune && c.cle() == [3]int64{v.Destination.Galaxy, v.Destination.System, v.Destination.Position} {
+		if c.Coord.Type == v.Destination.Type && c.cle() == [3]int64{v.Destination.Galaxy, v.Destination.System, v.Destination.Position} {
 			continue // la banque arrive ici : rien à faire venir de cette lune
 		}
 		restant := v.Dans - t.local().Sub(lu)

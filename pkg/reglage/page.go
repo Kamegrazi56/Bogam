@@ -539,7 +539,47 @@ const IMAGES_REGLAGES_FLOTTE = {
   debris: {min_propres: 209, min_espace_profond: 219},
   farm: {sondes: 210, cargos_garder: 203, cargos_min: 203}
 };
+function choixBanque(s, c, valeur){
+  const w = el('div', 'champ'), select = el('select'), label = el('label', '', c.libelle);
+  select.id = idc(s,c); label.htmlFor = select.id; w.id = 'w_' + select.id;
+  const vol = c.cle === 'vol_designe';
+  function option(id, titre){ select.add(new Option(titre,String(id))); }
+  option(0,vol ? 'Aucun vol désigné' : 'Aucune empreinte');
+  if (!vol) {
+    for (const champ of s.champs.filter(x => x.cle.startsWith('vaisseau_'))) {
+      option(champ.cle.slice(9),champ.libelle);
+    }
+  } else if (valeur) option(valeur,'Vol ' + valeur);
+  select.value = String(valeur);
+  w.append(label,select);
+  if (vol) {
+    const bouton = el('button','','Lister les flottes en vol'), statut = el('span','aide');
+    bouton.type = 'button'; statut.setAttribute('role','status');
+    bouton.onclick = async () => {
+      bouton.disabled = true;
+      try {
+        const rep = await fetch('/bot/fleets'), data = await rep.json();
+        if (!rep.ok || !Array.isArray(data.Result)) throw Error();
+        const missions = {4:'Stationner',7:'Coloniser',8:'Champ de débris'};
+        const vols = data.Result.filter(f => missions[f.Mission] && f.ID > 0);
+        const courant = select.value;
+        select.length = 1;
+        const coord = c => [c.Galaxy,c.System,c.Position].join(':') + (c.Type === 3 ? ' lune' : '');
+        for (const f of vols) option(f.ID, missions[f.Mission] + ' · ' + coord(f.Origin) + ' → ' + coord(f.Destination) + (f.ReturnFlight ? ' (retour)' : '') + ' · ' + f.ID);
+        if (Number(courant) && !vols.some(f => String(f.ID) === courant)) option(courant,'Vol ' + courant + ' (absent)');
+        select.value = courant;
+        statut.textContent = vols.length ? 'Choisissez la banque puis enregistrez.' : 'Aucun vol compatible.';
+      } catch (_) { statut.textContent = 'Liste des flottes indisponible.'; }
+      bouton.disabled = false;
+    };
+    w.append(bouton,statut);
+  }
+  const err = el('div','err'); err.id = select.id + '_err'; err.hidden = true;
+  w.append(err);
+  return w;
+}
 function champ(s, c, v, flotte){
+  if (s.cle === 'banque' && ['vol_designe','empreinte_vaisseau'].includes(c.cle)) return choixBanque(s,c,v);
   if (c.duree && c.type === 'entier') return dureeChamp(s, c, v);
   if (c.position === 'grille_vaisseaux' && c.type === 'texte') return grille(s, c, v);
   if (c.position === 'grille_semaine' && c.type === 'texte') return semaine(s, c, v);

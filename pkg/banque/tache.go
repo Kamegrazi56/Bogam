@@ -39,11 +39,12 @@ type Inventaire struct {
 
 // Vol est une banque en vol (flotte « Stationner » de lune à lune).
 type Vol struct {
-	ID                   ogame.FleetID
-	Depart               time.Time
-	Retour               bool
-	Origine, Destination ogame.Coordinate
-	Dans                 time.Duration // temps restant avant l'arrivée, au moment de la lecture
+	ID                     ogame.FleetID
+	Depart                 time.Time
+	Manuel, AttendreRetour bool
+	Retour                 bool
+	Origine, Destination   ogame.Coordinate
+	Dans                   time.Duration // temps restant avant l'arrivée, au moment de la lecture
 }
 
 // Etat : emplacements de flotte, banques en vol et rapatriements de ressources en route.
@@ -173,7 +174,8 @@ func (t *Tache) Controler() {
 		return
 	}
 	types := Types(func(cle string) bool { return t.param.Booleen(Section, cle) })
-	if len(lunes) < MinLunes || len(types) == 0 {
+	manuel := suiviManuel(t.param)
+	if !manuel && (len(lunes) < MinLunes || len(types) == 0) {
 		t.dire("Rien à faire : choisir au moins deux lunes et au moins un type de vaisseau (la flotte de la banque) dans les réglages.")
 		return
 	}
@@ -183,7 +185,7 @@ func (t *Tache) Controler() {
 		t.dire("Planning invalide : " + err.Error())
 		return
 	}
-	if sem.Vide() {
+	if !manuel && sem.Vide() {
 		t.dire("Rien à faire : aucune heure autorisée dans le planning (allumer les heures où la flotte peut être à quai).")
 		return
 	}
@@ -243,14 +245,10 @@ func (t *Tache) passe(jeu Jeu, lunes []ogame.Coordinate, types []ogame.ID, sem s
 			coords = append(coords, c.Coord)
 		}
 	}
-	if len(cibles) < MinLunes {
-		t.erreur("inconnues", fmt.Sprintf("Banque : %d lune(s) choisie(s) sur %d connue(s) du robot ; il en faut au moins %d (relancer le scan des planètes ?).", len(cibles), len(lunes), MinLunes))
-		return t.controle(), fmt.Sprintf("Seulement %d lune(s) choisie(s) connue(s) du robot : il en faut au moins %d.", len(cibles), MinLunes)
-	}
 	etat, err := jeu.Etat()
 	if err != nil {
 		t.erreur("etat", "Banque : flottes illisibles ("+err.Error()+").")
-		return attenteErr, "Flottes illisibles, nouvel essai dans un instant."
+		return attenteErr, "Lecture des flottes : " + err.Error()
 	}
 	lu := t.local()
 	t.nettoyerRappels(etat.Vols)
@@ -258,7 +256,7 @@ func (t *Tache) passe(jeu Jeu, lunes []ogame.Coordinate, types []ogame.ID, sem s
 	var restant time.Duration = -1
 	enVol := 0
 	for _, v := range etat.Vols {
-		if !DansListe(coords, v.Destination) && !(v.Retour && DansListe(coords, v.Origine)) {
+		if !v.Manuel && !DansListe(coords, v.Destination) && !(v.Retour && DansListe(coords, v.Origine)) {
 			continue
 		}
 		if plan, suivi := t.rappels[v.ID]; suivi && !v.Retour &&
@@ -280,6 +278,13 @@ func (t *Tache) passe(jeu Jeu, lunes []ogame.Coordinate, types []ogame.ID, sem s
 			attente = attenteMax
 		}
 		return attente, fmt.Sprintf("Banque en vol (%d flotte(s)), arrivée dans %s.", enVol, arrondi(restant))
+	}
+	if len(cibles) < MinLunes {
+		t.erreur("inconnues", fmt.Sprintf("Banque : %d lune(s) choisie(s) sur %d connue(s) du robot ; il en faut au moins %d (relancer le scan des planètes ?).", len(cibles), len(lunes), MinLunes))
+		return t.controle(), fmt.Sprintf("Seulement %d lune(s) choisie(s) connue(s) du robot : il en faut au moins %d.", len(cibles), MinLunes)
+	}
+	if len(types) == 0 || sem.Vide() {
+		return t.controle(), "Suivi manuel actif. Départs automatiques non configurés."
 	}
 	// Aucune banque en vol : on cherche une flotte posée sur une des lunes.
 	maintenant, ok := t.heureServeur(jeu)

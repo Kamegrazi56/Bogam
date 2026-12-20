@@ -59,6 +59,8 @@ const (
 // pose). Il est en mémoire : un redémarrage du programme le perd, ce qui ne fait pas repartir une
 // planète déjà envoyée (ses cargos en vol vers la planète liée sont relus dans les flottes).
 type cycleRapat struct {
+	manuel    bool
+	id        ogame.FleetID
 	actif     bool
 	dest      ogame.Coordinate
 	dock      time.Time
@@ -186,7 +188,7 @@ func (t *Rapatriement) Controler() {
 		t.dire("Réglage invalide : " + err.Error())
 		return
 	}
-	if len(lunes) == 0 {
+	if len(lunes) == 0 && !suiviManuel(t.param) {
 		t.dire("Rien à faire : choisir les lunes du trajet de la banque (le rapatriement suit la banque).")
 		return
 	}
@@ -265,22 +267,39 @@ func absDuree(d time.Duration) time.Duration {
 	return d
 }
 
+// Une lecture juste avant l'envoi évite de suivre l'ancien trajet après un rappel manuel.
+func (t *Rapatriement) poseConfirmee(jeu JeuRapat, c *cycleRapat) bool {
+	if !c.manuel {
+		return true
+	}
+	etat, err := jeu.Etat()
+	if err != nil || len(etat.Vols) != 1 {
+		return false
+	}
+	v := etat.Vols[0]
+	pose, ok := v.Pose()
+	return ok && v.ID == c.id && pose == c.dest && absDuree(t.local().Add(v.Dans).Sub(c.dock)) < 5*time.Second
+}
+
 // passe fait un passage. Elle renvoie le délai avant le prochain et un message.
 func (t *Rapatriement) passe(jeu JeuRapat, lunes []ogame.Coordinate, seuils Seuils) (time.Duration, string) {
 	etat, err := jeu.Etat()
 	if err != nil {
 		t.erreur("etat", "Banque (rapatriement) : flottes illisibles ("+err.Error()+").")
-		return attenteErr, "Flottes illisibles, nouvel essai dans un instant."
+		return attenteErr, "Lecture des flottes : " + err.Error()
 	}
 	lu := t.local()
 	// La banque qui arrive la première sur une des lunes choisies.
 	var vol *Vol
 	for i := range etat.Vols {
-		if etat.Vols[i].Retour || (t.rappelPrevu != nil && t.rappelPrevu(etat.Vols[i].ID)) {
+		pose, ok := etat.Vols[i].Pose()
+		if !ok || (!etat.Vols[i].Retour && t.rappelPrevu != nil && t.rappelPrevu(etat.Vols[i].ID)) {
 			continue
 		}
-		if DansListe(lunes, etat.Vols[i].Destination) && (vol == nil || etat.Vols[i].Dans < vol.Dans) {
-			vol = &etat.Vols[i]
+		if (etat.Vols[i].Manuel || DansListe(lunes, pose)) && (vol == nil || etat.Vols[i].Dans < vol.Dans) {
+			v := etat.Vols[i]
+			v.Destination = pose
+			vol = &v
 		}
 	}
 	if vol == nil {
@@ -289,8 +308,8 @@ func (t *Rapatriement) passe(jeu JeuRapat, lunes []ogame.Coordinate, seuils Seui
 	}
 	dock := lu.Add(vol.Dans)
 	c := &t.cycle
-	if !c.actif || !MemeLune(c.dest, vol.Destination) || absDuree(dock.Sub(c.dock)) > 2*time.Minute {
-		*c = cycleRapat{actif: true, dest: vol.Destination, etape1: map[Pos3]bool{}, verifie: map[Pos3]bool{}}
+	if !c.actif || c.dest != vol.Destination || c.id != vol.ID || absDuree(dock.Sub(c.dock)) > 2*time.Minute {
+		*c = cycleRapat{manuel: vol.Manuel, id: vol.ID, actif: true, dest: vol.Destination, etape1: map[Pos3]bool{}, verifie: map[Pos3]bool{}}
 	}
 	c.dock = dock
 	planetes, err := jeu.Planetes()
@@ -307,12 +326,15 @@ func (t *Rapatriement) passe(jeu JeuRapat, lunes []ogame.Coordinate, seuils Seui
 		liee = &p
 	}
 	if liee == nil {
-		t.erreur("liee", fmt.Sprintf("Banque (rapatriement) : la lune %s n'a pas de planète connue du robot (relancer le scan des planètes ?).", texteLune(vol.Destination)))
-		return attenteRapatMax, fmt.Sprintf("Aucune planète connue pour %s : rien n'est rapatrié.", texteLune(vol.Destination))
+		t.erreur("liee", fmt.Sprintf("Banque (rapatriement) : la lune %s n'a pas de planète connue du robot (relancer le scan des planètes ?).", vol.Destination.String()))
+		return attenteRapatMax, fmt.Sprintf("Aucune planète connue pour %s : rien n'est rapatrié.", vol.Destination.String())
 	}
 	posLiee := Position(liee.Coord)
 	fenetre := t.minutes(CleRapatFenetre)
 	debut := dock.Add(-fenetre) // début de l'étape 2 : les cargos de la planète liée partent vers la lune
+	if vol.Destination.Type == ogame.PlanetType {
+		debut = dock // arrivée directe, aucun transfert de la planète vers sa lune
+	}
 	places := etat.Total - etat.Utilises - int64(t.param.Entier(Section, CleRapatSlots))
 
 	var wake time.Duration = -1 // attente la plus courte avant qu'il y ait quelque chose à faire
@@ -409,6 +431,10 @@ func (t *Rapatriement) passe(jeu JeuRapat, lunes []ogame.Coordinate, seuils Seui
 			t.erreur("plan"+pos.String(), "Banque (rapatriement) : envoi depuis "+x.String()+" impossible : "+raisonPlan+".")
 			continue
 		}
+		if !t.poseConfirmee(jeu, c) {
+			liberer()
+			return attenteErr, "Le vol de la banque a changé. Recalcul des rapatriements."
+		}
 		err = jeu.Transporter(x, liee.Coord, n, charge, v)
 		liberer()
 		if err != nil {
@@ -428,7 +454,7 @@ func (t *Rapatriement) passe(jeu JeuRapat, lunes []ogame.Coordinate, seuils Seui
 		t.envois++
 		t.mu.Unlock()
 		log.Printf("Banque (rapatriement) : %d grand(s) transporteur(s) envoyé(s) de %s vers %s (vitesse %d %%, arrivée avant la pose de la banque sur %s) avec %s.",
-			n, x, liee, int(v)*10, texteLune(vol.Destination), charge)
+			n, x, liee, int(v)*10, vol.Destination.String(), charge)
 	}
 
 	// --- Étape 2 : à partir du début de la fenêtre, la planète liée envoie ses ressources vers la lune ---
@@ -436,6 +462,8 @@ func (t *Rapatriement) passe(jeu JeuRapat, lunes []ogame.Coordinate, seuils Seui
 	pret := c.declenche || len(enVol) > 0
 	var msgTransfert string
 	switch {
+	case vol.Destination.Type == ogame.PlanetType:
+		msgTransfert = "Les ressources arrivent directement sur la planète de pose."
 	case c.fini:
 	case maintenant.Before(debut):
 		if pret || !c.pVerifiee {
@@ -475,7 +503,7 @@ func (t *Rapatriement) passe(jeu JeuRapat, lunes []ogame.Coordinate, seuils Seui
 		wake = 2 * time.Second
 	}
 	wake += time.Duration(t.tirer(3)) * time.Second
-	msg := fmt.Sprintf("Banque en vol vers %s, pose dans %s. Étape 1 : %d planète(s) envoyée(s)", texteLune(vol.Destination), arrondi(dock.Sub(t.local())), c.envoyees)
+	msg := fmt.Sprintf("Banque en vol vers %s, pose dans %s. Étape 1 : %d planète(s) envoyée(s)", vol.Destination.String(), arrondi(dock.Sub(t.local())), c.envoyees)
 	if tropTot > 0 {
 		msg += fmt.Sprintf(", %d en attente du bon moment", tropTot)
 	}
@@ -547,6 +575,9 @@ func (t *Rapatriement) transfert(jeu JeuRapat, c *cycleRapat, liee Planete, lune
 		c.fini = true
 		t.erreur("plan2"+liee.String(), "Banque (rapatriement) : aller vers la lune depuis "+liee.String()+" impossible : "+raison+".")
 		return -1, "Étape 2 arrêtée : " + raison + "."
+	}
+	if !t.poseConfirmee(jeu, c) {
+		return attenteErr, "Le vol de la banque a changé. Recalcul du transfert."
 	}
 	if err := jeu.Transporter(liee, lune, n, charge, ogame.HundredPercent); err != nil {
 		c.refus++

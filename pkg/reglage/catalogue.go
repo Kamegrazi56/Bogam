@@ -131,6 +131,11 @@ func defense() []Champ {
 func banque() []Champ {
 	un, heure, heureS, jourMin, vingt, enorme := 1, 60, 3600, 1440, 20, 2000000000
 	champs := []Champ{
+		{Cle: "vol_designe", Libelle: "Flotte banque en vol", Type: Entier, Defaut: 0, Min: &zero},
+		{Cle: "empreinte_vaisseau", Libelle: "Vaisseau repère", Type: Entier, Defaut: 0, Min: &zero},
+		{Cle: "empreinte_quantite", Libelle: "Utiliser une quantité minimale", Aide: "Décochez pour reconnaître la banque dès qu’un vaisseau repère est présent.", Type: Booleen, Defaut: false},
+		{Cle: "empreinte_minimum", Libelle: "Quantité minimale de vaisseaux repères", Type: Entier, Defaut: 1, Min: &un},
+
 		{Cle: "lunes", Libelle: "Lunes du trajet", Aide: "Cochez au moins deux de vos lunes : la banque vole de l'une à l'autre (jamais vers une planète). La liste vient du scan de vos planètes (bouton « Scanner mes planètes » en haut de la page) ; sans scan, écrivez les coordonnées G:S:P de la lune. Rien de coché = rien ne part.", Type: Texte, Defaut: "", LongMax: 500, Position: PosCasesLunes},
 	}
 	for _, v := range naviresExpeditions() {

@@ -487,9 +487,10 @@ func start(ctx context.Context, c *cli.Command) error {
 	// Tâche Cargos et rapatriement : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas
 	// allumé ; ne construit rien tant que le nombre de cargos à avoir est 0 et n'envoie rien tant que
 	// la cible n'est pas choisie ; ne fait rien pendant le sommeil.
+	suiviBanque := banque.NouveauSuivi(compte.DossierDonnees())
 	cargosTache := cargos.New(reglages, func() cargos.Jeu {
 		if b := comptes.Bot(); b != nil {
-			return cargos.JeuOgame{Bot: b}
+			return cargos.JeuOgame{Bot: b, Param: reglages, Suivi: suiviBanque}
 		}
 		return nil
 	}, auRepos)
@@ -500,7 +501,7 @@ func start(ctx context.Context, c *cli.Command) error {
 	// elle continue pendant le sommeil sauf si le réglage dit non.
 	banqueTache := banque.New(reglages, func() banque.Jeu {
 		if b := comptes.Bot(); b != nil {
-			return banque.JeuOgame{Bot: b}
+			return banque.JeuOgame{Bot: b, Param: reglages, Suivi: suiviBanque}
 		}
 		return nil
 	}, gardien.Dort, pauseRobot.EnPause)
@@ -512,7 +513,7 @@ func start(ctx context.Context, c *cli.Command) error {
 	// planète. Mêmes règles de pause et de sommeil que la banque.
 	rapatriementTache := banque.NewRapatriement(reglages, func() banque.JeuRapat {
 		if b := comptes.Bot(); b != nil {
-			return banque.JeuOgame{Bot: b}
+			return banque.JeuOgame{Bot: b, Param: reglages, Suivi: suiviBanque}
 		}
 		return nil
 	}, gardien.Dort, pauseRobot.EnPause)

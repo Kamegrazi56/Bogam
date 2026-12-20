@@ -8,7 +8,11 @@ import (
 )
 
 // JeuOgame branche la tâche sur le robot connecté au jeu.
-type JeuOgame struct{ Bot *wrapper.OGame }
+type JeuOgame struct {
+	Bot   *wrapper.OGame
+	Suivi *Suivi
+	Param Parametres
+}
 
 // Lunes liste les lunes connues du robot (sans appel au jeu).
 func (j JeuOgame) Lunes() ([]Cible, error) {
@@ -31,15 +35,11 @@ func (j JeuOgame) Etat() (Etat, error) {
 		return Etat{}, err
 	}
 	e := Etat{Utilises: slots.InUse, Total: slots.Total}
+	e.Vols, err = j.Suivi.VolsBanque(fleets, j.Param)
+	if err != nil {
+		return Etat{}, err
+	}
 	for _, f := range fleets {
-		if f.Mission == Mission && f.Origin.Type == ogame.MoonType && f.Destination.Type == ogame.MoonType {
-			restant := f.ArriveIn
-			if f.ReturnFlight {
-				restant = f.BackIn
-			}
-			e.Vols = append(e.Vols, Vol{ID: f.ID, Depart: f.StartTime, Retour: f.ReturnFlight,
-				Origine: f.Origin, Destination: f.Destination, Dans: time.Duration(restant) * time.Second})
-		}
 		// Un rapatriement : transport (aller) chargé de ressources vers une lune.
 		if f.Mission == ogame.Transport && !f.ReturnFlight && f.Resources.Total() > 0 && f.Destination.Type == ogame.MoonType {
 			e.Rapatriements = append(e.Rapatriements, Vol{Origine: f.Origin, Destination: f.Destination, Dans: time.Duration(f.ArriveIn) * time.Second})

@@ -75,7 +75,7 @@ func CleVaisseau(id ogame.ID) string { return prefixeVaisseau + strconv.FormatIn
 
 // Cles liste toutes les clés de la section (hors « actif »).
 func Cles() []string {
-	out := []string{CleLunes}
+	out := []string{CleLunes, "vol_designe", "empreinte_vaisseau", "empreinte_quantite", "empreinte_minimum"}
 	for _, v := range expeditions.Vaisseaux {
 		out = append(out, CleVaisseau(v.ID))
 	}

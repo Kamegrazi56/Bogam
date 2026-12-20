@@ -4,12 +4,17 @@ import (
 	"errors"
 	"time"
 
+	"github.com/alaingilbert/ogame/pkg/banque"
 	"github.com/alaingilbert/ogame/pkg/ogame"
 	"github.com/alaingilbert/ogame/pkg/wrapper"
 )
 
 // JeuOgame branche la tâche sur le robot connecté au jeu.
-type JeuOgame struct{ Bot *wrapper.OGame }
+type JeuOgame struct {
+	Bot   *wrapper.OGame
+	Suivi *banque.Suivi
+	Param banque.Parametres
+}
 
 func idCargo(grands bool) ogame.ID {
 	if grands {
@@ -45,9 +50,16 @@ func (j JeuOgame) Etat() (Etat, error) {
 		if f.Mission == ogame.Transport && !f.ReturnFlight && f.Resources.Total() > 0 {
 			e.Transports = append(e.Transports, f.Destination)
 		}
-		// Une banque en vol : flotte « Stationner » (aller) de lune à lune.
-		if f.Mission == ogame.Park && !f.ReturnFlight && f.Origin.Type == ogame.MoonType && f.Destination.Type == ogame.MoonType {
-			e.Banques = append(e.Banques, VolBanque{Destination: f.Destination, Dans: time.Duration(f.ArriveIn) * time.Second})
+	}
+	if j.Param != nil && j.Param.Booleen(Section, CleSuivreBanque) {
+		vols, err := j.Suivi.VolsBanque(fleets, j.Param)
+		if err != nil {
+			return Etat{}, err
+		}
+		for _, v := range vols {
+			if pose, ok := v.Pose(); ok {
+				e.Banques = append(e.Banques, VolBanque{ID: v.ID, Destination: pose, Dans: v.Dans, Manuel: v.Manuel})
+			}
 		}
 	}
 	return e, nil
