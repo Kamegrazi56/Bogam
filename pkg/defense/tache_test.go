@@ -509,3 +509,19 @@ func TestResume(t *testing.T) {
 		t.Fatalf("Resume = %v %q %q %d", actif, msg, alerte, attaques)
 	}
 }
+
+func TestPassageManuelRespecteSommeilEtReprendIntervalle(t *testing.T) {
+	tache, p, j, _ := nouveau()
+	tache.Controler()
+	tache.controlerPassage(true)
+	tache.Controler()
+	if j.lectures != 2 {
+		t.Fatalf("%d lectures au lieu de 2", j.lectures)
+	}
+	tache.dort = func() bool { return true }
+	p.bools[CleSommeil] = false
+	tache.controlerPassage(true)
+	if j.lectures != 2 {
+		t.Fatal("surveillance pendant le sommeil")
+	}
+}

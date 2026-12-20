@@ -38,6 +38,8 @@ const page = `<!doctype html>
  .tete h1{margin:0}
  .activation{display:flex;justify-content:space-between;align-items:center;gap:var(--sp-4);transition:background-color .2s ease-out,border-color .2s ease-out}
  .activation>div{flex:1 1 auto;min-width:0}
+ .passages{display:flex;align-items:center;flex-wrap:wrap;gap:var(--sp-2);margin-top:var(--sp-3)}
+ .passages [role=status]{color:var(--doux);font-size:var(--t-meta)}
  .activation.allumee{background:var(--vert-fond);border-color:var(--vert-bord)}
  .modif{color:var(--ambre);font-size:var(--t-meta);white-space:nowrap}
  .mobile{display:none;margin-bottom:var(--sp-4)}
@@ -1243,6 +1245,51 @@ function selecteurVaisseaux(s, G, items, dg){
   return boite;
 }
 
+function commandesPassage(s){
+  const zone = el('div', 'passages'), statut = el('span');
+  zone.id = 'passages_' + s.cle;
+  statut.setAttribute('role', 'status');
+  function ajouter(action, texte){
+    const b = el('button', 'sec', texte);
+    b.type = 'button';
+    b.dataset.action = action;
+    b.addEventListener('click', async () => {
+      if (b.disabled || courante !== s.cle || modifs().parRub[s.cle]) return;
+      b.disabled = true;
+      b.setAttribute('aria-busy', 'true');
+      statut.textContent = 'Demande en cours…';
+      try {
+        const rep = await fetch('/reglage/passage/' + encodeURIComponent(action), {method: 'POST', headers: {'X-Bogam': '1'}});
+        if (rep.status === 202) statut.textContent = action === 'rapatriement' ? 'Contrôle du rapatriement demandé.' : action === 'banque' ? 'Contrôle de la banque demandé.' : 'Passage demandé.';
+        else statut.textContent = (await rep.json()).error || 'Demande refusée.';
+      } catch (_) {
+        statut.textContent = 'Réponse indisponible. Vérifiez le journal avant de réessayer.';
+      } finally {
+        b.removeAttribute('aria-busy');
+        zone.maj(modifs().parRub[s.cle]);
+      }
+    });
+    zone.append(b);
+  }
+  if (s.cle === 'banque') {
+    ajouter('banque', 'Contrôler la banque');
+    ajouter('rapatriement', 'Contrôler le rapatriement');
+  } else ajouter(s.cle, 'Lancer maintenant');
+  zone.append(statut);
+  zone.maj = modifie => {
+    const v = base[s.cle];
+    const raison = modifie ? 'Enregistrez les modifications avant le lancement.' : !v.actif ? 'Activez la tâche pour la lancer.' : '';
+    if (raison || statut.dataset.raison) statut.textContent = raison;
+    statut.dataset.raison = raison;
+    zone.querySelectorAll('button').forEach(b => {
+      const inactif = b.dataset.action === 'rapatriement' && !v.rapat_actif;
+      b.disabled = !!raison || inactif || b.hasAttribute('aria-busy');
+      b.title = raison || (inactif ? 'Rapatriement désactivé' : 'Un passage avec les réglages enregistrés');
+    });
+  };
+  return zone;
+}
+
 function panneau(s, d, fam){
   const on = !!d.valeurs[s.cle].actif, info = PRES.rubriques[s.cle] || {consequences: '', groupes: []};
   const flotte = fam === 'Flotte et ressources';
@@ -1260,6 +1307,7 @@ function panneau(s, d, fam){
   const tt = el('b', '', on ? 'Tâche activée' : 'Tâche désactivée'); tt.id = 'sw_' + s.cle;
   const st = el('span', 'sous', on ? 'Le robot exécute cette tâche avec les réglages ci-dessous.' : "Le robot n'exécute pas cette tâche.");
   g.append(tt, st);
+  if (s.disponible) g.append(commandesPassage(s));
   const lab = el('label', 'interrupteur'), sw = el('input'); sw.type = 'checkbox'; sw.id = idc(s, {cle: 'actif'}); sw.checked = on; sw.setAttribute('role', 'switch'); sw.setAttribute('aria-label', 'Activer la tâche ' + s.titre);
   sw.addEventListener('change', () => {
     carteAct.classList.toggle('allumee', sw.checked);
@@ -1345,6 +1393,8 @@ function majEtats(){
   const m = modifs();
   sections.forEach(s => {
     const on = $(idc(s, {cle: 'actif'})).checked, e = $('etat_' + s.cle), n = m.parRub[s.cle] || 0;
+    const commandes = $('passages_' + s.cle);
+    if (commandes) commandes.maj(n);
     e.textContent = (on ? 'Actif' : 'Désactivé') + (n ? ' · modifié' : '');
     e.className = 'etat' + (on ? ' on' : '') + (n ? ' mod' : ''); e.title = on ? 'Tâche activée' : 'Tâche désactivée';
     const o = $('opt_' + s.cle); o.textContent = s.titre + ' (' + (on ? 'actif' : 'désactivé') + (n ? ', modifié' : '') + ')';

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/alaingilbert/ogame/pkg/ogame"
+	"github.com/alaingilbert/ogame/pkg/passage"
 	"github.com/alaingilbert/ogame/pkg/transport"
 	"github.com/labstack/echo/v4"
 )
@@ -121,22 +122,14 @@ func (t *Tache) prendreReveil() bool {
 }
 
 // Lancer surveille jusqu'à l'arrêt de done.
-func (t *Tache) Lancer(done <-chan struct{}) {
-	tick := time.NewTicker(intervalle)
-	defer tick.Stop()
-	for {
-		t.Controler()
-		select {
-		case <-done:
-			return
-		case <-tick.C:
-		case <-t.reveil:
-		}
-	}
+func (t *Tache) Lancer(done, manuel <-chan struct{}) {
+	passage.Boucle(done, manuel, t.reveil, intervalle, t.controlerPassage)
 }
 
 // Controler fait un tour : si le prochain contrôle est arrivé, lit l'état et lance au plus une recherche.
-func (t *Tache) Controler() {
+func (t *Tache) Controler() { t.controlerPassage(false) }
+
+func (t *Tache) controlerPassage(force bool) {
 	if !t.param.Actif(Section) {
 		t.dire("Tâche éteinte.")
 		t.etaitActif = false
@@ -198,7 +191,7 @@ func (t *Tache) Controler() {
 		t.livraison = nil
 		t.syncCoord()
 	}
-	if now := t.local(); now.Before(t.prochaine) {
+	if now := t.local(); !force && now.Before(t.prochaine) {
 		return
 	}
 	jeu := t.jeu()

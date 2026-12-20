@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/alaingilbert/ogame/pkg/ogame"
+	"github.com/alaingilbert/ogame/pkg/passage"
 	"github.com/labstack/echo/v4"
 )
 
@@ -141,21 +142,14 @@ func (t *Tache) remettreAZero() {
 }
 
 // Lancer surveille jusqu'à l'arrêt de done.
-func (t *Tache) Lancer(done <-chan struct{}) {
-	tick := time.NewTicker(intervalle)
-	defer tick.Stop()
-	for {
-		t.Controler()
-		select {
-		case <-done:
-			return
-		case <-tick.C:
-		}
-	}
+func (t *Tache) Lancer(done, manuel <-chan struct{}) {
+	passage.Boucle(done, manuel, nil, intervalle, t.controlerPassage)
 }
 
 // Controler fait un tour : un passage si l'heure du prochain contrôle est arrivée.
-func (t *Tache) Controler() {
+func (t *Tache) Controler() { t.controlerPassage(false) }
+
+func (t *Tache) controlerPassage(force bool) {
 	if !t.param.Actif(Section) {
 		t.dire("Tâche éteinte.")
 		t.etaitActif = false
@@ -175,7 +169,7 @@ func (t *Tache) Controler() {
 		t.dire("En attente de la connexion au jeu.")
 		return
 	}
-	if t.local().Before(t.prochaine) {
+	if !force && t.local().Before(t.prochaine) {
 		return
 	}
 	attente, msg := t.passe(jeu)

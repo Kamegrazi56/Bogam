@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/alaingilbert/ogame/pkg/ogame"
+	"github.com/alaingilbert/ogame/pkg/passage"
 	"github.com/alaingilbert/ogame/pkg/wrapper"
 )
 
@@ -44,24 +45,19 @@ func New(dataDir string, param Parametres, jeu func() Jeu, auRepos func() bool) 
 	return &Tache{param: param, jeu: jeu, auRepos: auRepos, quotaPath: filepath.Join(dataDir, "orion-scans.json")}
 }
 
-func (t *Tache) Lancer(done <-chan struct{}) {
-	tick := time.NewTicker(time.Minute)
-	defer tick.Stop()
-	for {
-		if err := t.controler(); err != nil {
+func (t *Tache) Lancer(done, manuel <-chan struct{}) {
+	passage.Boucle(done, manuel, nil, time.Minute, func(force bool) {
+		if err := t.controlerPassage(force); err != nil {
 			log.Println("Orion :", err)
 		}
-		select {
-		case <-done:
-			return
-		case <-tick.C:
-		}
-	}
+	})
 }
 
 // controler effectue au plus une action par passage. Le jeu reste la source
 // de l'état des missions, y compris au redémarrage du bot.
-func (t *Tache) controler() error {
+func (t *Tache) controler() error { return t.controlerPassage(false) }
+
+func (t *Tache) controlerPassage(force bool) error {
 	if !t.peutAgir() {
 		return nil
 	}
@@ -110,7 +106,7 @@ func (t *Tache) controler() error {
 			return nil
 		}
 	}
-	if time.Now().Before(t.prochainScan) || !t.peutAgir() {
+	if (!force && time.Now().Before(t.prochainScan)) || !t.peutAgir() {
 		return nil
 	}
 	t.prochainScan = time.Now().Add(15 * time.Minute)

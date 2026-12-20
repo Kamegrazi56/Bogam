@@ -353,7 +353,7 @@ func start(ctx context.Context, c *cli.Command) error {
 		return nil
 	})
 	gardien.Routes(e)
-	go gardien.Lancer(ctx.Done())
+	go gardien.Lancer(ctx.Done(), reglages.Brancher(sommeil.Section))
 	// Pause du robot (commande /pause de Discord) : les tâches ne lancent plus rien de nouveau, comme
 	// pendant le sommeil. La Défense garde sa propre règle (elle surveille les attaques même en pause).
 	pauseRobot := pause.New(compte.DossierDonnees())
@@ -379,7 +379,7 @@ func start(ctx context.Context, c *cli.Command) error {
 	}, auRepos)
 	constructeur.Coordonner(coordTransport)
 	constructeur.Routes(e)
-	go constructeur.Lancer(ctx.Done())
+	go constructeur.Lancer(ctx.Done(), reglages.Brancher(batiments.Section))
 	// Tâche Centre de contrôle (Scanner d'IA) : éteinte tant que l'interrupteur de l'onglet Réglage
 	// n'est pas allumé ; ne lance rien pendant le sommeil du robot.
 	centre := centrecontrole.New(reglages, func() centrecontrole.Jeu {
@@ -389,14 +389,14 @@ func start(ctx context.Context, c *cli.Command) error {
 		return nil
 	}, auRepos)
 	centre.Routes(e)
-	go centre.Lancer(ctx.Done())
+	go centre.Lancer(ctx.Done(), reglages.Brancher(centrecontrole.Section))
 	livraisons := orion.New(compte.DossierDonnees(), reglages, func() orion.Jeu {
 		if b := comptes.Bot(); b != nil {
 			return b
 		}
 		return nil
 	}, auRepos)
-	go livraisons.Lancer(ctx.Done())
+	go livraisons.Lancer(ctx.Done(), reglages.Brancher(orion.Section))
 	// Page Construire : classe les améliorations par temps d'amortissement ; le calcul ne démarre que sur
 	// clic et ne lance rien dans le jeu.
 	quoiConstruire := construire.New(compte.DossierDonnees(), func() construire.Jeu {
@@ -435,7 +435,7 @@ func start(ctx context.Context, c *cli.Command) error {
 		return nil
 	}, auRepos)
 	formes.Routes(e)
-	go formes.Lancer(ctx.Done())
+	go formes.Lancer(ctx.Done(), reglages.Brancher(formesdevie.Section))
 	// Tâche Expéditions : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas allumé et
 	// qu'aucun départ n'est choisi ; n'envoie rien pendant le sommeil du robot.
 	expeds := expeditions.New(reglages, func() expeditions.Jeu {
@@ -445,7 +445,7 @@ func start(ctx context.Context, c *cli.Command) error {
 		return nil
 	}, auRepos)
 	expeds.Routes(e)
-	go expeds.Lancer(ctx.Done())
+	go expeds.Lancer(ctx.Done(), reglages.Brancher(expeditions.Section))
 	// Tâche Découverte : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas allumé et
 	// qu'une planète de départ n'est pas choisie ; n'envoie rien pendant le sommeil du robot.
 	decouvertes := decouverte.New(reglages, func() decouverte.Jeu {
@@ -455,7 +455,7 @@ func start(ctx context.Context, c *cli.Command) error {
 		return nil
 	}, auRepos)
 	decouvertes.Routes(e)
-	go decouvertes.Lancer(ctx.Done())
+	go decouvertes.Lancer(ctx.Done(), reglages.Brancher(decouverte.Section))
 	// Tâche Farm : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas allumé et que la
 	// planète de départ et la portée ne sont pas choisies ; n'envoie rien pendant le sommeil du robot.
 	farms := farm.New(reglages, func() farm.Jeu {
@@ -465,7 +465,7 @@ func start(ctx context.Context, c *cli.Command) error {
 		return nil
 	}, auRepos)
 	farms.Routes(e)
-	go farms.Lancer(ctx.Done())
+	go farms.Lancer(ctx.Done(), reglages.Brancher(farm.Section))
 	// Tâche Colonisation : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas allumé et
 	// que la planète de départ et les zones ne sont pas choisies ; n'envoie rien pendant le sommeil.
 	colonisations := colonisation.New(reglages, func() colonisation.Jeu {
@@ -475,7 +475,7 @@ func start(ctx context.Context, c *cli.Command) error {
 		return nil
 	}, auRepos)
 	colonisations.Routes(e)
-	go colonisations.Lancer(ctx.Done())
+	go colonisations.Lancer(ctx.Done(), reglages.Brancher(colonisation.Section))
 	// Tâche Récolte des champs de débris : éteinte tant que l'interrupteur de l'onglet Réglage n'est
 	// pas allumé ; n'envoie rien pendant le sommeil.
 	recoltes := debris.New(reglages, func() debris.Jeu {
@@ -485,7 +485,7 @@ func start(ctx context.Context, c *cli.Command) error {
 		return nil
 	}, auRepos)
 	recoltes.Routes(e)
-	go recoltes.Lancer(ctx.Done())
+	go recoltes.Lancer(ctx.Done(), reglages.Brancher(debris.Section))
 	// Tâche Cargos et rapatriement : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas
 	// allumé ; ne construit rien tant que le nombre de cargos à avoir est 0 et n'envoie rien tant que
 	// la cible n'est pas choisie ; ne fait rien pendant le sommeil.
@@ -497,7 +497,7 @@ func start(ctx context.Context, c *cli.Command) error {
 		return nil
 	}, auRepos)
 	cargosTache.Routes(e)
-	go cargosTache.Lancer(ctx.Done())
+	go cargosTache.Lancer(ctx.Done(), reglages.Brancher(cargos.Section))
 	// Tâche Banque : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas allumé ; ne fait rien
 	// tant que deux lunes et un type de vaisseau ne sont pas choisis. Elle respecte la pause (/pause) ;
 	// elle continue pendant le sommeil sauf si le réglage dit non.
@@ -509,7 +509,7 @@ func start(ctx context.Context, c *cli.Command) error {
 	}, gardien.Dort, pauseRobot.EnPause)
 	banqueTache.FinancerConstruction(quoiConstruire.FinancerEscale)
 	banqueTache.Routes(e)
-	go banqueTache.Lancer(ctx.Done())
+	go banqueTache.Lancer(ctx.Done(), reglages.Brancher(banque.Section))
 	// Rapatriement des ressources vers la banque (section « banque » des réglages) : éteint tant que son
 	// interrupteur n'est pas allumé en plus de celui de la Banque ; ne fait rien sans seuil écrit pour une
 	// planète. Mêmes règles de pause et de sommeil que la banque.
@@ -522,7 +522,7 @@ func start(ctx context.Context, c *cli.Command) error {
 	rapatriementTache.SuivreBanque(banqueTache)
 	rapatriementTache.Coordonner(coordTransport) // ne prélève pas ce que Construire/Bâtiments/Recherches attendent (GRAZI-274)
 	rapatriementTache.Routes(e)
-	go rapatriementTache.Lancer(ctx.Done())
+	go rapatriementTache.Lancer(ctx.Done(), reglages.Brancher(reglage.Rapatriement))
 	// Tâche Ferraillage automatique : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas
 	// allumé ; ne ferraille rien tant qu'aucune planète n'est choisie, ne touche jamais un type de
 	// vaisseau dont la case « à garder » est vide, ne fait rien pendant le sommeil.
@@ -533,7 +533,7 @@ func start(ctx context.Context, c *cli.Command) error {
 		return nil
 	}, auRepos)
 	ferraillageTache.Routes(e)
-	go ferraillageTache.Lancer(ctx.Done())
+	go ferraillageTache.Lancer(ctx.Done(), reglages.Brancher(ferraillage.Section))
 	// Tâche Vaisseaux par planète : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas
 	// allumé ; envoie d'abord les surplus entre planètes en Stationner puis construit les vaisseaux
 	// manquants au chantier spatial (en comptant les flottes en vol et le chantier en cours).
@@ -544,7 +544,7 @@ func start(ctx context.Context, c *cli.Command) error {
 		return nil
 	}, auRepos)
 	vaisseauxTache.Routes(e)
-	go vaisseauxTache.Lancer(ctx.Done())
+	go vaisseauxTache.Lancer(ctx.Done(), reglages.Brancher(vaisseaux.Section))
 	defensesTache := defenses.New(reglages, func() defenses.Jeu {
 		if b := comptes.Bot(); b != nil {
 			return defenses.JeuOgame{Bot: b}
@@ -552,7 +552,7 @@ func start(ctx context.Context, c *cli.Command) error {
 		return nil
 	}, auRepos)
 	defensesTache.Routes(e)
-	go defensesTache.Lancer(ctx.Done())
+	go defensesTache.Lancer(ctx.Done(), reglages.Brancher(defenses.Section))
 	// Tâche Défense contre les attaques : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas
 	// allumé ; ne lit que la liste des événements, et n'envoie une flotte que si une planète ou lune
 	// de repli est choisie. Elle surveille aussi pendant le sommeil sauf si le réglage dit non.
@@ -565,7 +565,7 @@ func start(ctx context.Context, c *cli.Command) error {
 	defenseTache.Routes(e)
 	// Pilotage par Discord (éteint tant que BOGAM_DISCORD_TOKEN est vide).
 	demarrerDiscord(ctx, jrn, comptes, pauseRobot, gardien, defenseTache)
-	go defenseTache.Lancer(ctx.Done())
+	go defenseTache.Lancer(ctx.Done(), reglages.Brancher(defense.Section))
 	// Tâche Recherches : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas allumé et
 	// qu'aucun niveau maximum n'est choisi ; ne lance rien pendant le sommeil du robot.
 	chercheur := recherches.New(reglages, func() recherches.Jeu {
@@ -576,7 +576,32 @@ func start(ctx context.Context, c *cli.Command) error {
 	}, auRepos)
 	chercheur.Coordonner(coordTransport)
 	chercheur.Routes(e)
-	go chercheur.Lancer(ctx.Done())
+	go chercheur.Lancer(ctx.Done(), reglages.Brancher(recherches.Section))
+	reglages.RoutesPassages(e, func(section string) string {
+		if comptes.Bot() == nil {
+			return "Le robot n’est pas connecté au jeu."
+		}
+		if section == sommeil.Section {
+			return ""
+		}
+		if section != defense.Section && pauseRobot.EnPause() {
+			return "Le robot est en pause."
+		}
+		if gardien.Dort() {
+			switch section {
+			case defense.Section:
+				if reglages.Booleen(section, defense.CleSommeil) {
+					return ""
+				}
+			case banque.Section:
+				if reglages.Booleen(section, banque.CleSommeil) {
+					return ""
+				}
+			}
+			return "Le robot dort."
+		}
+		return ""
+	})
 	e.GET("/", wrapper.HomeHandler)
 	e.GET("/tasks", wrapper.TasksHandler)
 

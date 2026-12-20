@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/alaingilbert/ogame/pkg/ogame"
+	"github.com/alaingilbert/ogame/pkg/passage"
 	"github.com/labstack/echo/v4"
 )
 
@@ -71,25 +72,13 @@ func New(p Parametres, jeu func() Jeu, repos func() bool) *Tache {
 	return &Tache{param: p, jeu: jeu, repos: repos}
 }
 func (t *Tache) dire(s string) { t.mu.Lock(); t.message = s; t.mu.Unlock() }
-func (t *Tache) Lancer(done <-chan struct{}) {
-	tick := time.NewTicker(30 * time.Second)
-	defer tick.Stop()
-	for {
-		select {
-		case <-done:
-			return
-		default:
-		}
-		t.Controler()
-		select {
-		case <-done:
-			return
-		case <-tick.C:
-		}
-	}
+func (t *Tache) Lancer(done, manuel <-chan struct{}) {
+	passage.Boucle(done, manuel, nil, 30*time.Second, t.controlerPassage)
 }
 func (t *Tache) arret() bool { return !t.param.Actif(Section) || t.repos() }
-func (t *Tache) Controler() {
+func (t *Tache) Controler()  { t.controlerPassage(false) }
+
+func (t *Tache) controlerPassage(force bool) {
 	if !t.param.Actif(Section) {
 		t.prochaine = time.Time{}
 		t.dire("Tâche éteinte.")
@@ -99,7 +88,7 @@ func (t *Tache) Controler() {
 		t.dire("Le robot dort ou est en pause.")
 		return
 	}
-	if time.Now().Before(t.prochaine) {
+	if !force && time.Now().Before(t.prochaine) {
 		return
 	}
 	j := t.jeu()

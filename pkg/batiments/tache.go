@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/alaingilbert/ogame/pkg/ogame"
+	"github.com/alaingilbert/ogame/pkg/passage"
 	"github.com/alaingilbert/ogame/pkg/transport"
 	"github.com/labstack/echo/v4"
 )
@@ -128,22 +129,14 @@ func (t *Tache) prendreReveil() bool {
 }
 
 // Lancer surveille jusqu'à l'arrêt de done.
-func (t *Tache) Lancer(done <-chan struct{}) {
-	tick := time.NewTicker(intervalle)
-	defer tick.Stop()
-	for {
-		t.Controler()
-		select {
-		case <-done:
-			return
-		case <-tick.C:
-		case <-t.reveil:
-		}
-	}
+func (t *Tache) Lancer(done, manuel <-chan struct{}) {
+	passage.Boucle(done, manuel, t.reveil, intervalle, t.controlerPassage)
 }
 
 // Controler fait un tour : traite les planètes et lunes dont le prochain contrôle est arrivé.
-func (t *Tache) Controler() {
+func (t *Tache) Controler() { t.controlerPassage(false) }
+
+func (t *Tache) controlerPassage(force bool) {
 	if !t.param.Actif(Section) {
 		t.dire("Tâche éteinte.")
 		t.etaitActif = false
@@ -186,7 +179,7 @@ func (t *Tache) Controler() {
 	maxP := LireMaxima(t.param.Entier, false)
 	maxL := LireMaxima(t.param.Entier, true)
 	if t.param.Booleen(Section, CleEchangeRessources) {
-		t.controlerAvecEchange(jeu, cibles, exclus, maxP, maxL)
+		t.controlerAvecEchange(force, jeu, cibles, exclus, maxP, maxL)
 		return
 	}
 	if len(t.livraisons) > 0 || len(t.attentes) > 0 {
@@ -200,7 +193,7 @@ func (t *Tache) Controler() {
 			t.direCible(c, "Exclue dans les réglages.")
 			continue
 		}
-		if now := t.local(); now.Before(t.prochaine[c.ID]) {
+		if now := t.local(); !force && now.Before(t.prochaine[c.ID]) {
 			continue
 		}
 		if t.dort() || !t.param.Actif(Section) {

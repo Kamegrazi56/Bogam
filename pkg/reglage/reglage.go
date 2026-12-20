@@ -109,6 +109,7 @@ type Valeurs map[string]map[string]any
 
 // Reglages garde les valeurs et les enregistre.
 type Reglages struct {
+	passages  map[string]chan struct{}
 	mu        sync.RWMutex
 	catalogue []Section
 	vals      Valeurs

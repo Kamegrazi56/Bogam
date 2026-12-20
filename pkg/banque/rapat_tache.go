@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/alaingilbert/ogame/pkg/ogame"
+	"github.com/alaingilbert/ogame/pkg/passage"
 	coordination "github.com/alaingilbert/ogame/pkg/transport" // alias : « transport » est déjà un type des tests du paquet
 	"github.com/labstack/echo/v4"
 )
@@ -146,17 +147,8 @@ func NewRapatriement(param Parametres, jeu func() JeuRapat, dort, enPause func()
 }
 
 // Lancer surveille jusqu'à l'arrêt de done.
-func (t *Rapatriement) Lancer(done <-chan struct{}) {
-	tick := time.NewTicker(intervalle)
-	defer tick.Stop()
-	for {
-		t.Controler()
-		select {
-		case <-done:
-			return
-		case <-tick.C:
-		}
-	}
+func (t *Rapatriement) Lancer(done, manuel <-chan struct{}) {
+	passage.Boucle(done, manuel, nil, intervalle, t.controlerPassage)
 }
 
 func (t *Rapatriement) allume() bool {
@@ -169,7 +161,9 @@ func (t *Rapatriement) arret() bool {
 }
 
 // Controler fait un tour : un passage si l'heure du prochain contrôle est arrivée.
-func (t *Rapatriement) Controler() {
+func (t *Rapatriement) Controler() { t.controlerPassage(false) }
+
+func (t *Rapatriement) controlerPassage(force bool) {
 	if !t.allume() {
 		t.dire("Rapatriement éteint (il faut l'interrupteur « Actif » de la Banque ET celui du rapatriement).")
 		t.etaitActif = false
@@ -210,7 +204,7 @@ func (t *Rapatriement) Controler() {
 		t.dire("En attente de la connexion au jeu.")
 		return
 	}
-	if t.local().Before(t.prochaine) {
+	if !force && t.local().Before(t.prochaine) {
 		return
 	}
 	attente, msg := t.passe(jeu, lunes, seuils)

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/alaingilbert/ogame/pkg/ogame"
+	"github.com/alaingilbert/ogame/pkg/passage"
 	"github.com/labstack/echo/v4"
 )
 
@@ -102,21 +103,14 @@ func New(param Parametres, jeu func() Jeu) *Gardien {
 func (g *Gardien) Dort() bool { return g.endormi.Load() }
 
 // Lancer surveille l'heure jusqu'à l'arrêt de done.
-func (g *Gardien) Lancer(done <-chan struct{}) {
-	t := time.NewTicker(intervalle)
-	defer t.Stop()
-	for {
-		g.Controler()
-		select {
-		case <-done:
-			return
-		case <-t.C:
-		}
-	}
+func (g *Gardien) Lancer(done, manuel <-chan struct{}) {
+	passage.Boucle(done, manuel, nil, intervalle, g.controlerPassage)
 }
 
 // Controler fait un tour de surveillance.
-func (g *Gardien) Controler() {
+func (g *Gardien) Controler() { g.controlerPassage(false) }
+
+func (g *Gardien) controlerPassage(force bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if !g.param.Actif(Section) {
@@ -156,7 +150,7 @@ func (g *Gardien) Controler() {
 	}
 	// Dans la plage, pas encore endormi : on peut devoir attendre les flottes.
 	if g.param.Booleen(Section, ClePasSiVols) {
-		if now2 := g.local(); now2.Before(g.flottesApres) {
+		if now2 := g.local(); !force && now2.Before(g.flottesApres) {
 			return
 		}
 		flottes, err := jeu.Flottes()

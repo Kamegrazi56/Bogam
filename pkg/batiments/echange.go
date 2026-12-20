@@ -91,7 +91,7 @@ func (t *Tache) syncCoord() {
 }
 
 // controlerAvecEchange exécute un tour complet quand « Échanger des ressources entre planètes » est actif.
-func (t *Tache) controlerAvecEchange(jeu Jeu, cibles []Cible, exclus map[[3]int64]bool, maxP, maxL Maxima) {
+func (t *Tache) controlerAvecEchange(force bool, jeu Jeu, cibles []Cible, exclus map[[3]int64]bool, maxP, maxL Maxima) {
 	if t.prendreReveil() {
 		// Un réveil du coordinateur (priorité gagnée face à Construire) réévalue aussitôt les besoins en attente.
 		for id := range t.attentes {
@@ -112,7 +112,7 @@ func (t *Tache) controlerAvecEchange(jeu Jeu, cibles []Cible, exclus map[[3]int6
 			continue
 		}
 		if c.Lune {
-			if t.local().Before(t.prochaine[c.ID]) {
+			if !force && t.local().Before(t.prochaine[c.ID]) {
 				continue
 			}
 			if t.dort() || !t.param.Actif(Section) {
@@ -136,7 +136,7 @@ func (t *Tache) controlerAvecEchange(jeu Jeu, cibles []Cible, exclus map[[3]int6
 	if !okTransport {
 		// Faux jeu sans transport : repli propre sur le comportement local habituel.
 		for _, p := range planetes {
-			if t.local().Before(t.prochaine[p.ID]) {
+			if !force && t.local().Before(t.prochaine[p.ID]) {
 				continue
 			}
 			if t.dort() || !t.param.Actif(Section) {
@@ -166,7 +166,7 @@ func (t *Tache) controlerAvecEchange(jeu Jeu, cibles []Cible, exclus map[[3]int6
 		if t.livraisons[p.ID] != nil {
 			continue
 		}
-		if t.local().Before(t.prochaine[p.ID]) {
+		if !force && t.local().Before(t.prochaine[p.ID]) {
 			continue
 		}
 		if t.dort() || !t.param.Actif(Section) {
