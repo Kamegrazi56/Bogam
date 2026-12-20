@@ -31,15 +31,18 @@ const page = `<!doctype html>
  .etat::before{content:"";width:8px;height:8px;border-radius:50%;border:1.5px solid var(--discret);flex:none}
  .etat.on{color:var(--vert)}
  .etat.on::before{background:var(--vert);border-color:var(--vert);box-shadow:0 0 6px rgba(110,231,135,.65)}
- .tete{display:flex;align-items:center;gap:var(--sp-4);margin:0 0 var(--sp-3)}
+ .tete,.tete-titre{display:flex;align-items:center;gap:var(--sp-4)}
+ .tete{flex-wrap:wrap;margin:0 0 var(--sp-3)}
+ .tete-titre{min-width:0;overflow-wrap:anywhere}
  .tete .ico{width:48px;height:48px;border-radius:var(--rayon);background:var(--bleu-fond);border:1px solid var(--bord-actif);color:var(--clair)}
  .tete .ico svg{width:24px;height:24px}
  .tete .ariane{margin:0 0 var(--sp-1)}
  .tete h1{margin:0}
  .activation{display:flex;justify-content:space-between;align-items:center;gap:var(--sp-4);transition:background-color .2s ease-out,border-color .2s ease-out}
  .activation>div{flex:1 1 auto;min-width:0}
- .passages{display:flex;align-items:center;flex-wrap:wrap;gap:var(--sp-2);margin-top:var(--sp-3)}
- .passages [role=status]{color:var(--doux);font-size:var(--t-meta)}
+ .passages{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:var(--sp-2);margin-left:auto;max-width:100%}
+ .passages [role=status]{flex-basis:100%;text-align:right;overflow-wrap:anywhere;color:var(--doux);font-size:var(--t-meta)}
+ .passages [role=status]:empty{position:absolute}
  .activation.allumee{background:var(--vert-fond);border-color:var(--vert-bord)}
  .modif{color:var(--ambre);font-size:var(--t-meta);white-space:nowrap}
  .mobile{display:none;margin-bottom:var(--sp-4)}
@@ -1301,13 +1304,16 @@ function panneau(s, d, fam){
   const explications = [info.intro, s.description].filter(Boolean).join('\n\n');
   if (explications) titre.append(infobulle(explications, 'explication_' + s.cle, s.titre));
   teteTxt.append(titre);
-  tete.append(icone(s.cle), teteTxt); p.append(tete);
+  const teteTitre = el('div', 'tete-titre');
+  teteTitre.append(icone(s.cle), teteTxt);
+  tete.append(teteTitre);
+  if (s.disponible) tete.append(commandesPassage(s));
+  p.append(tete);
   // activation : l'état est écrit en toutes lettres, distinct de l'enregistrement
   const carteAct = el('div', 'carte activation' + (on ? ' allumee' : '')), g = el('div');
   const tt = el('b', '', on ? 'Tâche activée' : 'Tâche désactivée'); tt.id = 'sw_' + s.cle;
   const st = el('span', 'sous', on ? 'Le robot exécute cette tâche avec les réglages ci-dessous.' : "Le robot n'exécute pas cette tâche.");
   g.append(tt, st);
-  if (s.disponible) g.append(commandesPassage(s));
   const lab = el('label', 'interrupteur'), sw = el('input'); sw.type = 'checkbox'; sw.id = idc(s, {cle: 'actif'}); sw.checked = on; sw.setAttribute('role', 'switch'); sw.setAttribute('aria-label', 'Activer la tâche ' + s.titre);
   sw.addEventListener('change', () => {
     carteAct.classList.toggle('allumee', sw.checked);
