@@ -117,7 +117,7 @@ func TestEmpireRoutes(t *testing.T) {
 	for _, cas := range []struct {
 		url, header string
 		code        int
-	}{{"/empire", "", 200}, {"/empire/api", "", 403}, {"/empire/api", "1", 503}} {
+	}{{"/empire", "", 200}, {"/empire/api", "", 403}, {"/empire/api", "1", 503}, {"/empire/dernier", "", 403}, {"/empire/dernier", "1", 503}} {
 		req := httptest.NewRequest("GET", cas.url, nil)
 		req.Header.Set("X-Bogam", cas.header)
 		rec := httptest.NewRecorder()
@@ -125,5 +125,34 @@ func TestEmpireRoutes(t *testing.T) {
 		if rec.Code != cas.code || (cas.code == 200 && !strings.Contains(rec.Body.String(), `href="/empire" class="cur"`)) {
 			t.Fatal(cas, rec.Code)
 		}
+	}
+}
+
+func TestEmpireDernierReleve(t *testing.T) {
+	var cache memoire
+	a, b := new(wrapper.OGame), new(wrapper.OGame)
+	liste := []entete{{ID: 42}, {ID: 99}}
+	if len(cache.derniers(a, liste)) != 0 {
+		t.Fatal("relevé avant le premier clic")
+	}
+	v := releve{colonne: colonne{Niveaux: []niveau{{ID: 1, Valeur: 12}}}}
+	cache.noter(a, 42, v)
+	cache.noter(a, 100, v)
+	for i := 0; i < 2; i++ {
+		dernier := cache.derniers(a, liste)
+		if len(dernier) != 1 || dernier[42].Niveaux[0].Valeur != 12 {
+			t.Fatal(dernier)
+		}
+	}
+	if len(cache.derniers(b, liste)) != 0 {
+		t.Fatal("relevé partagé entre comptes")
+	}
+	cache.noter(a, 42, releve{colonne: colonne{Niveaux: []niveau{{ID: 1, Valeur: 13}}}})
+	if cache.derniers(a, liste)[42].Niveaux[0].Valeur != 13 {
+		t.Fatal("ancien niveau après actualisation")
+	}
+	cache.noter(b, 99, v)
+	if len(cache.derniers(a, liste)) != 0 {
+		t.Fatal("session précédente conservée")
 	}
 }

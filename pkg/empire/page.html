@@ -53,7 +53,7 @@ small{display:block;font:400 var(--t-meta)/1.35 var(--police)}
 </select>
 <button class="go" id="actualiser">Actualiser</button>
 </div>
-<p role="status" id="suivi"></p>
+<p role="status" id="suivi">Chargement du dernier relevé…</p>
 <div id="grille" role="region" aria-label="Niveaux par planète" tabindex="0" hidden>
 <table aria-label="Empire"><thead></thead><tbody></tbody></table>
 </div>
@@ -84,7 +84,8 @@ function afficher(){
   const th=element(tr,'th',p.Nom);
   th.scope='col';
   element(th,'small',p.Coord);
-  if(!p.lus) element(th,'small','Lecture…');
+  if(p.date) element(th,'small',p.date.toLocaleString('fr-FR',{dateStyle:'short',timeStyle:'short'}));
+  if(!p.lus) element(th,'small',bouton.disabled?'Lecture…':'Non relevée');
   if(p.erreurs?.length) element(th,'small','Indisponible · '+p.erreurs.join(', '),'alerte');
   for(const n of p.lus?.values()||[]) lignes.set(n.ID,n);
  }
@@ -110,26 +111,50 @@ function afficher(){
  choisir('#grille').hidden=!planetes.length;
  choisir('#vide').hidden=!!corps.rows.length || bouton.disabled || !planetes.length;
 }
-async function lire(suffixe=''){
- const res=await fetch('/empire/api'+suffixe,{headers:{'X-Bogam':'1'},cache:'no-store'});
+async function lire(url){
+ const res=await fetch(url,{headers:{'X-Bogam':'1'},cache:'no-store'});
  if(!res.ok) throw new Error(res.status===503?'Connectez le robot depuis Compte, puis actualisez.':'Lecture impossible. Réessayez.');
  return res.json();
+}
+function remplir(p,col){
+ p.lus=new Map((col.Niveaux||[]).map(n=>[n.ID,n]));
+ p.erreurs=col.Indisponibles;
+ p.date=new Date(col.Date);
+}
+async function restaurer(){
+ bouton.disabled=true;
+ try{
+  const {Planetes,Releves}=await lire('/empire/dernier');
+  if(!Object.keys(Releves).length){
+   suivi.textContent='Cliquez sur « Actualiser » pour relever les niveaux de vos planètes.';
+   return;
+  }
+  planetes=Planetes;
+  for(const p of planetes) if(Releves[p.ID]) remplir(p,Releves[p.ID]);
+  const partiel=planetes.some(p=>!p.lus || p.erreurs?.length);
+  suivi.textContent=(partiel?'Relevé partiel. ':'Dernier relevé. ')+'Cliquez sur « Actualiser » pour mettre les niveaux à jour.';
+ }catch(e){suivi.textContent=e.message}
+ finally{bouton.disabled=false;afficher()}
 }
 async function actualiser(){
  bouton.disabled=true;
  suivi.textContent='Lecture des planètes…';
- planetes=[];
- afficher();
  try{
-  planetes=await lire();
+  const precedentes=new Map(planetes.map(p=>[p.ID,p]));
+  planetes=await lire('/empire/api');
   for(const [i,p] of planetes.entries()){
    suivi.textContent='Lecture de '+p.Nom+' · '+(i+1)+' / '+planetes.length;
    afficher();
    try{
-    const col=await lire('?planete='+p.ID);
-    p.lus=new Map((col.Niveaux||[]).map(n=>[n.ID,n]));
-    p.erreurs=col.Indisponibles;
-   }catch(e){p.lus=new Map();p.erreurs=[e.message]}
+    const col=await lire('/empire/api?planete='+p.ID);
+    if(!col.Niveaux?.length) throw new Error('Lecture impossible.');
+    remplir(p,col);
+   }catch(e){
+    const ancien=precedentes.get(p.ID);
+    p.lus=ancien?.lus || new Map();
+    p.date=ancien?.date;
+    p.erreurs=[e.message];
+   }
   }
   const partiel=planetes.some(p=>p.erreurs?.length);
   suivi.textContent=planetes.length?(partiel?'Lecture partielle':'Lecture effectuée')+' à '+new Date().toLocaleTimeString('fr-FR'):'Aucune planète connue. Actualisez après connexion.';
@@ -138,7 +163,7 @@ async function actualiser(){
 }
 filtre.onchange=afficher;
 bouton.onclick=actualiser;
-actualiser();
+restaurer();
 </script>
 </body>
 </html>
