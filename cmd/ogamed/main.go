@@ -16,6 +16,7 @@ import (
 	"github.com/alaingilbert/ogame/pkg/defenses"
 	"github.com/alaingilbert/ogame/pkg/device"
 	"github.com/alaingilbert/ogame/pkg/ecran"
+	"github.com/alaingilbert/ogame/pkg/empire"
 	"github.com/alaingilbert/ogame/pkg/expeditions"
 	"github.com/alaingilbert/ogame/pkg/farm"
 	"github.com/alaingilbert/ogame/pkg/ferraillage"
@@ -424,6 +425,7 @@ func start(ctx context.Context, c *cli.Command) error {
 		log.Println("Plan de construction enregistré illisible, non repris :", err)
 	}
 	quoiConstruire.Routes(e)
+	empire.Routes(e, comptes.Bot, reglages, quoiConstruire.PlanCourant)
 	// Tâche Formes de vie : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas allumé ;
 	// ne lance rien pendant le sommeil du robot.
 	formes := formesdevie.New(reglages, func() formesdevie.Jeu {

@@ -1,5 +1,5 @@
-// Package habillage regroupe l'apparence commune des six pages de Bogam
-// (Compte, Écran, Jeu, Construire, Journal, Réglage) selon la charte DESIGN.md :
+// Package habillage regroupe l'apparence commune des pages de Bogam
+// (Compte, Écran, Jeu, Empire, Construire, Journal, Réglage) selon la charte DESIGN.md :
 // palette Piste A (Passerelle Tactique), typographie T2 (Chakra Petch / IBM Plex Sans /
 // JetBrains Mono), ratio fixe 1,200, grille et espacements base 4 px, formes 4/6/8 px
 // et collection officielle des 32 icônes SVG en 24 px teinte atténuée.
@@ -31,6 +31,7 @@ var onglets = []onglet{
 	{"/compte", "Compte", "nav-compte"},
 	{"/ecran", "Écran", "nav-ecran"},
 	{"/jeu", "Jeu", "nav-jeu"},
+	{"/empire", "Empire", "reg-colonisation"},
 	{"/construire", "Construire", "nav-construire"},
 	{"/journal", "Journal", "nav-journal"},
 	{"/reglage", "Réglage", "nav-reglage"},
@@ -194,8 +195,8 @@ const css = `
  .onoff.ko,.robot.ko{background:var(--rouge-fond);border-color:var(--rouge-bord);color:var(--rouge)}
  .onoff.ko i,.robot.ko i{background:var(--rouge);box-shadow:0 0 8px rgba(248,113,113,.7)}
 
- /* Seuils unifiés : Tablette < 1024 px, Mobile < 640 px */
- @media(max-width:1023px){
+ /* La septième page demande une ligne distincte sur les écrans intermédiaires. */
+ @media(max-width:1299px){
   .haut{flex-wrap:wrap;gap:var(--sp-2) var(--sp-3);padding:var(--sp-2) var(--sp-5)}
   .marque{order:1}.droite{order:2;margin-left:auto}
   .onglets{order:3;flex:1 1 100%;overflow-x:auto;padding-bottom:2px;scrollbar-width:none}
@@ -205,8 +206,8 @@ const css = `
   .haut{padding:var(--sp-2) var(--sp-4)}
   h1{font-size:var(--t-h2)}
   h2{font-size:var(--t-h3)}
-  .onglets{gap:var(--sp-1)}
-  .onglets a{flex:1 1 0;flex-direction:column;justify-content:center;gap:var(--sp-1);min-height:52px;padding:var(--sp-1);font-size:var(--t-meta)}
+  .onglets{gap:0}
+  .onglets a{flex:1 1 0;flex-direction:column;justify-content:center;gap:var(--sp-1);min-height:52px;padding:var(--sp-1) 1px;font-size:var(--t-meta)}
  }
 
  /* Gabarits et panneaux — Plan +1 */

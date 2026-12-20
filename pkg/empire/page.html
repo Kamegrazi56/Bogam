@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bogam – Empire</title>
+<style>
+/*HABILLAGE_CSS*/
+.outils{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.outils h1{margin:0 auto 0 0}
+.outils select{width:auto;max-width:100%}
+#suivi,small{color:var(--doux);font-size:var(--t-meta)}
+#suivi{margin:12px 0}
+#grille{overflow:auto;max-height:68dvh;border:1px solid var(--bord-fort);border-radius:var(--rayon);background:var(--carte)}
+table{border-spacing:0;width:100%;font-variant-numeric:tabular-nums}
+td,th{padding:9px 12px;border-right:1px solid var(--bord);border-bottom:1px solid var(--bord);text-align:center;min-width:132px}
+th{background:var(--carte2);font-weight:600;overflow-wrap:anywhere}
+th:first-child{position:sticky;left:0;text-align:left;width:clamp(145px,24vw,310px);min-width:clamp(145px,24vw,310px)}
+thead th{position:sticky;top:0;z-index:2;font-family:var(--police-titre);box-shadow:0 1px var(--bord-fort)}
+thead th:first-child{z-index:3}
+tbody th{font-size:var(--t-meta);background:var(--carte)}
+tbody th::first-letter{text-transform:uppercase}
+tbody tr:hover>*{background:var(--bleu-fond)}
+.groupe th:first-child{position:static;background:var(--bleu-fond)}
+.groupe span{position:sticky;left:8px;display:inline-block;color:var(--clair);font-family:var(--police-titre)}
+.groupe{background:var(--bleu-fond)}
+td{font:600 var(--t-corps) var(--mono)}
+small{display:block;font:400 var(--t-meta)/1.35 var(--police)}
+.cours,.cours small{color:var(--vert);background:var(--vert-fond)}
+.attente,.attente small,.alerte{color:var(--ambre)}
+.attente{background:var(--ambre-fond)}
+.en_route small{color:var(--clair)}
+.absent{color:var(--discret)}
+@media(max-width:639px){
+ .outils h1{width:100%}
+ .outils{gap:8px}
+ .outils select{flex:1;min-width:0}
+ th,td{padding:8px;min-width:120px}
+ #grille{max-height:60dvh}
+}
+</style>
+</head>
+<body>
+<!--HABILLAGE_BARRE-->
+<main class="cadre large">
+<div class="outils">
+<h1>Empire</h1>
+<select id="filtre" aria-label="Afficher les lignes">
+<option value="">Tous les niveaux</option>
+<option value="cours">En cours</option>
+<option value="attente">En attente de ressources</option>
+<option value="projets">Tous les projets</option>
+</select>
+<button class="go" id="actualiser">Actualiser</button>
+</div>
+<p role="status" id="suivi"></p>
+<div id="grille" role="region" aria-label="Niveaux par planète" tabindex="0" hidden>
+<table aria-label="Empire"><thead></thead><tbody></tbody></table>
+</div>
+<p id="vide" hidden>Aucune ligne pour ce filtre dans les données lues.</p>
+<p><small>La flèche indique le niveau visé. Un tiret indique un niveau sans objet ou indisponible.</small></p>
+</main>
+<script>
+const choisir=s=>document.querySelector(s);
+const suivi=choisir('#suivi'), bouton=choisir('#actualiser'), filtre=choisir('#filtre');
+const groupes=['Ressources','Installations','Centre de contrôle','Bâtiments des formes de vie','Recherches des formes de vie'];
+const etats={cours:'En cours',attente:'En attente de ressources',prevue:'Prévu',en_route:'Ressources en route',objectif:'Objectif'};
+let planetes=[];
+function element(parent,tag,texte,classe){
+ const el=document.createElement(tag);
+ if(texte!=null) el.textContent=texte;
+ if(classe) el.className=classe;
+ parent.append(el);
+ return el;
+}
+function afficher(){
+ const entete=choisir('thead'), corps=choisir('tbody');
+ entete.replaceChildren();
+ corps.replaceChildren();
+ const tr=element(entete,'tr');
+ element(tr,'th','Niveau actuel').scope='col';
+ const lignes=new Map();
+ for(const p of planetes){
+  const th=element(tr,'th',p.Nom);
+  th.scope='col';
+  element(th,'small',p.Coord);
+  if(!p.lus) element(th,'small','Lecture…');
+  if(p.erreurs?.length) element(th,'small','Indisponible · '+p.erreurs.join(', '),'alerte');
+  for(const n of p.lus?.values()||[]) lignes.set(n.ID,n);
+ }
+ let groupe=-1;
+ for(const n of [...lignes.values()].sort((a,b)=>a.Groupe-b.Groupe || a.ID-b.ID)){
+  const valeurs=planetes.map(p=>p.lus?.get(n.ID));
+  if(filtre.value && !valeurs.some(v=>filtre.value==='projets'?v?.Etat:v?.Etat===filtre.value)) continue;
+  if(groupe!==n.Groupe){
+   groupe=n.Groupe;
+   const titre=element(element(corps,'tr',null,'groupe'),'th');
+   element(titre,'span',groupes[groupe]);
+   titre.colSpan=planetes.length+1;
+  }
+  const ligne=element(corps,'tr');
+  element(ligne,'th',n.Nom).scope='row';
+  for(const v of valeurs){
+   if(!v){element(ligne,'td','—','absent');continue}
+   const td=element(ligne,'td',v.Valeur+(v.Cible?' → '+v.Cible:''),v.Etat);
+   if(v.Etat) element(td,'small',etats[v.Etat]);
+   if(v.Source) element(td,'small',v.Source);
+  }
+ }
+ choisir('#grille').hidden=!planetes.length;
+ choisir('#vide').hidden=!!corps.rows.length || bouton.disabled || !planetes.length;
+}
+async function lire(suffixe=''){
+ const res=await fetch('/empire/api'+suffixe,{headers:{'X-Bogam':'1'},cache:'no-store'});
+ if(!res.ok) throw new Error(res.status===503?'Connectez le robot depuis Compte, puis actualisez.':'Lecture impossible. Réessayez.');
+ return res.json();
+}
+async function actualiser(){
+ bouton.disabled=true;
+ suivi.textContent='Lecture des planètes…';
+ planetes=[];
+ afficher();
+ try{
+  planetes=await lire();
+  for(const [i,p] of planetes.entries()){
+   suivi.textContent='Lecture de '+p.Nom+' · '+(i+1)+' / '+planetes.length;
+   afficher();
+   try{
+    const col=await lire('?planete='+p.ID);
+    p.lus=new Map((col.Niveaux||[]).map(n=>[n.ID,n]));
+    p.erreurs=col.Indisponibles;
+   }catch(e){p.lus=new Map();p.erreurs=[e.message]}
+  }
+  const partiel=planetes.some(p=>p.erreurs?.length);
+  suivi.textContent=planetes.length?(partiel?'Lecture partielle':'Lecture effectuée')+' à '+new Date().toLocaleTimeString('fr-FR'):'Aucune planète connue. Actualisez après connexion.';
+ }catch(e){suivi.textContent=e.message}
+ finally{bouton.disabled=false;afficher()}
+}
+filtre.onchange=afficher;
+bouton.onclick=actualiser;
+actualiser();
+</script>
+</body>
+</html>

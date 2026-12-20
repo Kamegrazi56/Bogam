@@ -363,3 +363,10 @@ func (c *Construire) routesPlan(e *echo.Echo) {
 		return ctx.JSON(http.StatusOK, c.etatJSON())
 	})
 }
+
+// PlanCourant donne à la vue Empire une copie indépendante du plan en cours.
+func (c *Construire) PlanCourant() *Plan {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return copiePlan(c.plan)
+}
