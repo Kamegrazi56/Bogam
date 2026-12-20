@@ -161,3 +161,14 @@ func (j *Journal) Routes(e *echo.Echo) {
 		return c.JSON(http.StatusOK, map[string]bool{"ok": true})
 	})
 }
+
+// Dernieres copie uniquement la fin du journal déjà filtré, du plus récent au plus ancien.
+func (j *Journal) Dernieres(n int) []Ligne {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	out := make([]Ligne, min(max(n, 0), len(j.lignes)))
+	for i := range out {
+		out[i] = j.lignes[len(j.lignes)-1-i]
+	}
+	return out
+}

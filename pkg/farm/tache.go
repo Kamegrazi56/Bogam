@@ -134,6 +134,7 @@ func cle(c ogame.Coordinate) [3]int64 { return [3]int64{c.Galaxy, c.System, c.Po
 
 // Tache espionne et attaque. Elle se lance avec Lancer.
 type Tache struct {
+	Suivi controle.Suivi
 	param Parametres
 	jeu   func() Jeu // nil tant que le jeu n'est pas connecté
 	dort  func() bool
@@ -184,6 +185,8 @@ func (t *Tache) Lancer(done, manuel <-chan struct{}) {
 func (t *Tache) Controler() { t.controlerPassage(false) }
 
 func (t *Tache) controlerPassage(force bool) {
+	var echeance *time.Time
+	defer func() { t.Suivi.Fin(echeance) }()
 	if !t.param.Actif(Section) {
 		t.dire("Tâche éteinte.")
 		t.etaitActif = false
@@ -229,9 +232,11 @@ func (t *Tache) controlerPassage(force bool) {
 		t.dire("En attente de la connexion au jeu.")
 		return
 	}
+	echeance = &t.prochaine
 	if !force && t.local().Before(t.prochaine) {
 		return
 	}
+	t.Suivi.Debut()
 	attente, msg := t.passe(jeu, origine, portee, excl)
 	t.dire(msg)
 	t.prochaine = t.local().Add(attente)

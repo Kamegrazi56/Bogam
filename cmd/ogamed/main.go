@@ -27,6 +27,7 @@ import (
 	"github.com/alaingilbert/ogame/pkg/journal"
 	"github.com/alaingilbert/ogame/pkg/ogame"
 	"github.com/alaingilbert/ogame/pkg/orion"
+	"github.com/alaingilbert/ogame/pkg/passage"
 	"github.com/alaingilbert/ogame/pkg/pause"
 	"github.com/alaingilbert/ogame/pkg/recherches"
 	"github.com/alaingilbert/ogame/pkg/reglage"
@@ -578,7 +579,7 @@ func start(ctx context.Context, c *cli.Command) error {
 	chercheur.Coordonner(coordTransport)
 	chercheur.Routes(e)
 	go chercheur.Lancer(ctx.Done(), reglages.Brancher(recherches.Section))
-	reglages.RoutesPassages(e, func(section string) string {
+	refusPassage := func(section string) string {
 		if comptes.Bot() == nil {
 			return "Le robot n’est pas connecté au jeu."
 		}
@@ -602,6 +603,26 @@ func start(ctx context.Context, c *cli.Command) error {
 			return "Le robot dort."
 		}
 		return ""
+	}
+	reglages.RoutesPassages(e, refusPassage)
+	tableau(e, reglages, jrn, gardien, pauseRobot, refusPassage, map[string]*passage.Suivi{
+		batiments.Section:      &constructeur.Suivi,
+		centrecontrole.Section: &centre.Suivi,
+		orion.Section:          &livraisons.Suivi,
+		formesdevie.Section:    &formes.Suivi,
+		expeditions.Section:    &expeds.Suivi,
+		decouverte.Section:     &decouvertes.Suivi,
+		farm.Section:           &farms.Suivi,
+		colonisation.Section:   &colonisations.Suivi,
+		debris.Section:         &recoltes.Suivi,
+		cargos.Section:         &cargosTache.Suivi,
+		banque.Section:         &banqueTache.Suivi,
+		reglage.Rapatriement:   &rapatriementTache.Suivi,
+		ferraillage.Section:    &ferraillageTache.Suivi,
+		vaisseaux.Section:      &vaisseauxTache.Suivi,
+		defenses.Section:       &defensesTache.Suivi,
+		defense.Section:        &defenseTache.Suivi,
+		recherches.Section:     &chercheur.Suivi,
 	})
 	e.GET("/", wrapper.HomeHandler)
 	e.GET("/tasks", wrapper.TasksHandler)

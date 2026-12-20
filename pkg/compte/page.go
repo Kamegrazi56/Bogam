@@ -2,7 +2,7 @@ package compte
 
 import "github.com/alaingilbert/ogame/pkg/habillage"
 
-const page = `<!doctype html>
+var page = `<!doctype html>
 <html lang="fr">
 <head>
 <meta charset="utf-8">
@@ -24,12 +24,14 @@ const page = `<!doctype html>
  #diag:empty{display:none}
  #diag b{font-family:var(--mono);color:var(--texte);font-weight:500}
  #diag div{padding:var(--sp-1) 0}
-</style>
+` + stylesTableau + `</style>
 </head>
 <body>
 <!--HABILLAGE_BARRE-->
-<main class="cadre etroit">
- <h1>Compte Ogame</h1>
+<main class="cadre">
+` + tableauHTML + `
+ <section id="gestion" hidden>
+ <h2>Compte Ogame</h2>
  <p class="sub">Le serveur et le compte que Bogam utilise pour jouer à votre place.</p>
  <div class="panneau">
  <form id="f" autocomplete="off">
@@ -56,10 +58,13 @@ const page = `<!doctype html>
  <div id="etat" role="status"></div>
  <div id="diag"></div>
  </div>
+ </section>
 </main>
 <script>
 const $ = id => document.getElementById(id);
-let timer = null, rempli = false;
+` + scriptTableau + `
+let timer = null, rempli = false, generation=0, precedent, erreurSaisie='';
+
 function afficher(s){
   const e = $('etat');
   if (s.configured && !rempli) {
@@ -71,9 +76,18 @@ function afficher(s){
   else if (s.state === 'connexion') { e.className='att'; e.textContent='Connexion en cours…'; }
   else if (s.state === 'erreur') { e.className='ko'; e.textContent=(s.error || 'Connexion impossible.') + (s.errorCode ? ' (code Gameforge : ' + s.errorCode + ')' : ''); }
   else { e.className=''; e.textContent='Aucun compte enregistré.'; }
+  if(erreurSaisie){e.className='ko';e.textContent=erreurSaisie;}
   diag(s.diagnostic);
-  clearTimeout(timer);
-  if (s.state === 'connexion') timer = setTimeout(charger, 2000);
+  $('univers').textContent=s.configured?s.universe+' · '+s.language.toUpperCase():'';
+  const connecte=s.configured && s.state==='connecte';
+  $('gerer').hidden=!connecte;
+  if(!connecte){
+    bilanDisponible=false;
+    $('actualise').textContent='';
+    gestion(true);
+  } else if(precedent!=='connecte') gestion(false);
+  precedent=s.state;
+  return connecte;
 }
 function diag(d){
   const z = $('diag'); z.textContent = '';
@@ -91,19 +105,46 @@ $('voir').addEventListener('click', () => {
   const p = $('password'), v = p.type === 'password';
   p.type = v ? 'text' : 'password'; $('voir').textContent = v ? 'Masquer' : 'Afficher';
 });
-async function charger(){ try { afficher(await (await fetch('/compte/api')).json()); } catch(_) {} }
+async function lire(url){
+ const r=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(10000)});
+ if(!r.ok) throw Error();
+ return r.json();
+}
+async function charger(){
+ const tour=++generation;
+ let delai=5000;
+ try {
+  const s=await lire('/compte/api');
+  if(tour!==generation) return;
+  if(afficher(s)){
+   const b=await lire('/compte/tableau');
+   if(tour===generation) bilan(b);
+  } else if(s.state==='connexion') delai=2000;
+ } catch(_){
+  if(tour===generation){
+   $('actualise').textContent='Actualisation impossible. Nouvel essai automatique.';
+   $('tableau').hidden=true;
+   bilanDisponible=false;
+  }
+ } finally {
+  if(tour===generation) timer=setTimeout(charger,delai);
+ }
+}
 $('f').addEventListener('submit', async ev => {
   ev.preventDefault();
+  clearTimeout(timer); timer=null; generation++;
+  erreurSaisie='';
   $('go').disabled = true;
   try {
     const r = await fetch('/compte/api', {method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({universe:$('universe').value, language:$('language').value,
         username:$('username').value, password:$('password').value})});
     const j = await r.json();
-    if (!r.ok) { $('etat').className='ko'; $('etat').textContent = j.error || 'Erreur.'; }
-    else { $('password').value=''; rempli=false; afficher(j); }
-  } catch(_) { $('etat').className='ko'; $('etat').textContent='Le service ne répond pas.'; }
+    if (!r.ok) { $('etat').className='ko'; $('etat').textContent = erreurSaisie = j.error || 'Erreur.'; }
+    else { $('password').value=''; rempli=false; precedent=null; afficher(j); timer=setTimeout(charger,500); }
+  } catch(_) { $('etat').className='ko'; $('etat').textContent=erreurSaisie='Le service ne répond pas.'; }
   $('go').disabled = false;
+  if(!timer) timer=setTimeout(charger,5000);
 });
 charger();
 </script>

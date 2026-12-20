@@ -201,3 +201,14 @@ func TestLuneUtiliseLesMaximaDeLaLune(t *testing.T) {
 		t.Errorf("base lunaire attendue, obtenu %v", j.appels)
 	}
 }
+
+func TestSuiviTableauBatiments(t *testing.T) {
+	p, j, dort := base()
+	tache, _ := nouvelle(p, j, dort)
+	tache.Controler()
+	tache.Controler()
+	cours, date := tache.Suivi.Lire()
+	if cours || date.IsZero() || !date.Equal(tache.prochaine[1]) {
+		t.Fatal(cours, date)
+	}
+}

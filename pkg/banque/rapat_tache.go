@@ -79,6 +79,7 @@ type cycleRapat struct {
 
 // Rapatriement rapatrie les ressources des planètes vers la banque. Il se lance avec Lancer.
 type Rapatriement struct {
+	Suivi       passage.Suivi
 	rappelPrevu func(ogame.FleetID) bool
 	param       Parametres
 	jeu         func() JeuRapat // nil tant que le jeu n'est pas connecté
@@ -164,6 +165,8 @@ func (t *Rapatriement) arret() bool {
 func (t *Rapatriement) Controler() { t.controlerPassage(false) }
 
 func (t *Rapatriement) controlerPassage(force bool) {
+	var echeance *time.Time
+	defer func() { t.Suivi.Fin(echeance) }()
 	if !t.allume() {
 		t.dire("Rapatriement éteint (il faut l'interrupteur « Actif » de la Banque ET celui du rapatriement).")
 		t.etaitActif = false
@@ -204,9 +207,11 @@ func (t *Rapatriement) controlerPassage(force bool) {
 		t.dire("En attente de la connexion au jeu.")
 		return
 	}
+	echeance = &t.prochaine
 	if !force && t.local().Before(t.prochaine) {
 		return
 	}
+	t.Suivi.Debut()
 	attente, msg := t.passe(jeu, lunes, seuils)
 	t.dire(msg)
 	t.prochaine = t.local().Add(attente)

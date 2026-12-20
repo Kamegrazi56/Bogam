@@ -57,6 +57,7 @@ type Jeu interface {
 	Construire(Astre, ogame.ID, int64) error
 }
 type Tache struct {
+	Suivi     passage.Suivi
 	param     Parametres
 	jeu       func() Jeu
 	repos     func() bool
@@ -79,6 +80,8 @@ func (t *Tache) arret() bool { return !t.param.Actif(Section) || t.repos() }
 func (t *Tache) Controler()  { t.controlerPassage(false) }
 
 func (t *Tache) controlerPassage(force bool) {
+	var echeance *time.Time
+	defer func() { t.Suivi.Fin(echeance) }()
 	if !t.param.Actif(Section) {
 		t.prochaine = time.Time{}
 		t.dire("Tâche éteinte.")
@@ -88,9 +91,11 @@ func (t *Tache) controlerPassage(force bool) {
 		t.dire("Le robot dort ou est en pause.")
 		return
 	}
+	echeance = &t.prochaine
 	if !force && time.Now().Before(t.prochaine) {
 		return
 	}
+	t.Suivi.Debut()
 	j := t.jeu()
 	if j == nil {
 		t.dire("En attente de connexion au jeu.")

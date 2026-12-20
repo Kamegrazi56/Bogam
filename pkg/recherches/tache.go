@@ -54,6 +54,7 @@ const (
 
 // Tache lance les recherches. Elle se lance avec Lancer.
 type Tache struct {
+	Suivi  passage.Suivi
 	param  Parametres
 	jeu    func() Jeu // nil tant que le jeu n'est pas connecté
 	dort   func() bool
@@ -130,6 +131,8 @@ func (t *Tache) Lancer(done, manuel <-chan struct{}) {
 func (t *Tache) Controler() { t.controlerPassage(false) }
 
 func (t *Tache) controlerPassage(force bool) {
+	var echeance *time.Time
+	defer func() { t.Suivi.Fin(echeance) }()
 	if !t.param.Actif(Section) {
 		t.dire("Tâche éteinte.")
 		t.etaitActif = false
@@ -191,9 +194,11 @@ func (t *Tache) controlerPassage(force bool) {
 		t.livraison = nil
 		t.syncCoord()
 	}
+	echeance = &t.prochaine
 	if now := t.local(); !force && now.Before(t.prochaine) {
 		return
 	}
+	t.Suivi.Debut()
 	jeu := t.jeu()
 	if jeu == nil {
 		t.dire("En attente de la connexion au jeu.")

@@ -33,6 +33,7 @@ type Jeu interface {
 }
 
 type Tache struct {
+	Suivi         passage.Suivi
 	param         Parametres
 	jeu           func() Jeu
 	auRepos       func() bool
@@ -58,6 +59,8 @@ func (t *Tache) Lancer(done, manuel <-chan struct{}) {
 func (t *Tache) controler() error { return t.controlerPassage(false) }
 
 func (t *Tache) controlerPassage(force bool) error {
+	var echeance *time.Time
+	defer func() { t.Suivi.Fin(echeance) }()
 	if !t.peutAgir() {
 		return nil
 	}
@@ -65,6 +68,8 @@ func (t *Tache) controlerPassage(force bool) error {
 	if jeu == nil {
 		return nil
 	}
+	t.Suivi.Debut()
+	echeance = &t.prochainScan
 	id := t.choisirDepart(jeu)
 	if id == 0 {
 		return nil

@@ -44,6 +44,7 @@ const (
 
 // Tache monte les bâtiments et lance les recherches de forme de vie. Elle se lance avec Lancer.
 type Tache struct {
+	Suivi passage.Suivi
 	param Parametres
 	jeu   func() Jeu // nil tant que le jeu n'est pas connecté
 	dort  func() bool
@@ -114,6 +115,8 @@ func clesRecherches() []string {
 func (t *Tache) Controler() { t.controlerPassage(false) }
 
 func (t *Tache) controlerPassage(force bool) {
+	var prochaine time.Time
+	defer t.Suivi.Fin(&prochaine)
 	if !t.param.Actif(Section) {
 		t.dire("Tâche éteinte.")
 		t.etaitActif = false
@@ -166,6 +169,12 @@ func (t *Tache) controlerPassage(force bool) {
 		dueB := actifB && (force || !now.Before(t.prochaineB[c.ID]))
 		dueR := actifR && (force || !now.Before(t.prochaineR[c.ID]))
 		if !dueB && !dueR {
+			if actifB {
+				passage.Retenir(&prochaine, t.prochaineB[c.ID])
+			}
+			if actifR {
+				passage.Retenir(&prochaine, t.prochaineR[c.ID])
+			}
 			continue
 		}
 		if t.dort() || !t.param.Actif(Section) {
@@ -175,7 +184,14 @@ func (t *Tache) controlerPassage(force bool) {
 			t.pause(pauseCibles)
 		}
 		premier = false
+		t.Suivi.Debut()
 		t.passe(jeu, c, dueB, dueR, maxR)
+		if actifB {
+			passage.Retenir(&prochaine, t.prochaineB[c.ID])
+		}
+		if actifR {
+			passage.Retenir(&prochaine, t.prochaineR[c.ID])
+		}
 	}
 }
 

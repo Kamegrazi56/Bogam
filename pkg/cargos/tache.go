@@ -98,6 +98,7 @@ const (
 
 // Tache construit des cargos et rapatrie les ressources. Elle se lance avec Lancer.
 type Tache struct {
+	Suivi passage.Suivi
 	param Parametres
 	jeu   func() Jeu // nil tant que le jeu n'est pas connecté
 	dort  func() bool
@@ -137,6 +138,8 @@ func (t *Tache) Lancer(done, manuel <-chan struct{}) {
 func (t *Tache) Controler() { t.controlerPassage(false) }
 
 func (t *Tache) controlerPassage(force bool) {
+	var echeance *time.Time
+	defer func() { t.Suivi.Fin(echeance) }()
 	if !t.param.Actif(Section) {
 		t.dire("Tâche éteinte.")
 		t.etaitActif = false
@@ -177,9 +180,11 @@ func (t *Tache) controlerPassage(force bool) {
 		t.dire("En attente de la connexion au jeu.")
 		return
 	}
+	echeance = &t.prochaine
 	if !force && t.local().Before(t.prochaine) {
 		return
 	}
+	t.Suivi.Debut()
 	attente, msg := t.passe(jeu, exclus, cible, okCible, garder, suivre)
 	t.dire(msg)
 	t.prochaine = t.local().Add(attente)

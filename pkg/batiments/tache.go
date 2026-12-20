@@ -55,6 +55,7 @@ const (
 
 // Tache construit les bâtiments. Elle se lance avec Lancer.
 type Tache struct {
+	Suivi  passage.Suivi
 	param  Parametres
 	jeu    func() Jeu // nil tant que le jeu n'est pas connecté
 	dort   func() bool
@@ -138,6 +139,8 @@ func (t *Tache) Lancer(done, manuel <-chan struct{}) {
 func (t *Tache) Controler() { t.controlerPassage(false) }
 
 func (t *Tache) controlerPassage(force bool) {
+	var prochaine time.Time
+	defer t.Suivi.Fin(&prochaine)
 	t.tourMu.Lock()
 	defer t.tourMu.Unlock()
 	if !t.param.Actif(Section) {
@@ -214,6 +217,7 @@ func (t *Tache) controlerPassage(force bool) {
 			continue
 		}
 		if now := t.local(); !force && now.Before(t.prochaine[c.ID]) {
+			passage.Retenir(&prochaine, t.prochaine[c.ID])
 			continue
 		}
 		if t.dort() || !t.param.Actif(Section) {
@@ -223,6 +227,7 @@ func (t *Tache) controlerPassage(force bool) {
 			t.pause(pauseCibles)
 		}
 		premier = false
+		t.Suivi.Debut()
 		max := maxP
 		if c.Lune {
 			max = maxL
@@ -230,6 +235,7 @@ func (t *Tache) controlerPassage(force bool) {
 		attente, msg := t.passe(jeu, c, max)
 		t.direCible(c, msg)
 		t.prochaine[c.ID] = t.local().Add(attente)
+		passage.Retenir(&prochaine, t.prochaine[c.ID])
 	}
 }
 

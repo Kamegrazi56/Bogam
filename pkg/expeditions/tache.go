@@ -71,6 +71,7 @@ const (
 
 // Tache envoie les expéditions. Elle se lance avec Lancer.
 type Tache struct {
+	Suivi passage.Suivi
 	param Parametres
 	jeu   func() Jeu // nil tant que le jeu n'est pas connecté
 	dort  func() bool
@@ -162,6 +163,8 @@ func (t *Tache) lire() (r reglages, err error) {
 func (t *Tache) Controler() { t.controlerPassage(false) }
 
 func (t *Tache) controlerPassage(force bool) {
+	var echeance *time.Time
+	defer func() { t.Suivi.Fin(echeance) }()
 	if !t.param.Actif(Section) {
 		t.dire("Tâche éteinte.")
 		t.etaitActif = false
@@ -198,9 +201,11 @@ func (t *Tache) controlerPassage(force bool) {
 	if r.planning && !t.dansLePlanning(jeu, r.semaine) {
 		return
 	}
+	echeance = &t.prochaine
 	if !force && t.local().Before(t.prochaine) {
 		return
 	}
+	t.Suivi.Debut()
 	attente, msg := t.passe(jeu, r)
 	t.dire(msg)
 	t.prochaine = t.local().Add(attente)

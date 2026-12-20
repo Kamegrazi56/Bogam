@@ -517,3 +517,23 @@ func TestPlanningHeureServeurSynchronisee(t *testing.T) {
 		t.Fatal("12 h 04 : hors plage, rien de plus ne doit partir")
 	}
 }
+
+func TestSuiviTableauExpeditions(t *testing.T) {
+	p, j, dort := base()
+	tache, _ := nouvelle(p, j, dort)
+	tache.Controler()
+	cours, date := tache.Suivi.Lire()
+	if cours || date.IsZero() || !date.Equal(tache.prochaine) {
+		t.Fatal(cours, date)
+	}
+	// Relire le tableau ne déclenche aucun nouveau départ.
+	tache.Suivi.Lire()
+	if len(j.envoyes) != 4 {
+		t.Fatal(len(j.envoyes))
+	}
+	p.actif = false
+	tache.Controler()
+	if actif, date := tache.Suivi.Lire(); actif || !date.IsZero() {
+		t.Fatal("une expédition désactivée reste annoncée", date)
+	}
+}
