@@ -4,8 +4,12 @@ import (
 	"context"
 	"errors"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/alaingilbert/ogame/pkg/construire"
 	"github.com/alaingilbert/ogame/pkg/ogame"
@@ -113,7 +117,7 @@ func TestEmpireLecturePartielle(t *testing.T) {
 }
 func TestEmpireRoutes(t *testing.T) {
 	e := echo.New()
-	Routes(e, func() *wrapper.OGame { return nil }, nil, nil)
+	Routes(e, func() *wrapper.OGame { return nil }, nil, nil, t.TempDir())
 	for _, cas := range []struct {
 		url, header string
 		code        int
@@ -130,7 +134,7 @@ func TestEmpireRoutes(t *testing.T) {
 
 func TestEmpireDernierReleve(t *testing.T) {
 	var cache memoire
-	a, b := new(wrapper.OGame), new(wrapper.OGame)
+	a, b := session{bot: new(wrapper.OGame)}, session{bot: new(wrapper.OGame)}
 	liste := []entete{{ID: 42}, {ID: 99}}
 	if len(cache.derniers(a, liste)) != 0 {
 		t.Fatal("relevé avant le premier clic")
@@ -154,5 +158,50 @@ func TestEmpireDernierReleve(t *testing.T) {
 	cache.noter(b, 99, v)
 	if len(cache.derniers(a, liste)) != 0 {
 		t.Fatal("session précédente conservée")
+	}
+}
+
+func TestEmpirePersistance(t *testing.T) {
+	dir := t.TempDir()
+	a := session{new(wrapper.OGame), "https://s1-fr.ogame.gameforge.com/123"}
+	cache := memoire{dossier: dir}
+	v := releve{colonne: colonne{Niveaux: []niveau{{ID: 1, Valeur: 12, Cible: 14, Source: "Réglages"}}, Indisponibles: []string{"installations"}}, Date: time.Now().UTC()}
+	cache.noter(a, 42, v)
+	cache.noter(a, 43, v)
+	cache.noter(a, 44, v)
+	v.Niveaux = []niveau{{ID: 1, Valeur: 13, Cible: 14, Source: "Réglages"}}
+	cache.noter(a, 42, v)
+	if err := os.WriteFile(cache.fichier(43), []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	liste := []entete{{ID: 42}, {ID: 43}, {ID: 99}}
+	apres := memoire{dossier: dir}
+	reconnexion := session{new(wrapper.OGame), a.compte}
+	if got := apres.derniers(reconnexion, liste); !reflect.DeepEqual(got, map[int64]releve{42: v}) {
+		t.Fatalf("restauration : %+v", got)
+	}
+	for _, cle := range []string{"", "https://s1-fr.ogame.gameforge.com/124", "https://s2-fr.ogame.gameforge.com/123"} {
+		autre := session{new(wrapper.OGame), cle}
+		if len(apres.derniers(autre, liste)) != 0 {
+			t.Fatal("relevé partagé", cle)
+		}
+	}
+}
+
+func TestEmpireEchecSauvegarde(t *testing.T) {
+	dir := t.TempDir()
+	cache := memoire{dossier: dir}
+	a := session{new(wrapper.OGame), "serveur/123"}
+	v := releve{colonne: colonne{Niveaux: []niveau{{ID: 1, Valeur: 12}}}, Date: time.Now().UTC()}
+	// Un fichier à la place du dossier bloque la sauvegarde même en tant que root.
+	if err := os.WriteFile(filepath.Join(dir, "empire"), []byte("intact"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cache.noter(a, 42, v)
+	if got := cache.derniers(a, []entete{{ID: 42}}); !reflect.DeepEqual(got[42], v) {
+		t.Fatal("relevé perdu en mémoire")
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, "empire")); err != nil || string(data) != "intact" {
+		t.Fatal("fichier existant modifié", err)
 	}
 }

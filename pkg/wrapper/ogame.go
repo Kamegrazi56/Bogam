@@ -48,6 +48,7 @@ import (
 // multiple goroutines (thread-safe)
 type OGame struct {
 	sync.Mutex
+	accountKey           atomic.Pointer[string]
 	isEnabledAtom        atomic.Bool // atomic, prevent auto re login if we manually logged out
 	isLoggedInAtom       atomic.Bool // atomic, prevent auto re login if we manually logged out
 	isConnectedAtom      atomic.Bool // atomic, either or not communication between the bot and OGame is possible

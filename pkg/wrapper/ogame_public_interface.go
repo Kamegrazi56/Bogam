@@ -230,6 +230,14 @@ func (b *OGame) IsUnderAttack(opts ...Option) (bool, error) {
 	return b.WithPriority(taskRunner.Normal).IsUnderAttack(opts...)
 }
 
+// AccountKey identifies the logged-in player on this server across sessions.
+func (b *OGame) AccountKey() string {
+	if key := b.accountKey.Load(); key != nil {
+		return *key
+	}
+	return ""
+}
+
 // GetCachedPlayer returns cached player infos
 func (b *OGame) GetCachedPlayer() ogame.UserInfos {
 	return b.cache.player

@@ -427,7 +427,7 @@ func start(ctx context.Context, c *cli.Command) error {
 		log.Println("Plan de construction enregistré illisible, non repris :", err)
 	}
 	quoiConstruire.Routes(e)
-	empire.Routes(e, comptes.Bot, reglages, quoiConstruire.PlanCourant)
+	empire.Routes(e, comptes.Bot, reglages, quoiConstruire.PlanCourant, compte.DossierDonnees())
 	// Tâche Formes de vie : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas allumé ;
 	// ne lance rien pendant le sommeil du robot.
 	formes := formesdevie.New(reglages, func() formesdevie.Jeu {

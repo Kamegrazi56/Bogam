@@ -249,6 +249,12 @@ func (b *OGame) loginPart3(userAccount gameforge.Account, page *parser.OverviewP
 	page.SetExtractor(ext)
 
 	b.cacheFullPageInfo(page)
+	if userAccount.ID > 0 && b.cache.serverURL != "" {
+		key := fmt.Sprintf("%s/%d", b.cache.serverURL, userAccount.ID)
+		b.accountKey.Store(&key)
+	} else {
+		b.accountKey.Store(nil)
+	}
 
 	if b.chatConnectedAtom.CompareAndSwap(false, true) {
 		chatHost, chatPort := extractChatHostPort(page.GetContent())
