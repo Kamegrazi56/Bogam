@@ -683,3 +683,20 @@ func TestFormaterDureeEtErreurs(t *testing.T) {
 		}
 	}
 }
+
+func TestOrionSelectionEnregistree(t *testing.T) {
+	dir := t.TempDir()
+	r := New(dir)
+	if r.Texte("orion", "missions") != "*" {
+		t.Fatal("compatibilité des réglages existants")
+	}
+	for _, noms := range []string{"Métal;Cristal", ""} {
+		if err := r.Enregistrer(Valeurs{"orion": {"missions": noms}}); err != nil {
+			t.Fatal(err)
+		}
+		r = New(dir)
+		if ok, err := r.Charger(); err != nil || !ok || r.Texte("orion", "missions") != noms {
+			t.Fatal(noms, err)
+		}
+	}
+}

@@ -27,8 +27,8 @@ type Jeu interface {
 	GetOrionDeliveries(ogame.CelestialID) ([]wrapper.OrionDelivery, error)
 	ServerTime() (time.Time, error)
 	ScanOrion(ogame.CelestialID, func() (bool, error)) error
-	ActivateOrionDelivery(ogame.CelestialID, int64, int64) error
-	SendOrionDelivery(ogame.CelestialID, int64) (ogame.Fleet, error)
+	ActivateOrionDelivery(ogame.CelestialID, int64, int64, func(string) bool) error
+	SendOrionDelivery(ogame.CelestialID, int64, func(string) bool) (ogame.Fleet, error)
 	CollectOrionDelivery(ogame.CelestialID, int64, int64) error
 }
 
@@ -84,11 +84,14 @@ func (t *Tache) controlerPassage(force bool) error {
 		}
 	}
 	for _, mission := range missions {
-		if mission.CanSend && t.peutAgir() {
+		if mission.CanSend && t.autorise(mission.Name) {
 			t.departEnCours = id
-			_, err := jeu.SendOrionDelivery(id, mission.ID)
+			_, err := jeu.SendOrionDelivery(id, mission.ID, t.autorise)
 			return err
 		}
+	}
+	if !t.selectionActive() {
+		return nil
 	}
 	if len(missions) > 0 {
 		t.departEnCours = id
@@ -103,8 +106,8 @@ func (t *Tache) controlerPassage(force bool) error {
 		return err
 	}
 	for _, livraison := range livraisons {
-		if t.peutAgir() {
-			if err := jeu.ActivateOrionDelivery(id, livraison.ID, math.MaxInt64); err != nil {
+		if t.autorise(livraison.Name) {
+			if err := jeu.ActivateOrionDelivery(id, livraison.ID, math.MaxInt64, t.autorise); err != nil {
 				return err
 			}
 			t.departEnCours = id
@@ -121,7 +124,7 @@ func (t *Tache) controlerPassage(force bool) error {
 	}
 	started := time.Now()
 	return jeu.ScanOrion(id, func() (bool, error) {
-		if !t.peutAgir() {
+		if !t.peutAgir() || !t.selectionActive() {
 			return false, nil
 		}
 		return reserveScan(t.quotaPath, serverTime.Add(time.Since(started)), t.param.Entier(Section, "scans_par_jour"))
@@ -133,9 +136,17 @@ func (t *Tache) peutAgir() bool {
 }
 
 func (t *Tache) choisirDepart(jeu Jeu) ogame.CelestialID {
+	id := choisirPlanete(jeu, t.param.Texte(Section, "origine"), t.departEnCours)
+	if id != t.departEnCours {
+		t.departEnCours = 0
+	}
+	return id
+}
+
+func choisirPlanete(jeu Jeu, origine string, enCours ogame.CelestialID) ogame.CelestialID {
 	var ids []ogame.CelestialID
 	vus := make(map[ogame.CelestialID]bool)
-	for _, texte := range strings.FieldsFunc(t.param.Texte(Section, "origine"), func(r rune) bool { return r == ';' || r == '\n' }) {
+	for _, texte := range strings.FieldsFunc(origine, func(r rune) bool { return r == ';' || r == '\n' }) {
 		coord, err := ogame.ParseCoord(strings.TrimSpace(texte))
 		if err != nil || !coord.IsPlanet() {
 			continue
@@ -145,7 +156,7 @@ func (t *Tache) choisirDepart(jeu Jeu) ogame.CelestialID {
 			continue
 		}
 		id := celeste.GetID()
-		if id == t.departEnCours {
+		if id == enCours {
 			return id
 		}
 		if id != 0 && !vus[id] {
@@ -153,7 +164,6 @@ func (t *Tache) choisirDepart(jeu Jeu) ogame.CelestialID {
 			ids = append(ids, id)
 		}
 	}
-	t.departEnCours = 0
 	if len(ids) == 0 {
 		return 0
 	}

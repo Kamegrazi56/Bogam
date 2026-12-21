@@ -138,6 +138,9 @@ const page = `<!doctype html>
  .scan-haut{display:flex;justify-content:space-between;align-items:center;gap:var(--sp-3) var(--sp-4);flex-wrap:wrap}
  .scan-carte b{font-family:var(--police-titre);font-size:var(--t-h3);display:block}
  #scan_etat.ko{color:var(--rouge)}#scan_etat.ok{color:var(--vert)}
+ #w_c_orion_missions{grid-column:1/-1;display:grid;gap:var(--sp-3);min-width:0}
+ #w_c_orion_missions label{display:flex;align-items:center;gap:var(--sp-2);min-height:36px;overflow-wrap:anywhere}
+ #w_c_orion_missions input[type=checkbox]{width:20px;height:20px;flex-shrink:0;margin:0}
  .grille-barre{display:flex;flex-wrap:wrap;gap:var(--sp-2);align-items:center;margin:0 0 var(--sp-3)}
  .grille-barre select{flex:1 1 260px;width:auto;min-width:0;max-width:100%}
  .grille-barre input[type=text]{flex:0 1 190px;width:auto}
@@ -583,7 +586,66 @@ function choixBanque(s, c, valeur){
   w.append(err);
   return w;
 }
+function choixOrion(s, c, v){
+  const id = idc(s,c), w = el('div','champ grille'); w.id = 'w_' + id;
+  const h = el('input'); h.type = 'hidden'; h.id = id; h.value = v;
+  const E = entete(id,c,el('div','lab-titre',c.libelle));
+  const liste = el('div'), etat = el('div','aide'); etat.setAttribute('role','status');
+  const tous = el('input'); tous.type = 'checkbox'; tous.checked = v === '*';
+  const global = el('label'); global.append(tous, ' Toutes les livraisons JcE, y compris les futures');
+  const cases = new Map();
+  function maj(){
+    cases.forEach(i => { i.disabled = tous.checked; });
+    h.value = tous.checked ? '*' : Array.from(cases.values()).filter(i => i.checked).map(i => i.value).join(';');
+    etat.textContent = tous.checked ? 'Toutes les livraisons JcE sont autorisées.' :
+      h.value ? 'Seules les livraisons cochées sont autorisées.' : 'Aucune livraison autorisée. Scans et départs suspendus.';
+    h.dispatchEvent(new Event('input',{bubbles:true}));
+  }
+  function ajouter(nom, coche){
+    nom = nom.trim().replace(/\s+/g,' ');
+    const cle = nom.toLowerCase();
+    if (!nom || nom.includes(';') || nom === '*') return false;
+    if (!cases.has(cle)){
+      const i = el('input'); i.type = 'checkbox'; i.value = nom; i.disabled = tous.checked;
+      const lab = el('label'); lab.append(i,' ' + nom); liste.append(lab);
+      i.onchange = maj; cases.set(cle,i);
+    }
+    if (coche) cases.get(cle).checked = true;
+    return true;
+  }
+  if (!tous.checked) v.split(';').forEach(n => ajouter(n,true));
+  tous.onchange = maj;
+  const lireOffres = el('button','','Lire les livraisons du scanner'); lireOffres.type = 'button';
+  lireOffres.onclick = async () => {
+    lireOffres.disabled = true; etat.textContent = 'Lecture sans nouveau scan…';
+    try {
+      const rep = await fetch('/reglage/orion/livraisons',{method:'POST',headers:{'X-Bogam':'1'},
+        body:new URLSearchParams({origine:$('c_orion_origine').value})});
+      if (!rep.ok) { etat.textContent = await rep.text(); return; }
+      const noms = await rep.json();
+      noms.forEach(n => ajouter(n,false));
+      etat.textContent = !noms.length ? 'Aucune livraison JcE disponible. Aucun scan lancé.' :
+        tous.checked ? 'Décochez « Toutes les livraisons » pour choisir dans la liste.' : 'Cochez les livraisons à autoriser.';
+    } catch (_) { etat.textContent = 'Lecture du scanner impossible.'; }
+    finally { lireOffres.disabled = false; }
+  };
+  const nom = el('input'); nom.type = 'text'; nom.placeholder = 'Nom exact dans le jeu'; nom.maxLength = 150;
+  nom.setAttribute('aria-label','Nom exact de la livraison');
+  const ajout = el('button','','Ajouter à la sélection'); ajout.type = 'button';
+  ajout.onclick = () => {
+    if (!ajouter(nom.value,true)) { etat.textContent = 'Indiquez un seul nom de livraison valide.'; return; }
+    nom.value = ''; tous.checked = false; maj();
+  };
+  nom.onkeydown = e => { if(e.key === 'Enter'){ e.preventDefault(); ajout.click(); } };
+  const err = el('div','err'); err.id = id + '_err'; err.hidden = true;
+  const barre = el('div','grille-barre'); barre.append(nom,ajout);
+  etat.textContent = v ? 'La lecture du scanner ne dépense pas de lithium.' : 'Aucune livraison autorisée. Scans et départs suspendus.';
+  w.append(h,E.ligne,global,liste,lireOffres,barre,etat,err);
+  return w;
+}
+
 function champ(s, c, v, flotte){
+  if (s.cle === 'orion' && c.cle === 'missions') return choixOrion(s,c,v);
   if (s.cle === 'banque' && ['vol_designe','empreinte_vaisseau'].includes(c.cle)) return choixBanque(s,c,v);
   if (c.duree && c.type === 'entier') return dureeChamp(s, c, v);
   if (c.position === 'grille_vaisseaux' && c.type === 'texte') return grille(s, c, v);
@@ -1151,6 +1213,10 @@ function resumeSemaine(txt, cle){
 function resumeGroupe(s, G){
   const champs = G.cles.map(k => s.champs.find(c => c.cle === k)).filter(Boolean);
   const val = c => valeurDe(s, c), plein = c => { const v = String(val(c) === null ? '' : val(c)).trim(); return v !== ''; };
+  if (s.cle === 'orion' && G.cles.includes('missions')){
+    const choix = val(champs[0]);
+    return choix === '*' ? 'Toutes les livraisons JcE' : choix ? choix.split(';').join(', ') : 'Aucune livraison autorisée';
+  }
   const sem = champs.find(c => c.position === 'grille_semaine');
   if (sem) {
     const sw = champs.find(c => c.cle === 'planning_actif');

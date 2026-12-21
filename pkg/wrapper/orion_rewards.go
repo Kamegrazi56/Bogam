@@ -16,6 +16,7 @@ import (
 
 // OrionMission summarizes an activated delivery associated with the selected origin.
 type OrionMission struct {
+	Name       string
 	ID         int64
 	CanSend    bool
 	CanCollect bool
@@ -65,7 +66,7 @@ func parseOrionMissions(body []byte, origin ogame.Coordinate) ([]OrionMission, e
 			return
 		}
 		collect := row.Find("button.collectRewards").Not(":disabled, .disabled, [aria-disabled=true]")
-		missions = append(missions, OrionMission{ID: id, CanSend: canSend, CanCollect: belongsToOrigin && collect.Length() == 1})
+		missions = append(missions, OrionMission{ID: id, Name: orionMissionName(row), CanSend: canSend, CanCollect: belongsToOrigin && collect.Length() == 1})
 	})
 	return missions, nil
 }

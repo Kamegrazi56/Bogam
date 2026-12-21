@@ -498,6 +498,7 @@ func constructionDefenses() []Champ {
 
 func orion() []Champ {
 	return []Champ{
+		{Cle: "missions", Libelle: "Livraisons JcE autorisées", Type: Texte, Defaut: "*", LongMax: 2000, Aide: "Seuls les noms cochés sont autorisés, quel que soit le niveau. Sans sélection, aucun nouveau scan ni départ. Les gains restent récupérables si la tâche est active avec un quota positif."},
 		{Cle: "origine", Libelle: "Planètes de départ", Aide: "Bogam tire au sort une planète parmi celles cochées pour une nouvelle livraison.", Type: Texte, Defaut: "", LongMax: 1000, Position: PosCasesPlanetes},
 		{Cle: "scans_par_jour", Libelle: "Nombre maximal de tirages par jour", Aide: "Un tirage correspond à un scan lancé par Bogam. Compteur remis à zéro à minuit, heure du jeu. 0 = tâche en attente.", Type: Entier, Defaut: 0, Min: &zero},
 	}

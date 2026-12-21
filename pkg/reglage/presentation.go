@@ -81,11 +81,12 @@ func presentationPage() presentation {
 				},
 			},
 			"orion": {
-				Intro:        "Cochez les planètes de départ et choisissez le nombre maximal de tirages par jour.",
+				Intro:        "Choisissez les livraisons JcE, les planètes de départ et le nombre maximal de tirages par jour.",
 				Risque:       "Dépense du lithium et du carburant.",
 				Consequences: "Les récompenses peuvent être retirées entre deux vagues. Le jeu les livre ensuite sur la planète de départ. Le bot n’achète pas d’antimatière.",
 				Groupes: []groupe{
 					{Titre: "Départ", Cles: []string{"origine"}},
+					{Titre: "Missions autorisées", Cles: []string{"missions"}},
 					{Titre: "Scanner", Cles: []string{"scans_par_jour"}},
 				},
 			},

@@ -200,7 +200,7 @@ func orionScanDefaults(body []byte) (string, string, error) {
 }
 
 // ActivateOrionDelivery checks that the result still identifies a PvE delivery before activating it.
-func (b *OGame) ActivateOrionDelivery(celestialID ogame.CelestialID, id, maxRewardCost int64) error {
+func (b *OGame) ActivateOrionDelivery(celestialID ogame.CelestialID, id, maxRewardCost int64, allowed func(string) bool) error {
 	p := b.withPriority(taskRunner.Normal)
 	p.begin("ActivateOrionDelivery")
 	defer p.done()
@@ -213,7 +213,7 @@ func (b *OGame) ActivateOrionDelivery(celestialID ogame.CelestialID, id, maxRewa
 		return err
 	}
 	for _, delivery := range deliveries {
-		if delivery.ID != id || delivery.RewardLithiumCost > maxRewardCost {
+		if delivery.ID != id || delivery.RewardLithiumCost > maxRewardCost || !allowed(delivery.Name) {
 			continue
 		}
 		return b.orionAction(celestialID, "activateMission", url.Values{
@@ -225,7 +225,7 @@ func (b *OGame) ActivateOrionDelivery(celestialID ogame.CelestialID, id, maxRewa
 
 // SendOrionDelivery sends only cargo ships to an activated PvE delivery without a player's fleet.
 // spaceObjectID is the ID from the missions overview, distinct from the scan result ID.
-func (b *OGame) SendOrionDelivery(origin ogame.CelestialID, spaceObjectID int64) (ogame.Fleet, error) {
+func (b *OGame) SendOrionDelivery(origin ogame.CelestialID, spaceObjectID int64, allowed func(string) bool) (ogame.Fleet, error) {
 	if origin < 1 || spaceObjectID < 1 {
 		return ogame.Fleet{}, errors.New("origine ou mission Orion invalide")
 	}
@@ -237,7 +237,11 @@ func (b *OGame) SendOrionDelivery(origin ogame.CelestialID, spaceObjectID int64)
 	if err != nil {
 		return ogame.Fleet{}, err
 	}
-	target, secondsUntilWave, err := orionDeliveryTarget(body, spaceObjectID)
+	var missionName string
+	target, secondsUntilWave, err := orionDeliveryTarget(body, spaceObjectID, func(name string) bool {
+		missionName = name
+		return allowed(name)
+	})
 	if err != nil {
 		return ogame.Fleet{}, err
 	}
@@ -260,6 +264,9 @@ func (b *OGame) SendOrionDelivery(origin ogame.CelestialID, spaceObjectID int64)
 	secondsInFlight, _ := p.flightTime(celestial.GetCoordinate(), target, ogame.HundredPercent, ships, ogame.VisitAnomaly, 0, false)
 	if err := verifyOrionArrival(requestedAt, secondsUntilWave, secondsInFlight); err != nil {
 		return ogame.Fleet{}, err
+	}
+	if !allowed(missionName) {
+		return ogame.Fleet{}, errors.New("autorisation Orion retirée avant le départ")
 	}
 	return b.sendFleet(origin, ships, ogame.HundredPercent,
 		target, ogame.VisitAnomaly, ogame.Resources{}, 0, 0, true, false)
@@ -284,7 +291,18 @@ func verifyOrionFleetOrigin(body []byte, expected ogame.Coordinate) error {
 	return nil
 }
 
-func orionDeliveryTarget(body []byte, spaceObjectID int64) (ogame.Coordinate, int64, error) {
+// Only use the label adjoining the delivery icon, never arbitrary mission text.
+func orionMissionName(row *goquery.Selection) string {
+	icon := row.Find(".titleTypeIcon.delivery")
+	if icon.Length() != 1 {
+		return ""
+	}
+	title := icon.Parent().Clone()
+	title.Find(".titleTypeIcon").Remove()
+	return strings.Join(strings.Fields(title.Text()), " ")
+}
+
+func orionDeliveryTarget(body []byte, spaceObjectID int64, allowed func(string) bool) (ogame.Coordinate, int64, error) {
 	doc, err := goquery.NewDocumentFromReader(bytes.NewReader(body))
 	if err != nil {
 		return ogame.Coordinate{}, 0, err
@@ -292,6 +310,9 @@ func orionDeliveryTarget(body []byte, spaceObjectID int64) (ogame.Coordinate, in
 	mission := doc.Find(fmt.Sprintf(`.anomalyMission.pve[data-space-object-id="%d"]`, spaceObjectID))
 	if mission.Length() != 1 || mission.Find(".titleTypeIcon.delivery").Length() != 1 || mission.Find(".ownFleet").Length() != 0 {
 		return ogame.Coordinate{}, 0, errors.New("livraison JcE indisponible pour l’envoi")
+	}
+	if !allowed(orionMissionName(mission)) {
+		return ogame.Coordinate{}, 0, errors.New("livraison Orion non autorisée ou nom inconnu")
 	}
 	var secondsUntilWave int64
 	mission.Find(".missionCountdown[data-seconds]").Each(func(_ int, timer *goquery.Selection) {
