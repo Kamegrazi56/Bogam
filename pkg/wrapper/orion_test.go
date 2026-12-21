@@ -122,6 +122,26 @@ func TestOrionScanDefaults(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestOrionCargoExactMargin(t *testing.T) {
+	body := []byte(`<div class="anomalyMission" data-space-object-id="1">
+	  <div class="fleetTooltip"><div class="fleetTooltipRow">
+	    <span class="fleetTooltipName">Grand transporteur</span><span class="fleetTooltipCount">2</span>
+	  </div></div>
+	  <div class="fleetTooltip"><div class="fleetTooltipRow">
+	    <span class="fleetTooltipName">Grand transporteur</span><span class="fleetTooltipCount">4</span>
+	  </div></div>
+	  <div class="fleetTooltip"><div class="fleetTooltipRow">
+	    <span class="fleetTooltipName">Grand transporteur</span><span class="fleetTooltipCount">3</span>
+	  </div></div></div>`)
+	required, err := orionCargoRequired(body, 1)
+	require.NoError(t, err)
+	require.EqualValues(t, 110_000, required)
+	available := ogame.ShipsInfos{LargeCargo: 4, SmallCargo: 2}
+	ships, err := orionCargoFleet(required, available)
+	require.NoError(t, err)
+	require.Equal(t, available, ships)
+}
+
 func TestOrionCargoFromLargestWave(t *testing.T) {
 	body := []byte(`<div class="anomalyMission" data-space-object-id="33727706">
 	  <div class="fleetTooltip"><div class="fleetTooltipRow">
@@ -133,13 +153,14 @@ func TestOrionCargoFromLargestWave(t *testing.T) {
 	</div>`)
 	required, err := orionCargoRequired(body, 33727706)
 	require.NoError(t, err)
-	require.EqualValues(t, 13280000, required)
+	require.EqualValues(t, 14_608_000, required)
 	ships, err := orionCargoFleet(required, ogame.ShipsInfos{LargeCargo: 600})
 	require.NoError(t, err)
-	require.EqualValues(t, 532, ships.LargeCargo)
-	ships, err = orionCargoFleet(required, ogame.ShipsInfos{LargeCargo: 500, SmallCargo: 160})
+	require.EqualValues(t, 585, ships.LargeCargo)
+	ships, err = orionCargoFleet(required, ogame.ShipsInfos{LargeCargo: 500, SmallCargo: 422})
 	require.NoError(t, err)
-	require.EqualValues(t, 156, ships.SmallCargo)
-	_, err = orionCargoFleet(required, ogame.ShipsInfos{LargeCargo: 500, SmallCargo: 155})
+	require.EqualValues(t, 500, ships.LargeCargo)
+	require.EqualValues(t, 422, ships.SmallCargo)
+	_, err = orionCargoFleet(required, ogame.ShipsInfos{LargeCargo: 500, SmallCargo: 421})
 	require.Error(t, err)
 }

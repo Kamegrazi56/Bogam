@@ -346,7 +346,7 @@ func (b *OGame) orionAction(celestialID ogame.CelestialID, action string, payloa
 	return nil
 }
 
-// Delivery fleets match the largest wave's base cargo capacity.
+// Delivery fleets need 10% more than the largest wave's base cargo capacity.
 func orionCargoRequired(body []byte, id int64) (int64, error) {
 	doc, err := goquery.NewDocumentFromReader(bytes.NewReader(body))
 	if err != nil {
@@ -380,7 +380,11 @@ func orionCargoRequired(body []byte, id int64) (int64, error) {
 	if largest <= 0 {
 		return 0, errors.New("capacité des vagues Orion introuvable")
 	}
-	return largest, nil
+	margin := (largest-1)/10 + 1
+	if largest > math.MaxInt64-margin {
+		return 0, errors.New("capacité Orion trop élevée avec la marge de 10 %")
+	}
+	return largest + margin, nil
 }
 
 func orionCargoFleet(required int64, available ogame.ShipsInfos) (ogame.ShipsInfos, error) {
