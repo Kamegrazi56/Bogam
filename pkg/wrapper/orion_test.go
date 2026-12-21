@@ -101,14 +101,14 @@ func TestOrionRewardCost(t *testing.T) {
 			<button class="orionCollectConfirm" ` + buttonAttr + `>Accepter</button>
 		</div>`)
 	}
-	cost, err := parseOrionRewardCost(offer("", ""), 33727706)
+	cost, err := parseOrionRewardCost(offer("", ""), 33727706, ogame.Coordinate{})
 	require.NoError(t, err)
 	require.EqualValues(t, 862800, cost)
-	_, err = parseOrionRewardCost(offer("", ""), 123)
+	_, err = parseOrionRewardCost(offer("", ""), 123, ogame.Coordinate{})
 	require.Error(t, err)
-	_, err = parseOrionRewardCost(offer("<div>Antimatière : 51</div>", ""), 33727706)
+	_, err = parseOrionRewardCost(offer("<div>Antimatière : 51</div>", ""), 33727706, ogame.Coordinate{})
 	require.Error(t, err)
-	_, err = parseOrionRewardCost(offer("", "disabled"), 33727706)
+	_, err = parseOrionRewardCost(offer("", "disabled"), 33727706, ogame.Coordinate{})
 	require.Error(t, err)
 }
 

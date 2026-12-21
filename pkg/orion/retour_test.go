@@ -77,3 +77,17 @@ func TestOrionEchecSauvegardeApresEnvoi(t *testing.T) {
 	require.FileExists(t, path)
 	require.Equal(t, []string{"envoi"}, j.actions)
 }
+
+func TestOrionRetraitReponsePerdue(t *testing.T) {
+	dir := t.TempDir()
+	j := &testJeu{missions: []wrapper.OrionMission{{ID: 7, CanSend: true}}}
+	nouveau := func() *Tache { return New(dir, testParam{true}, func() Jeu { return j }, func() bool { return false }) }
+	task := nouveau()
+	require.NoError(t, task.controler())
+	j.missions = []wrapper.OrionMission{{ID: 8, CanCollect: true}, {ID: 7, CanCollect: true}}
+	j.erreurRetrait = errors.New("réponse perdue")
+	require.ErrorIs(t, task.controler(), j.erreurRetrait)
+	require.EqualValues(t, 7, j.retraitID)
+	require.NoError(t, nouveau().controler())
+	require.Equal(t, []string{"envoi", "retrait"}, j.actions)
+}

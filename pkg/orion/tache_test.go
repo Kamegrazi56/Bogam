@@ -29,6 +29,8 @@ type testPlanete struct{ wrapper.Celestial }
 func (testPlanete) GetID() ogame.CelestialID { return 1 }
 
 type testJeu struct {
+	erreurRetrait error
+	retraitID     int64
 	flottes       []ogame.Fleet
 	erreurFlottes error
 	slotsPris     int64
@@ -260,4 +262,18 @@ func TestOrionRetraitPlaneteAvantDepart(t *testing.T) {
 	require.True(t, autorise("Cristal"))
 	param.texte = "1:2:3"
 	require.False(t, autorise("Cristal"))
+}
+
+func (j *testJeu) CollectTrackedOrionDelivery(origin ogame.CelestialID, id int64, before func() error) (bool, error) {
+	for _, m := range j.missions {
+		if m.ID == id && m.CanCollect {
+			if err := before(); err != nil {
+				return false, err
+			}
+			j.retraitID = id
+			j.actions = append(j.actions, "retrait")
+			return j.erreurRetrait == nil, j.erreurRetrait
+		}
+	}
+	return false, nil
 }

@@ -35,6 +35,7 @@ type Jeu interface {
 	ScanOrion(ogame.CelestialID, func() (bool, error)) error
 	ActivateOrionDelivery(ogame.CelestialID, int64, int64, func(string) bool) error
 	SendOrionDelivery(ogame.CelestialID, int64, func(string) bool) (ogame.Fleet, error)
+	CollectTrackedOrionDelivery(ogame.CelestialID, int64, func() error) (bool, error)
 	CollectOrionDelivery(ogame.CelestialID, int64, int64) error
 }
 

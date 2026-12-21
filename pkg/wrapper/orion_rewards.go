@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -74,10 +75,10 @@ func parseOrionMissions(body []byte, origin ogame.Coordinate) ([]OrionMission, e
 	return missions, nil
 }
 
-var orionRewardTotal = regexp.MustCompile(`(?i)(?:co[uû]t total|total cost)\s*:\s*([0-9][0-9., \x{00a0}\x{202f}]*)`)
+var orionRewardTotal = regexp.MustCompile(`(?i)(?:co[uû]t total|total cost)[\s\p{Zs}]*:[\s\p{Zs}]*([0-9][0-9., \x{00a0}\x{202f}]*)`)
 var orionPremiumText = regexp.MustCompile(`(?i)antimati[eè]re|dark matter`)
 
-func parseOrionRewardCost(body []byte, id int64) (int64, error) {
+func parseOrionRewardCost(body []byte, id int64, expected ogame.Coordinate) (int64, error) {
 	doc, err := goquery.NewDocumentFromReader(bytes.NewReader(body))
 	if err != nil {
 		return 0, err
@@ -86,6 +87,13 @@ func parseOrionRewardCost(body []byte, id int64) (int64, error) {
 	button := offer.Find("button.orionCollectConfirm").Not(":disabled, .disabled, [aria-disabled=true]")
 	if offer.Length() != 1 || button.Length() != 1 || orionPremiumText.MatchString(offer.Text()) {
 		return 0, errors.New("devis de récompense Orion indisponible en lithium seul")
+	}
+	if expected.Galaxy > 0 {
+		coords := offer.Find(".planetCoods")
+		got, err := ogame.ParseCoord(strings.TrimSpace(coords.Text()))
+		if coords.Length() != 1 || err != nil || !got.Equal(expected) {
+			return 0, errors.New("destination de la récompense Orion différente du départ enregistré")
+		}
 	}
 	match := orionRewardTotal.FindStringSubmatch(offer.Text())
 	if match == nil {
@@ -118,13 +126,13 @@ func (b *OGame) CollectOrionDelivery(origin ogame.CelestialID, id, maxLithium in
 	}
 	for _, mission := range missions {
 		if mission.ID == id && mission.CanCollect {
-			return b.collectOrionReward(origin, id, maxLithium, token)
+			return b.collectOrionReward(origin, id, maxLithium, token, nil)
 		}
 	}
 	return errors.New("aucune récompense disponible pour cette livraison JcE")
 }
 
-func (b *OGame) collectOrionReward(origin ogame.CelestialID, id, maxLithium int64, token string) error {
+func (b *OGame) collectOrionReward(origin ogame.CelestialID, id, maxLithium int64, token string, beforeSubmit func() error) error {
 	idText := strconv.FormatInt(id, 10)
 	body, err := b.getPageContent(url.Values{
 		"page": {"componentOnly"}, "component": {"orion"}, "action": {"fetchCollectRewardsOverlay"},
@@ -133,12 +141,97 @@ func (b *OGame) collectOrionReward(origin ogame.CelestialID, id, maxLithium int6
 	if err != nil {
 		return err
 	}
-	cost, err := parseOrionRewardCost(body, id)
+	var expected ogame.Coordinate
+	if beforeSubmit != nil {
+		planet, err := b.getCachedCelestial(origin)
+		if err != nil || planet == nil {
+			return errors.New("planète Orion inconnue")
+		}
+		expected = planet.GetCoordinate()
+	}
+	cost, err := parseOrionRewardCost(body, id, expected)
 	if err != nil {
 		return err
 	}
 	if cost > maxLithium {
 		return errors.New("le coût du retrait Orion dépasse le plafond")
 	}
+	if beforeSubmit != nil {
+		if err := beforeSubmit(); err != nil {
+			return err
+		}
+	}
 	return b.orionAction(origin, "collectRewards", url.Values{"spaceObjectId": {idText}, "token": {token}})
+}
+
+// CollectTrackedOrionDelivery checks the completed card and quote in one operation.
+// Only a persisted PvE delivery can identify a card without route or type icon.
+func (b *OGame) CollectTrackedOrionDelivery(origin ogame.CelestialID, id int64, beforeSubmit func() error) (bool, error) {
+	if origin < 1 || id < 1 || beforeSubmit == nil {
+		return false, errors.New("suivi de livraison Orion incomplet")
+	}
+	p := b.withPriority(taskRunner.Normal)
+	p.begin("CollectTrackedOrionDelivery")
+	defer p.done()
+	body, token, err := b.orionTab(origin, "missions", "fetchMissions")
+	if err != nil {
+		return false, err
+	}
+	planet, err := b.getCachedCelestial(origin)
+	if err != nil || planet == nil || !planet.GetCoordinate().IsPlanet() || b.cache.planetID != origin {
+		return false, errors.New("planète différente du départ Orion enregistré")
+	}
+	limit, ready, err := trackedOrionReward(body, planet.GetCoordinate(), id)
+	if err != nil || !ready {
+		return false, err
+	}
+	if err = b.collectOrionReward(origin, id, limit, token, beforeSubmit); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+var orionCardCost = regexp.MustCompile(`(?i)(?:co[uû]t en lithium|lithium cost)[\s\p{Zs}]*:[\s\p{Zs}]*([0-9][0-9., \x{00a0}\x{202f}]*)$`)
+
+func trackedOrionReward(body []byte, origin ogame.Coordinate, id int64) (int64, bool, error) {
+	doc, err := goquery.NewDocumentFromReader(bytes.NewReader(body))
+	if err != nil {
+		return 0, false, err
+	}
+	root := doc.Find("#orionMission")
+	if root.Length() != 1 {
+		return 0, false, errors.New("aperçu Orion introuvable")
+	}
+	row := root.Find(fmt.Sprintf(`.anomalyMission[data-space-object-id="%d"]`, id))
+	if row.Length() == 0 {
+		return 0, false, nil
+	}
+	if row.Length() != 1 || !row.Is(".pve") || row.Is(".pvp") {
+		return 0, false, errors.New("mission Orion ambiguë ou hors JcE")
+	}
+	if row.Find("button.collectRewards").Not(":disabled, .disabled, [aria-disabled=true]").Length() != 1 {
+		return 0, false, nil
+	}
+	icons := row.Find(".titleTypeIcon")
+	if icons.Length() != 0 && (icons.Length() != 1 || !icons.Is(".delivery")) {
+		return 0, false, errors.New("type de livraison Orion incohérent")
+	}
+	coords := row.Find(".missionRouteLabels .nodeCoords")
+	if coords.Length() > 0 {
+		got, err := ogame.ParseCoord(strings.TrimSpace(coords.First().Text()))
+		if err != nil || !got.Equal(origin) {
+			return 0, false, errors.New("origine de la récompense Orion incohérente")
+		}
+	}
+	completed := row.Find(".missionCompleted")
+	if completed.Length() == 0 && icons.Length() == 1 && coords.Length() > 0 {
+		return math.MaxInt64, true, nil
+	}
+	cost := completed.Find(".missionCompletedCost")
+	match := orionCardCost.FindStringSubmatch(strings.TrimSpace(cost.Text()))
+	if completed.Length() != 1 || cost.Length() != 1 || match == nil || !orionLithiumAmount.MatchString(match[1]) || orionPremiumText.MatchString(row.Text()) {
+		return 0, false, errors.New("coût de la livraison Orion terminée illisible")
+	}
+	amount, err := strconv.ParseInt(strings.NewReplacer(".", "", ",", "", " ", "", "\u00a0", "", "\u202f", "").Replace(match[1]), 10, 64)
+	return amount, err == nil, err
 }

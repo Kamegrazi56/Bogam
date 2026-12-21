@@ -1,0 +1,87 @@
+package wrapper
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/alaingilbert/ogame/pkg/ogame"
+	"github.com/stretchr/testify/require"
+)
+
+const completedCard = `<div class="anomalyMission pve" data-space-object-id="123">
+<div class="missionCompleted"><div class="missionCompletedRewards">Cristal 2.780.276</div>
+<p class="missionCompletedCost">Cout en lithium&nbsp;: 708.358</p>
+<button class="collectRewards">Récupérer les récompenses</button></div></div>`
+
+func TestOrionCompletedCard(t *testing.T) {
+	origin := ogame.NewPlanetCoordinate(5, 50, 14)
+	wrap := func(card string) []byte { return []byte(`<div id="orionMission">` + card + `</div>`) }
+	generic, err := parseOrionMissions(wrap(completedCard), origin)
+	require.NoError(t, err)
+	require.Empty(t, generic)
+	limit, ready, err := trackedOrionReward(wrap(completedCard), origin, 123)
+	require.NoError(t, err)
+	require.True(t, ready)
+	require.EqualValues(t, 708358, limit)
+	for _, card := range []string{
+		strings.Replace(completedCard, "123", "124", 1),
+		strings.Replace(completedCard, "pve", "pvp", 1),
+		strings.Replace(completedCard, "<button", "<button disabled", 1),
+		strings.Replace(completedCard, "708.358", "708K", 1),
+		completedCard + completedCard,
+		strings.Replace(completedCard, "<p", `<span class="titleTypeIcon combat"></span><p`, 1),
+	} {
+		_, ready, _ := trackedOrionReward(wrap(card), origin, 123)
+		require.False(t, ready)
+	}
+}
+
+func TestOrionTrackedRewardHTTP(t *testing.T) {
+	for _, tc := range []struct {
+		name, planet, destination, cost string
+		ok                              bool
+	}{
+		{"exact", "1", "5:50:14", "708.358", true},
+		{"wrong page", "2", "5:50:14", "708.358", false},
+		{"wrong destination", "1", "5:50:13", "708.358", false},
+		{"higher cost", "1", "5:50:14", "708.359", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var posts atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Query().Get("action") {
+				case "fetchMissions":
+					json.NewEncoder(w).Encode(map[string]any{"content": map[string]string{"orion": `<div id="orionMission">` + completedCard + `</div>`}, "newAjaxToken": fmt.Sprint(2)})
+				case "fetchCollectRewardsOverlay":
+					fmt.Fprintf(w, `<div class="orionCollectRewards" data-space-object-id="123"><a class="planetCoods">[%s]</a><span class="collectTotal">Cout total&nbsp;: %s</span><button class="orionCollectConfirm">Accepter</button></div>`, tc.destination, tc.cost)
+				case "collectRewards":
+					posts.Add(1)
+					if r.Method != "POST" || r.FormValue("spaceObjectId") != "123" || r.FormValue("cp") != "1" {
+						t.Error("wrong reward request")
+					}
+					fmt.Fprint(w, `{"status":"success"}`)
+				default:
+					fmt.Fprintf(w, `<html><head><meta name="ogame-session" content="test"/><meta name="ogame-planet-id" content="%s"/></head><body id="orion"><a href="?page=logout">Logout</a><div class="smallplanet" id="planet-1"><a class="planetlink" title="Test [5:50:14]12000km (10/200) 0°C à 40°C"></a></div><script>var token = %q;</script></body></html>`, tc.planet, fmt.Sprintf("%032x", 1))
+				}
+			}))
+			defer srv.Close()
+			bot := newTestBotForHTTP(t, srv.URL)
+			attempts := 0
+			ok, err := bot.CollectTrackedOrionDelivery(1, 123, func() error { attempts++; return nil })
+			if tc.ok {
+				require.NoError(t, err)
+				require.Equal(t, 1, attempts)
+			} else {
+				require.Error(t, err)
+				require.Zero(t, attempts)
+			}
+			require.Equal(t, tc.ok, ok)
+			require.EqualValues(t, attempts, posts.Load())
+		})
+	}
+}

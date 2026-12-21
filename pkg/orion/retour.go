@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"math"
 	"os"
 	"time"
 
@@ -14,11 +13,12 @@ import (
 
 // Le retrait fait disparaître la mission Orion avant la fin du vol.
 type suiviRetour struct {
-	Depart  ogame.CelestialID
-	Mission int64
-	Flotte  ogame.FleetID
-	Prevu   time.Time
-	Retire  bool
+	Depart       ogame.CelestialID
+	Mission      int64
+	Flotte       ogame.FleetID
+	Prevu        time.Time
+	RetraitTente bool
+	Retire       bool
 }
 
 func heureRetour(f ogame.Fleet, now time.Time) time.Time {
@@ -64,19 +64,24 @@ func (t *Tache) lireRetour() (*suiviRetour, error) {
 
 func (t *Tache) controlerRetour(jeu Jeu, s suiviRetour, now time.Time) error {
 	t.departEnCours = s.Depart
-	if !s.Retire && choisirPlanete(jeu, t.param.Texte(Section, "origine"), s.Depart) == s.Depart {
-		missions, err := jeu.GetOrionMissions(s.Depart)
+	if !s.Retire && !s.RetraitTente && choisirPlanete(jeu, t.param.Texte(Section, "origine"), s.Depart) == s.Depart {
+		retire, err := jeu.CollectTrackedOrionDelivery(s.Depart, s.Mission, func() error {
+			if !t.peutAgir() || choisirPlanete(jeu, t.param.Texte(Section, "origine"), s.Depart) != s.Depart {
+				return errors.New("départ Orion désactivé avant retrait")
+			}
+			// Mémoriser la tentative avant l'envoi pour éviter un double débit après une réponse perdue.
+			s.RetraitTente = true
+			if err := sauverJSON(t.retourPath, s); err != nil {
+				return fmt.Errorf("retrait Orion suspendu avant envoi : %w", err)
+			}
+			return nil
+		})
 		if err != nil {
 			return err
 		}
-		for _, m := range missions {
-			if m.ID == s.Mission && m.CanCollect && t.peutAgir() {
-				if err := jeu.CollectOrionDelivery(s.Depart, s.Mission, math.MaxInt64); err != nil {
-					return err
-				}
-				s.Retire = true
-				return t.enregistrerRetour(s)
-			}
+		if retire {
+			s.Retire = true
+			return t.enregistrerRetour(s)
 		}
 	}
 	flottes, slots, err := jeu.GetFleets()
