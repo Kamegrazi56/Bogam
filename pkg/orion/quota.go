@@ -44,21 +44,23 @@ func reserveScan(path string, now time.Time, limit int) (bool, error) {
 	}
 
 	quota.Count++
-	f, err := os.CreateTemp(filepath.Dir(path), ".orion-scans-*")
+	err = sauverJSON(path, quota)
+	return err == nil, err
+}
+
+func sauverJSON(path string, value any) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".orion-*")
 	if err != nil {
-		return false, err
+		return err
 	}
 	defer os.Remove(f.Name())
-	err = json.NewEncoder(f).Encode(quota)
+	err = json.NewEncoder(f).Encode(value)
 	if err == nil {
 		err = f.Sync()
 	}
 	closeErr := f.Close()
 	if err := errors.Join(err, closeErr); err != nil {
-		return false, err
+		return err
 	}
-	if err := os.Rename(f.Name(), path); err != nil {
-		return false, err
-	}
-	return true, nil
+	return os.Rename(f.Name(), path)
 }

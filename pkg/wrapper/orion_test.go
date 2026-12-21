@@ -3,6 +3,7 @@ package wrapper
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"testing"
 	"time"
 
@@ -29,7 +30,7 @@ func TestOrionDeliveryTarget(t *testing.T) {
 	target, secondsUntilWave, err := orionDeliveryTarget(html("pve", ""), 123, func(string) bool { return true })
 	require.NoError(t, err)
 	require.Equal(t, ogame.Coordinate{Galaxy: 2, System: 255, Position: 11, Type: ogame.AnomalyType}, target)
-	require.EqualValues(t, 4476, secondsUntilWave)
+	require.EqualValues(t, 4476, secondsUntilWave.first)
 	_, _, err = orionDeliveryTarget(html("pvp", ""), 123, func(string) bool { return true })
 	require.Error(t, err)
 	_, _, err = orionDeliveryTarget(html("pve", `<span class="ownFleet"></span>`), 123, func(string) bool { return true })
@@ -137,7 +138,7 @@ func TestOrionCargoExactMargin(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, 110_000, required)
 	available := ogame.ShipsInfos{LargeCargo: 4, SmallCargo: 2}
-	ships, err := orionCargoFleet(required, available)
+	ships, err := orionCargoFleet(required, available, 25000, 5000)
 	require.NoError(t, err)
 	require.Equal(t, available, ships)
 }
@@ -154,14 +155,14 @@ func TestOrionCargoFromLargestWave(t *testing.T) {
 	required, err := orionCargoRequired(body, 33727706)
 	require.NoError(t, err)
 	require.EqualValues(t, 14_608_000, required)
-	ships, err := orionCargoFleet(required, ogame.ShipsInfos{LargeCargo: 600})
+	ships, err := orionCargoFleet(required, ogame.ShipsInfos{LargeCargo: 600}, 25000, 5000)
 	require.NoError(t, err)
 	require.EqualValues(t, 585, ships.LargeCargo)
-	ships, err = orionCargoFleet(required, ogame.ShipsInfos{LargeCargo: 500, SmallCargo: 422})
+	ships, err = orionCargoFleet(required, ogame.ShipsInfos{LargeCargo: 500, SmallCargo: 422}, 25000, 5000)
 	require.NoError(t, err)
 	require.EqualValues(t, 500, ships.LargeCargo)
 	require.EqualValues(t, 422, ships.SmallCargo)
-	_, err = orionCargoFleet(required, ogame.ShipsInfos{LargeCargo: 500, SmallCargo: 421})
+	_, err = orionCargoFleet(required, ogame.ShipsInfos{LargeCargo: 500, SmallCargo: 421}, 25000, 5000)
 	require.Error(t, err)
 }
 
@@ -191,4 +192,50 @@ func TestOrionCatalogueSecteurs(t *testing.T) {
 	got, err := parseOrionOffers(body)
 	require.NoError(t, err)
 	require.Equal(t, []OrionOffer{{"Sauvetage", "combats_jce"}, {"Sauvetage", "combats_jcj"}, {"Livraison : métal", "livraisons_jce"}, {"Nébuleuse mystérieuse", "livraisons_jcj"}}, got)
+}
+
+func TestOrionLivraisonCristal(t *testing.T) {
+	offers, err := parseOrionDeliveries([]byte(`<div id="scanner"><div class="scannerResultCard">
+ <div class="scannerResultTitle"><span class="scannerResultName">Livraison cristal</span><span class="scannerResultTypeIcon pve"></span></div>
+ <div class="scannerResultRow"><span class="cell">529</span><span class="cell"><a>[5:45:5]</a><span class="titleTypeIcon delivery"></span></span><span title="708.358"><lithium-icon></lithium-icon></span></div>
+ <div class="scannerResultRewards"><div class="rewardLine"><resource-icon class="crystal"></resource-icon><span class="rewardAmount">≈2.780.276</span></div></div>
+ <button class="discoverButton" onclick="scanner.discoverAnomaly(this, 177020)"></button></div></div>`))
+	require.NoError(t, err)
+	require.Len(t, offers, 1)
+	offer := offers[0]
+	require.EqualValues(t, 2780276, offer.EstimatedCargo)
+	require.EqualValues(t, 708358, offer.RewardLithiumCost)
+	require.Equal(t, ogame.Coordinate{Galaxy: 5, System: 45, Position: 5, Type: ogame.AnomalyType}, offer.Target)
+	page := parseFleetDispatchPage([]byte(`<script>var currentPlanet={"galaxy":5,"system":50,"position":14,"type":1};
+ var shipsData={"203":{"id":203,"baseCargoCapacity":111211,"fuelConsumption":25,"speed":44989}};</script>`))
+	page.Resources.Deuterium = 100000
+	server := ServerData{Galaxies: 9, Systems: 499, SpeedFleetWar: 3, SpeedFleetPeaceful: 1}
+	ships := ogame.ShipsInfos{LargeCargo: 200}
+	plan, err := planOrionFleet(page, ships, offer.Target, 11682000, orionWaves{2200, 2200}, server)
+	require.NoError(t, err)
+	require.EqualValues(t, 106, plan.ships.LargeCargo)
+	require.EqualValues(t, 1, plan.hours)
+	require.EqualValues(t, 983, plan.duration)
+	plan, err = planOrionFleet(page, ships, offer.Target, 111211, orionWaves{2200, 5000}, server)
+	require.NoError(t, err)
+	require.EqualValues(t, 2, plan.ships.LargeCargo)
+	require.EqualValues(t, 2, plan.hours)
+	_, err = planOrionFleet(page, ships, offer.Target, 11682000, orionWaves{900, 2200}, server)
+	require.ErrorIs(t, err, ErrOrionDeparture)
+	page.Resources.Deuterium = 0
+	_, err = planOrionFleet(page, ships, offer.Target, 11682000, orionWaves{2200, 2200}, server)
+	require.ErrorIs(t, err, ErrOrionDeparture)
+}
+
+func TestOrionStationnement(t *testing.T) {
+	var check CheckTargetResponse
+	require.NoError(t, json.Unmarshal([]byte(`{"orders":{"14":true},"anomalyMaxHoldingTime":1}`), &check))
+	data := url.Values{}
+	require.NoError(t, setOrionHoldingTime(data, check, 0))
+	require.Equal(t, "1", data.Get("holdingtime"))
+	require.Error(t, setOrionHoldingTime(data, check, 2))
+	check.AnomalyMaxHoldingTime = 4
+	require.Error(t, setOrionHoldingTime(data, check, 3))
+	check.Orders.Num14 = false
+	require.Error(t, setOrionHoldingTime(data, check, 1))
 }

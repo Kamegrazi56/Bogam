@@ -1664,13 +1664,17 @@ func (b *OGame) getLastFleetFor(origin, destination ogame.Coordinate, mission og
 
 func getLastFleetFor(fleets []ogame.Fleet, origin, destination ogame.Coordinate, mission ogame.MissionID) (maxV ogame.Fleet, err error) {
 	if len(fleets) > 0 {
-		for i, fleet := range fleets {
+		for _, fleet := range fleets {
+			// Movement can label an anomaly as a planet. Only mission 14 disambiguates it.
+			if fleet.Mission == ogame.VisitAnomaly && destination.Type == ogame.AnomalyType && fleet.Destination.IsPlanet() {
+				fleet.Destination.Type = ogame.AnomalyType
+			}
 			if fleet.ID > maxV.ID &&
 				fleet.Origin.Equal(origin) &&
 				fleet.Destination.Equal(destination) &&
 				fleet.Mission == mission &&
 				!fleet.ReturnFlight {
-				maxV = fleets[i]
+				maxV = fleet
 			}
 		}
 		if maxV.ID > 0 {
@@ -3383,8 +3387,9 @@ func (b *OGame) sendIPM(planetID ogame.PlanetID, coord ogame.Coordinate, nbr int
 
 // CheckTargetResponse ...
 type CheckTargetResponse struct {
-	Status string `json:"status"`
-	Orders struct {
+	AnomalyMaxHoldingTime int64  `json:"anomalyMaxHoldingTime"`
+	Status                string `json:"status"`
+	Orders                struct {
 		Num1  bool `json:"1"`
 		Num2  bool `json:"2"`
 		Num3  bool `json:"3"`
@@ -3394,6 +3399,7 @@ type CheckTargetResponse struct {
 		Num7  bool `json:"7"`
 		Num8  bool `json:"8"`
 		Num9  bool `json:"9"`
+		Num14 bool `json:"14"`
 		Num15 bool `json:"15"`
 	} `json:"orders"`
 	TargetInhabited           bool   `json:"targetInhabited"`
@@ -3447,6 +3453,11 @@ func (b *OGame) checkTarget(ships ogame.ShipsInfos, where ogame.Coordinate, opts
 
 func (b *OGame) sendFleet(celestialID ogame.CelestialID, ships ogame.ShipsInfos, speed ogame.Speed, where ogame.Coordinate,
 	mission ogame.MissionID, resources ogame.Resources, holdingTime, unionID int64, ensure, allResources bool) (ogame.Fleet, error) {
+	return b.sendFleetChecked(celestialID, ships, speed, where, mission, resources, holdingTime, unionID, ensure, allResources, nil)
+}
+
+func (b *OGame) sendFleetChecked(celestialID ogame.CelestialID, ships ogame.ShipsInfos, speed ogame.Speed, where ogame.Coordinate,
+	mission ogame.MissionID, resources ogame.Resources, holdingTime, unionID int64, ensure, allResources bool, beforeSend func() error) (ogame.Fleet, error) {
 	zeroFleet := ogame.MakeFleet()
 
 	// Get existing fleet, so we can ensure new fleet ID is greater
@@ -3667,6 +3678,11 @@ func (b *OGame) sendFleet(celestialID ogame.CelestialID, ships ogame.ShipsInfos,
 		}
 	}
 
+	if mission == ogame.VisitAnomaly {
+		if err := setOrionHoldingTime(payload, checkRes, holdingTime); err != nil {
+			return zeroFleet, err
+		}
+	}
 	// Page 3 : select coord, mission, speed
 	payload.Set("token", checkRes.NewAjaxToken)
 	payload.Set("speed", utils.FI64(int64(speed)))
@@ -3694,6 +3710,11 @@ func (b *OGame) sendFleet(celestialID ogame.CelestialID, ships ogame.ShipsInfos,
 	if mission == ogame.VisitAnomaly {
 		sendQuery.Set("cp", utils.FI64(celestialID))
 		sendOptions = append(sendOptions, SkipRetry)
+	}
+	if beforeSend != nil {
+		if err := beforeSend(); err != nil {
+			return zeroFleet, err
+		}
 	}
 	res, err := b.postPageContent(sendQuery, payload, sendOptions...)
 	if err != nil {

@@ -14,8 +14,10 @@ import (
 	"github.com/alaingilbert/ogame/pkg/taskRunner"
 )
 
-// OrionMission summarizes an activated delivery associated with the selected origin.
+// OrionMission keeps the actual departure even when viewed from another planet.
 type OrionMission struct {
+	Origin     ogame.Coordinate
+	Target     ogame.Coordinate
 	Name       string
 	ID         int64
 	CanSend    bool
@@ -62,11 +64,12 @@ func parseOrionMissions(body []byte, origin ogame.Coordinate) ([]OrionMission, e
 		send := row.Find("button.primaryAction").Not(":disabled, .disabled, [aria-disabled=true]")
 		canSend := row.Find(".ownFleet").Length() == 0 &&
 			orionFleetLink.MatchString(strings.TrimSpace(send.AttrOr("onclick", "")))
-		if !belongsToOrigin && !canSend {
-			return
-		}
 		collect := row.Find("button.collectRewards").Not(":disabled, .disabled, [aria-disabled=true]")
-		missions = append(missions, OrionMission{ID: id, Name: orionMissionName(row), CanSend: canSend, CanCollect: belongsToOrigin && collect.Length() == 1})
+		var target ogame.Coordinate
+		if canSend {
+			target, _, _ = orionDeliveryTarget(body, id, func(string) bool { return true })
+		}
+		missions = append(missions, OrionMission{Origin: got, Target: target, ID: id, Name: orionMissionName(row), CanSend: canSend, CanCollect: belongsToOrigin && collect.Length() == 1})
 	})
 	return missions, nil
 }

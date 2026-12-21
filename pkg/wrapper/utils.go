@@ -7,7 +7,7 @@ import (
 
 // GetFleetSpeedForMission ...
 func GetFleetSpeedForMission(serverData ServerData, missionID ogame.MissionID) int64 {
-	if missionID == ogame.Attack ||
+	if missionID == ogame.VisitAnomaly || missionID == ogame.Attack ||
 		missionID == ogame.GroupedAttack ||
 		missionID == ogame.Destroy ||
 		missionID == ogame.MissileAttack ||

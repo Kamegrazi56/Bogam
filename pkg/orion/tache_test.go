@@ -29,10 +29,13 @@ type testPlanete struct{ wrapper.Celestial }
 func (testPlanete) GetID() ogame.CelestialID { return 1 }
 
 type testJeu struct {
-	activated  int64
-	actions    []string
-	missions   []wrapper.OrionMission
-	livraisons []wrapper.OrionDelivery
+	flottes       []ogame.Fleet
+	erreurFlottes error
+	slotsPris     int64
+	activated     int64
+	actions       []string
+	missions      []wrapper.OrionMission
+	livraisons    []wrapper.OrionDelivery
 }
 
 func (j *testJeu) GetCachedCelestial(wrapper.IntoCelestial) (wrapper.Celestial, error) {
@@ -63,7 +66,12 @@ func (j *testJeu) ActivateOrionDelivery(_ ogame.CelestialID, id int64, _ int64, 
 }
 func (j *testJeu) SendOrionDelivery(ogame.CelestialID, int64, func(string) bool) (ogame.Fleet, error) {
 	j.actions = append(j.actions, "envoi")
-	return ogame.Fleet{}, nil
+	f := ogame.Fleet{ID: 99, Mission: ogame.VisitAnomaly, BackTime: time.Now().Add(time.Hour)}
+	j.flottes = []ogame.Fleet{f}
+	return f, nil
+}
+func (j *testJeu) GetFleets(...wrapper.Option) ([]ogame.Fleet, ogame.Slots, error) {
+	return j.flottes, ogame.Slots{Total: 10, InUse: j.slotsPris}, j.erreurFlottes
 }
 func (j *testJeu) CollectOrionDelivery(ogame.CelestialID, int64, int64) error {
 	j.actions = append(j.actions, "retrait")
@@ -205,4 +213,51 @@ func TestOrionCatalogueSansScan(t *testing.T) {
 	require.Equal(t, 200, w.Code)
 	require.JSONEq(t, `[{"nom":"Sauvetage","groupe":"combats_jce"}]`, w.Body.String())
 	require.Empty(t, j.actions)
+}
+
+func (*testJeu) Distance(a, b ogame.Coordinate) int64 {
+	return wrapper.Distance(a, b, 9, 499, 0, false, false)
+}
+func (*testJeu) CheckOrionDeparture(ogame.CelestialID, wrapper.OrionDelivery) error { return nil }
+
+func TestOrionPrioriteDistance(t *testing.T) {
+	j := &testSelectionJeu{}
+	task := New(t.TempDir(), testSelection{texte: "1:2:3;1:4:3"}, func() Jeu { return j }, func() bool { return false })
+	var essais []ogame.CelestialID
+	cible := ogame.NewPlanetCoordinate(1, 5, 3)
+	err := task.avecDepart(j, cible, func(id ogame.CelestialID) error {
+		essais = append(essais, id)
+		if id == 4 {
+			return wrapper.ErrOrionDeparture
+		}
+		return nil
+	})
+	require.NoError(t, err)
+	require.Equal(t, []ogame.CelestialID{4, 2}, essais)
+	require.EqualValues(t, 2, task.departEnCours)
+	essais = nil
+	require.Error(t, task.avecDepart(j, cible, func(id ogame.CelestialID) error { essais = append(essais, id); return ogame.ErrAllSlotsInUse }))
+	require.Equal(t, []ogame.CelestialID{4}, essais)
+}
+
+func TestOrionRepriseDepuisAutrePlanete(t *testing.T) {
+	j := &testSelectionJeu{}
+	j.missions = []wrapper.OrionMission{{ID: 7, Origin: ogame.NewPlanetCoordinate(1, 4, 3)}}
+	task := New(t.TempDir(), testSelection{testParam{true}, "1:2:3;1:4:3"}, func() Jeu { return j }, func() bool { return false })
+	require.NoError(t, task.controler())
+	require.EqualValues(t, 4, task.departEnCours)
+	require.Empty(t, j.actions)
+	j.missions[0].CanCollect = true
+	require.NoError(t, task.controler())
+	require.Equal(t, []string{"retrait"}, j.actions)
+}
+
+func TestOrionRetraitPlaneteAvantDepart(t *testing.T) {
+	j := &testSelectionJeu{}
+	param := testSelection{testParam{true}, "1:2:3;1:4:3"}
+	task := New(t.TempDir(), &param, func() Jeu { return j }, func() bool { return false })
+	autorise := task.autorisationDepart(j, 4)
+	require.True(t, autorise("Cristal"))
+	param.texte = "1:2:3"
+	require.False(t, autorise("Cristal"))
 }

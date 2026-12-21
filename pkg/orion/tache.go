@@ -1,10 +1,11 @@
 package orion
 
 import (
+	"errors"
 	"log"
 	"math"
-	"math/rand"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -23,6 +24,9 @@ type Parametres interface {
 }
 
 type Jeu interface {
+	GetFleets(...wrapper.Option) ([]ogame.Fleet, ogame.Slots, error)
+	Distance(ogame.Coordinate, ogame.Coordinate) int64
+	CheckOrionDeparture(ogame.CelestialID, wrapper.OrionDelivery) error
 	GetCachedCelestial(wrapper.IntoCelestial) (wrapper.Celestial, error)
 	GetOrionMissions(ogame.CelestialID) ([]wrapper.OrionMission, error)
 	GetOrionOffers(ogame.CelestialID) ([]wrapper.OrionOffer, error)
@@ -35,17 +39,24 @@ type Jeu interface {
 }
 
 type Tache struct {
-	Suivi         passage.Suivi
-	param         Parametres
-	jeu           func() Jeu
-	auRepos       func() bool
-	prochainScan  time.Time
-	departEnCours ogame.CelestialID
-	quotaPath     string
+	Suivi          passage.Suivi
+	param          Parametres
+	jeu            func() Jeu
+	auRepos        func() bool
+	prochainScan   time.Time
+	departEnCours  ogame.CelestialID
+	quotaPath      string
+	retourPath     string
+	retourNonSauve *suiviRetour
+	absence        ogame.FleetID
 }
 
 func New(dataDir string, param Parametres, jeu func() Jeu, auRepos func() bool) *Tache {
-	return &Tache{param: param, jeu: jeu, auRepos: auRepos, quotaPath: filepath.Join(dataDir, "orion-scans.json")}
+	return &Tache{
+		param: param, jeu: jeu, auRepos: auRepos,
+		quotaPath:  filepath.Join(dataDir, "orion-scans.json"),
+		retourPath: filepath.Join(dataDir, "orion-retour.json"),
+	}
 }
 
 func (t *Tache) Lancer(done, manuel <-chan struct{}) {
@@ -72,6 +83,13 @@ func (t *Tache) controlerPassage(force bool) error {
 	}
 	t.Suivi.Debut()
 	echeance = &t.prochainScan
+	suivi, err := t.lireRetour()
+	if err != nil {
+		return err
+	}
+	if suivi != nil {
+		return t.controlerRetour(jeu, *suivi, time.Now())
+	}
 	id := t.choisirDepart(jeu)
 	if id == 0 {
 		return nil
@@ -85,11 +103,27 @@ func (t *Tache) controlerPassage(force bool) error {
 			return jeu.CollectOrionDelivery(id, mission.ID, math.MaxInt64)
 		}
 	}
+	// After a restart the first selected planet may differ from the actual origin.
+	for _, mission := range missions {
+		if !mission.CanSend {
+			for _, p := range planetes(jeu, t.param.Texte(Section, "origine")) {
+				if p.coord.Equal(mission.Origin) {
+					t.departEnCours = p.id
+					break
+				}
+			}
+			return nil
+		}
+	}
 	for _, mission := range missions {
 		if mission.CanSend && t.autoriseLivraisonJcE(mission.Name) {
-			t.departEnCours = id
-			_, err := jeu.SendOrionDelivery(id, mission.ID, t.autoriseLivraisonJcE)
-			return err
+			return t.avecDepart(jeu, mission.Target, func(depart ogame.CelestialID) error {
+				flotte, err := jeu.SendOrionDelivery(depart, mission.ID, t.autorisationDepart(jeu, depart))
+				if err != nil {
+					return err
+				}
+				return t.enregistrerRetour(suiviRetour{Depart: depart, Mission: mission.ID, Flotte: flotte.ID, Prevu: heureRetour(flotte, time.Now())})
+			})
 		}
 	}
 	if !t.selectionActive() {
@@ -109,11 +143,12 @@ func (t *Tache) controlerPassage(force bool) error {
 	}
 	for _, livraison := range livraisons {
 		if t.autoriseLivraisonJcE(livraison.Name) {
-			if err := jeu.ActivateOrionDelivery(id, livraison.ID, math.MaxInt64, t.autoriseLivraisonJcE); err != nil {
-				return err
-			}
-			t.departEnCours = id
-			return nil
+			return t.avecDepart(jeu, livraison.Target, func(depart ogame.CelestialID) error {
+				if err := jeu.CheckOrionDeparture(depart, livraison); err != nil {
+					return err
+				}
+				return jeu.ActivateOrionDelivery(depart, livraison.ID, livraison.RewardLithiumCost, t.autorisationDepart(jeu, depart))
+			})
 		}
 	}
 	if (!force && time.Now().Before(t.prochainScan)) || !t.peutAgir() {
@@ -146,7 +181,51 @@ func (t *Tache) choisirDepart(jeu Jeu) ogame.CelestialID {
 }
 
 func choisirPlanete(jeu Jeu, origine string, enCours ogame.CelestialID) ogame.CelestialID {
-	var ids []ogame.CelestialID
+	planets := planetes(jeu, origine)
+	for _, p := range planets {
+		if p.id == enCours {
+			return enCours
+		}
+	}
+	if len(planets) == 0 {
+		return 0
+	}
+	return planets[0].id
+}
+
+type planete struct {
+	id    ogame.CelestialID
+	coord ogame.Coordinate
+}
+
+func (t *Tache) autorisationDepart(jeu Jeu, id ogame.CelestialID) func(string) bool {
+	return func(nom string) bool {
+		return t.autoriseLivraisonJcE(nom) && choisirPlanete(jeu, t.param.Texte(Section, "origine"), id) == id
+	}
+}
+
+func (t *Tache) avecDepart(jeu Jeu, cible ogame.Coordinate, action func(ogame.CelestialID) error) error {
+	choix := planetes(jeu, t.param.Texte(Section, "origine"))
+	sort.SliceStable(choix, func(i, j int) bool {
+		return jeu.Distance(choix[i].coord, cible) < jeu.Distance(choix[j].coord, cible)
+	})
+	var err error = wrapper.ErrOrionDeparture
+	for _, p := range choix {
+		err = action(p.id)
+		if err == nil {
+			t.departEnCours = p.id
+			return nil
+		}
+		// Un refus incertain après envoi ne doit jamais provoquer un second départ.
+		if !errors.Is(err, wrapper.ErrOrionDeparture) {
+			return err
+		}
+	}
+	return err
+}
+
+func planetes(jeu Jeu, origine string) []planete {
+	var ids []planete
 	vus := make(map[ogame.CelestialID]bool)
 	for _, texte := range strings.FieldsFunc(origine, func(r rune) bool { return r == ';' || r == '\n' }) {
 		coord, err := ogame.ParseCoord(strings.TrimSpace(texte))
@@ -158,16 +237,10 @@ func choisirPlanete(jeu Jeu, origine string, enCours ogame.CelestialID) ogame.Ce
 			continue
 		}
 		id := celeste.GetID()
-		if id == enCours {
-			return id
-		}
 		if id != 0 && !vus[id] {
 			vus[id] = true
-			ids = append(ids, id)
+			ids = append(ids, planete{id, coord})
 		}
 	}
-	if len(ids) == 0 {
-		return 0
-	}
-	return ids[rand.Intn(len(ids))]
+	return ids
 }

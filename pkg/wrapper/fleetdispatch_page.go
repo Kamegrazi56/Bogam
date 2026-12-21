@@ -238,7 +238,7 @@ func fleetSpeedFromPage(page fleetDispatchPage, missionID ogame.MissionID, serve
 		if page.SpeedFleetHolding > 0 {
 			return page.SpeedFleetHolding
 		}
-	case ogame.Attack, ogame.GroupedAttack, ogame.Destroy, ogame.MissileAttack, ogame.RecycleDebrisField, ogame.Spy:
+	case ogame.VisitAnomaly, ogame.Attack, ogame.GroupedAttack, ogame.Destroy, ogame.MissileAttack, ogame.RecycleDebrisField, ogame.Spy:
 		if page.SpeedFleetWar > 0 {
 			return page.SpeedFleetWar
 		}
@@ -257,8 +257,14 @@ func fleetSpeedFromPage(page fleetDispatchPage, missionID ogame.MissionID, serve
 // server-computed shipsData embedded in OGame's fleetdispatch page and the checkTarget systems skip.
 func calcFleetDispatchCargoAndFuel(page fleetDispatchPage, origin, dest ogame.Coordinate, speed ogame.Speed,
 	ships ogame.ShipsInfos, missionID ogame.MissionID, holdingTime, systemsSkip int64, serverData ServerData) (cargo, fuel int64, ok bool) {
+	cargo, fuel, _, ok = fleetDispatchStats(page, origin, dest, speed, ships, missionID, holdingTime, systemsSkip, serverData)
+	return
+}
+
+func fleetDispatchStats(page fleetDispatchPage, origin, dest ogame.Coordinate, speed ogame.Speed,
+	ships ogame.ShipsInfos, missionID ogame.MissionID, holdingTime, systemsSkip int64, serverData ServerData) (cargo, fuel, duration int64, ok bool) {
 	if len(page.ShipsData) == 0 || !ships.HasFlyableShips() || speed <= 0 {
-		return 0, 0, false
+		return 0, 0, 0, false
 	}
 
 	galaxies := page.MaxGalaxy
@@ -283,7 +289,7 @@ func calcFleetDispatchCargoAndFuel(page fleetDispatchPage, origin, dest ogame.Co
 	}
 	universeSpeedFleet := fleetSpeedFromPage(page, missionID, serverData)
 	if galaxies <= 0 || systems <= 0 || universeSpeedFleet <= 0 {
-		return 0, 0, false
+		return 0, 0, 0, false
 	}
 
 	minSpeed := math.MaxFloat64
@@ -291,7 +297,7 @@ func calcFleetDispatchCargoAndFuel(page fleetDispatchPage, origin, dest ogame.Co
 	for shipID, nb := range ships.IterFlyable() {
 		sd, found := page.ShipsData[shipID]
 		if !found || sd.Speed <= 0 {
-			return 0, 0, false
+			return 0, 0, 0, false
 		}
 		if sd.Speed < minSpeed {
 			minSpeed = sd.Speed
@@ -301,7 +307,7 @@ func calcFleetDispatchCargoAndFuel(page fleetDispatchPage, origin, dest ogame.Co
 
 	dist := Distance(origin, dest, galaxies, systems, systemsSkip, donutGalaxy, donutSystem)
 	speedRatio := float64(speed) / 10.0
-	duration := int64(math.Round(((3_500/speedRatio)*math.Sqrt(float64(dist)*10/minSpeed) + 10) / float64(universeSpeedFleet)))
+	duration = int64(math.Round(((3_500/speedRatio)*math.Sqrt(float64(dist)*10/minSpeed) + 10) / float64(universeSpeedFleet)))
 
 	var holdingCosts float64
 	tmpFuel := 0.0
@@ -317,7 +323,7 @@ func calcFleetDispatchCargoAndFuel(page fleetDispatchPage, origin, dest ogame.Co
 		fuel += max(int64(holdingCosts/10.0), 1)
 	}
 	cargo = int64(math.Floor(cargoTotal))
-	return cargo, fuel, true
+	return cargo, fuel, duration, true
 }
 
 // computeAllResourcesLoad computes the exact maximum resources ("Tout emporter") for a fleet once
