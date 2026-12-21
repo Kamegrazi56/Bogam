@@ -87,6 +87,49 @@ type Manager struct {
 	gardeMdp bool // le mot de passe vient de l'enregistrement précédent (champ laissé vide)
 	gen      int
 	cancel   context.CancelFunc
+	enPanne  bool
+	alerter  func()
+}
+
+// SurPanne branche une notification non bloquante, sans accès au gestionnaire.
+// Discord peut démarrer après le premier échec de connexion.
+func (m *Manager) SurPanne(alerter func()) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.alerter = alerter
+	if m.enPanne && alerter != nil && m.parent.Err() == nil {
+		alerter()
+	}
+}
+
+// Connecte tient aussi compte des échecs de reconnexion du robot déjà créé.
+func (m *Manager) Connecte() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	b := m.bot.Load()
+	return b != nil && !m.enPanne && b.IsLoggedIn() && b.IsConnected()
+}
+
+func (m *Manager) panneLocked(panne bool) {
+	if m.enPanne == panne {
+		return
+	}
+	m.enPanne = panne
+	if panne && m.alerter != nil && m.parent.Err() == nil {
+		m.alerter()
+	}
+}
+
+func (m *Manager) surveillerReconnexion(gen int) func(wrapper.LoginFn) error {
+	return func(login wrapper.LoginFn) error {
+		err := wrapper.DefaultLoginWrapper(login)
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if gen == m.gen && m.parent.Err() == nil {
+			m.panneLocked(err != nil)
+		}
+		return err
+	}
 }
 
 // New crée le gestionnaire. dataDir est le dossier de données (ex. /data).
@@ -176,8 +219,11 @@ func (m *Manager) connecterLocked() {
 			ex := Expliquer(err)
 			log.Println("Connexion impossible :", ex.Message)
 			m.state, m.errMsg, m.errCode = EtatErreur, ex.Message, ex.Code
+			m.panneLocked(true)
 			return
 		}
+		b.SetLoginWrapper(m.surveillerReconnexion(gen))
+		m.panneLocked(false)
 		m.bot.Store(b)
 		m.state = EtatConnecte
 		log.Println("Connecté au serveur", cfg.Universe+".")
@@ -244,6 +290,9 @@ func (m *Manager) Enregistrer(c Config) error {
 		return errors.New("Impossible d'enregistrer le compte dans le dossier de données.")
 	}
 	c.Jeton = ""
+	if c.Username != m.cfg.Username || c.Universe != m.cfg.Universe || c.Language != m.cfg.Language {
+		m.panneLocked(false)
+	}
 	m.cfg, m.has, m.gardeMdp = c, true, garde
 	m.connecterLocked()
 	return nil

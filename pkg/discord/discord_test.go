@@ -150,6 +150,25 @@ func TestSansJeton(t *testing.T) {
 	}
 }
 
+func TestAlerteConnexionDiscord(t *testing.T) {
+	b := &Bot{cfg: cfgTest, alertes: make(chan string, 2)}
+	b.AlerterConnexion()
+	b.Alerter("ennemi")
+	msg := b.messageAlerte(<-b.alertes)
+	if !strings.HasPrefix(msg.Content, "<@"+cfgTest.ProprietaireID+"> ") ||
+		!strings.Contains(msg.Content, "Connexion OGame") || strings.Contains(msg.Content, "Attaque") ||
+		strings.Contains(msg.Content, cfgTest.Token) {
+		t.Fatal("contenu de l'alerte de connexion incorrect")
+	}
+	m := msg.AllowedMentions
+	if m == nil || len(m.Users) != 1 || m.Users[0] != cfgTest.ProprietaireID || len(m.Parse)+len(m.Roles) != 0 {
+		t.Fatal("seul le propriétaire doit pouvoir être mentionné")
+	}
+	if msg := <-b.alertes; msg != "🚨 **Attaque** : ennemi" {
+		t.Fatalf("alerte de défense modifiée %q", msg)
+	}
+}
+
 func TestAlerterNeBloquePas(t *testing.T) {
 	b := &Bot{cfg: cfgTest, alertes: make(chan string, 2)}
 	done := make(chan struct{})

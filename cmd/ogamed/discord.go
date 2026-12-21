@@ -50,7 +50,7 @@ func demarrerDiscord(ctx context.Context, jrn *journal.Journal, comptes *compte.
 		return
 	}
 	robot := robotDiscord{pause: p, sources: bogamdiscord.Sources{
-		Connecte: func() bool { return comptes.Bot() != nil },
+		Connecte: comptes.Connecte,
 		Pause: func() (bool, time.Time, time.Time) {
 			en, depuis, _ := p.Etat()
 			return en, depuis, p.Fin()
@@ -70,5 +70,6 @@ func demarrerDiscord(ctx context.Context, jrn *journal.Journal, comptes *compte.
 		},
 	}}
 	bot := bogamdiscord.Demarrer(ctx, cfg, robot)
+	comptes.SurPanne(bot.AlerterConnexion)
 	def.SurAlerte(bot.Alerter)
 }

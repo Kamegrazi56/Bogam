@@ -33,6 +33,14 @@ L'image est publiée sur `ghcr.io/kamegrazi56/bogam` par le workflow GitHub Acti
 
 La documentation d'origine est dans `README-ogame.mod.md` et `doc/`.
 
+## Alerte de connexion OGame sur Discord
+
+Avec le bot Discord configuré (`BOGAM_DISCORD_TOKEN`, `BOGAM_DISCORD_CHANNEL_ID`
+et `BOGAM_DISCORD_OWNER_ID`), Bogam mentionne le propriétaire dans le salon prévu
+si la connexion initiale ou une reconnexion à OGame échoue. Les tentatives suivantes
+restent silencieuses jusqu'à une connexion réussie. Le suivi repart à zéro au
+redémarrage de Bogam. La commande `/etat` permet de vérifier la connexion au jeu.
+
 ## Carte graphique du navigateur (onglet Écran)
 
 Le navigateur de l'onglet Écran (Chromium, sans fenêtre) dessine avec une carte graphique plutôt qu'avec le processeur.

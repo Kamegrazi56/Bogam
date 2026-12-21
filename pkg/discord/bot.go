@@ -34,6 +34,15 @@ func Demarrer(ctx context.Context, cfg Config, robot Robot) *Bot {
 // Alerter envoie un message d'alerte au propriétaire dans le salon. Elle ne bloque jamais : si la
 // file est pleine (Discord injoignable depuis longtemps), l'alerte est seulement écrite au journal.
 func (b *Bot) Alerter(texte string) {
+	b.enfiler("🚨 **Attaque** : " + nettoyer(texte, longLigne))
+}
+
+// AlerterConnexion ne transmet ni identifiants ni réponse brute de Gameforge.
+func (b *Bot) AlerterConnexion() {
+	b.enfiler("⚠️ **Connexion OGame impossible**. Vérifie la page Compte et le journal de Bogam.")
+}
+
+func (b *Bot) enfiler(texte string) {
 	select {
 	case b.alertes <- texte:
 	default:
@@ -80,7 +89,7 @@ func (b *Bot) session(ctx context.Context) error {
 		return fmt.Errorf("enregistrement des commandes impossible : %s", b.sansJeton(err))
 	}
 	log.Println("Discord : bot connecté, commandes /etat, /pause et /reprise prêtes.")
-	if _, err := s.ChannelMessageSend(b.cfg.SalonID, "Bogam est connecté. Commandes : `/etat`, `/pause`, `/reprise`.", discordgo.WithContext(ctx)); err != nil {
+	if _, err := s.ChannelMessageSend(b.cfg.SalonID, "Bot Discord de Bogam en ligne. Commandes : `/etat`, `/pause`, `/reprise`.", discordgo.WithContext(ctx)); err != nil {
 		log.Println("Discord : message de démarrage non envoyé :", b.sansJeton(err))
 	}
 	for {
@@ -88,15 +97,19 @@ func (b *Bot) session(ctx context.Context) error {
 		case <-ctx.Done():
 			return nil
 		case texte := <-b.alertes:
-			_, err := s.ChannelMessageSendComplex(b.cfg.SalonID, &discordgo.MessageSend{
-				Content: coupe("<@"+b.cfg.ProprietaireID+"> 🚨 **Attaque** : "+nettoyer(texte, longLigne), 1900),
-				// Seul le propriétaire peut être mentionné : le texte vient en partie du jeu (nom de l'attaquant).
-				AllowedMentions: &discordgo.MessageAllowedMentions{Users: []string{b.cfg.ProprietaireID}},
-			}, discordgo.WithContext(ctx))
+			_, err := s.ChannelMessageSendComplex(b.cfg.SalonID, b.messageAlerte(texte), discordgo.WithContext(ctx))
 			if err != nil {
 				log.Println("Discord : alerte non envoyée :", b.sansJeton(err))
 			}
 		}
+	}
+}
+
+func (b *Bot) messageAlerte(texte string) *discordgo.MessageSend {
+	return &discordgo.MessageSend{
+		Content: coupe("<@"+b.cfg.ProprietaireID+"> "+texte, 1900),
+		// Seul le propriétaire peut être mentionné, même si un nom du jeu contient une mention.
+		AllowedMentions: &discordgo.MessageAllowedMentions{Users: []string{b.cfg.ProprietaireID}},
 	}
 }
 
