@@ -6,14 +6,16 @@ import (
 
 	"github.com/alaingilbert/ogame/pkg/banque"
 	"github.com/alaingilbert/ogame/pkg/ogame"
+	"github.com/alaingilbert/ogame/pkg/slots"
 	"github.com/alaingilbert/ogame/pkg/wrapper"
 )
 
 // JeuOgame branche la tâche sur le robot connecté au jeu.
 type JeuOgame struct {
-	Bot   *wrapper.OGame
-	Suivi *banque.Suivi
-	Param banque.Parametres
+	Limite *slots.Suivi
+	Bot    *wrapper.OGame
+	Suivi  *banque.Suivi
+	Param  banque.Parametres
 }
 
 func idCargo(grands bool) ogame.ID {
@@ -45,7 +47,7 @@ func (j JeuOgame) Etat() (Etat, error) {
 	if err != nil {
 		return Etat{}, err
 	}
-	e := Etat{Utilises: slots.InUse, Total: slots.Total}
+	e := Etat{Utilises: slots.InUse, Total: slots.Total, PlacesFonction: func(n int64) int64 { return j.Limite.Places(n, fleets) }}
 	for _, f := range fleets {
 		if f.Mission == ogame.Transport && !f.ReturnFlight && f.Resources.Total() > 0 {
 			e.Transports = append(e.Transports, f.Destination)
@@ -153,6 +155,7 @@ func (j JeuOgame) Construire(c Cible, grands bool, n int64) error {
 // Envoyer envoie des cargos chargés en transport : l'autre appel qui agit dans le jeu. EnsureFleet
 // refuse l'envoi si les cargos ne sont pas tous là (il n'envoie jamais un autre vaisseau).
 func (j JeuOgame) Envoyer(c Cible, dest ogame.Coordinate, grands bool, n int64, charge ogame.Resources, vitesse ogame.Speed) error {
-	_, err := j.Bot.EnsureFleet(c.ID, cargosInfos(grands, n), vitesse, dest, ogame.Transport, charge, 0, 0)
-	return err
+	return j.Limite.Envoyer(func() ([]ogame.Fleet, ogame.Slots, error) { return j.Bot.GetFleets() }, func() (ogame.Fleet, error) {
+		return j.Bot.EnsureFleet(c.ID, cargosInfos(grands, n), vitesse, dest, ogame.Transport, charge, 0, 0)
+	})
 }

@@ -2,11 +2,15 @@ package defense
 
 import (
 	"github.com/alaingilbert/ogame/pkg/ogame"
+	"github.com/alaingilbert/ogame/pkg/slots"
 	"github.com/alaingilbert/ogame/pkg/wrapper"
 )
 
 // JeuOgame branche la tâche sur le robot connecté au jeu.
-type JeuOgame struct{ Bot *wrapper.OGame }
+type JeuOgame struct {
+	Limite *slots.Suivi
+	Bot    *wrapper.OGame
+}
 
 // Attaques lit la liste des événements du jeu : flottes hostiles en route (lecture seule).
 func (j JeuOgame) Attaques() ([]ogame.AttackEvent, error) {
@@ -55,16 +59,17 @@ func (j JeuOgame) Carburant(c Cible, dest ogame.Coordinate, ships ogame.ShipsInf
 
 // Emplacements lit les emplacements de flotte (lecture seule : la page Flotte).
 func (j JeuOgame) Emplacements() (int64, int64, error) {
-	_, slots, err := j.Bot.GetFleets()
+	vols, slots, err := j.Bot.GetFleets()
 	if err != nil {
 		return 0, 0, err
 	}
-	return slots.InUse, slots.Total, nil
+	return slots.InUse, slots.InUse + j.Limite.Places(slots.Total-slots.InUse, vols), nil
 }
 
 // Replier envoie la flotte « Stationner » vers dest : c'est le seul appel qui agit dans le jeu.
 // EnsureFleet refuse l'envoi si les vaisseaux ne sont pas tous là.
 func (j JeuOgame) Replier(c Cible, dest ogame.Coordinate, ships ogame.ShipsInfos, charge ogame.Resources) error {
-	_, err := j.Bot.EnsureFleet(c.ID, ships, ogame.HundredPercent, dest, ogame.Park, charge, 0, 0)
-	return err
+	return j.Limite.Envoyer(func() ([]ogame.Fleet, ogame.Slots, error) { return j.Bot.GetFleets() }, func() (ogame.Fleet, error) {
+		return j.Bot.EnsureFleet(c.ID, ships, ogame.HundredPercent, dest, ogame.Park, charge, 0, 0)
+	})
 }

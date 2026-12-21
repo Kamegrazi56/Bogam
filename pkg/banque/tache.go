@@ -51,6 +51,7 @@ type Vol struct {
 // Etat : emplacements de flotte, banques en vol et rapatriements de ressources en route.
 type Etat struct {
 	Utilises, Total int64
+	PlacesFonction  func(int64) int64
 	Vols            []Vol
 	// Rapatriements : flottes de transport chargées de ressources (aller) vers une lune ; Destination est
 	// la lune qui les attend, Dans le temps restant avant leur arrivée.
@@ -315,6 +316,9 @@ func (t *Tache) passe(jeu Jeu, lunes []ogame.Coordinate, types []ogame.ID, sem s
 			continue
 		}
 		vue++
+		if plafond := t.param.Entier("slots", Section); plafond > 0 && len(etat.Vols)+envois >= plafond {
+			break
+		}
 		if places <= 0 {
 			t.erreur("slots", "Banque : la flotte est posée sur "+c.String()+" mais aucun emplacement de flotte n'est libre.")
 			continue

@@ -11,6 +11,7 @@ import (
 
 	"github.com/alaingilbert/ogame/pkg/ogame"
 	"github.com/alaingilbert/ogame/pkg/passage"
+	"github.com/alaingilbert/ogame/pkg/slots"
 	"github.com/labstack/echo/v4"
 )
 
@@ -27,6 +28,7 @@ type Navires struct{ Recycleurs, Eclaireurs int64 }
 // Etat : emplacements de flotte et récoltes déjà en route (vol aller).
 type Etat struct {
 	Utilises, Total int64
+	SlotsOccupes    int // Inclut aussi les retours de RecycleDebrisField.
 	Recoltes        []ogame.Coordinate
 }
 
@@ -220,6 +222,7 @@ func (t *Tache) passe(jeu Jeu) (time.Duration, string) {
 		return attenteErr, "Flottes illisibles, nouvel essai dans quelques minutes."
 	}
 	places := e.Total - e.Utilises - int64(t.param.Entier(Section, CleSlotsLibres))
+	places = slots.Disponibles(places, t.param.Entier("slots", Section), e.SlotsOccupes)
 	if places <= 0 {
 		return t.intervalleAlea(), "Pas d'emplacement de flotte libre (en gardant ceux à laisser libres)."
 	}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/alaingilbert/ogame/pkg/ogame"
 	controle "github.com/alaingilbert/ogame/pkg/passage"
+	"github.com/alaingilbert/ogame/pkg/slots"
 	"github.com/labstack/echo/v4"
 )
 
@@ -42,6 +43,7 @@ type Vol struct {
 // Etat : emplacements de flotte, espionnages en vol aller et attaques (aller et retour).
 type Etat struct {
 	Utilises, Total int64
+	SlotsOccupes    int // Inclut aussi les retours de Spy.
 	Espions         []Vol
 	Attaques        []Vol
 }
@@ -633,7 +635,7 @@ func (t *Tache) espionner(p *passage, liste [][2]int64, excl Exclusions) (envoye
 					mult = k.multiplicateur()
 				}
 			}
-			if p.libres <= 0 {
+			if slots.Disponibles(p.libres, t.param.Entier("slots", "espionnage"), p.e.SlotsOccupes+envoyes) == 0 {
 				return envoyes, true, false, " Plus d'emplacement de flotte libre pour espionner."
 			}
 			if plafond > 0 && envoyes >= plafond {

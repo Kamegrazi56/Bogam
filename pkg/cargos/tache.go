@@ -63,6 +63,7 @@ type VolBanque struct {
 // banques en vol.
 type Etat struct {
 	Utilises, Total int64
+	PlacesFonction  func(int64) int64
 	Transports      []ogame.Coordinate
 	Banques         []VolBanque
 }
@@ -279,6 +280,9 @@ func (t *Tache) passe(jeu Jeu, exclus map[[3]int64]bool, cible ogame.Coordinate,
 		})
 	}
 	places := etat.Total - etat.Utilises - int64(t.param.Entier(Section, CleSlotsLibres))
+	if etat.PlacesFonction != nil {
+		places = etat.PlacesFonction(places)
+	}
 	var (
 		construits, envois, refus int64
 		ressEnvoyees              ogame.Resources

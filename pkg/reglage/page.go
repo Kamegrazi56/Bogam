@@ -218,6 +218,23 @@ const page = `<!doctype html>
   .barre-in{padding:var(--sp-3) var(--sp-4)}
   button.go{width:100%}
  }
+
+ .slots-ligne{display:grid;grid-template-columns:minmax(0,1fr) 9rem 9rem;gap:var(--sp-3);align-items:center;padding:var(--sp-2) 0;border-bottom:1px solid var(--bord)}
+ .slots-ligne:last-child{border:0}
+ .slots-ligne .champ{display:grid;grid-template-columns:1fr 44px;align-items:center}
+ .slots-ligne .lab-ligne{grid-column:2;grid-row:1}
+ .slots-ligne .err{grid-column:1/-1}
+ .slots-ligne input[type=number]{grid-column:1;grid-row:1;width:100%;min-width:0;min-height:44px;text-align:center;font-variant-numeric:tabular-nums}
+ .slots-ligne label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ .slots-partage{font-size:var(--t-meta);color:var(--doux)}
+ .slots-entete{color:var(--doux);font-size:var(--t-meta)}
+ @media(max-width:850px){
+  .slots-ligne{grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--sp-1)}
+  .slots-ligne strong{grid-column:1/-1}
+  .slots-entete{display:none}
+  .slots-ligne .champ:before{content:attr(data-titre);grid-column:1/-1;color:var(--doux);font-size:var(--t-meta)}
+  .slots-ligne .lab-ligne,.slots-ligne input[type=number]{grid-row:2}
+ }
 </style>
 </head>
 <body>
@@ -1296,6 +1313,58 @@ function commandesPassage(s){
   return zone;
 }
 
+// Les anciens champs gardent leurs clés sur disque et dans l’API.
+function reunirSlots(d){
+  const cible = d.sections.find(s => s.cle === 'slots');
+  if (!cible) return;
+  for (const s of d.sections) {
+    if (s === cible) continue;
+    s.champs = s.champs.filter(c => {
+      if (!['max_slots', 'slots_libres', 'rapat_slots_libres'].includes(c.cle)) return true;
+      const fonction = c.cle === 'rapat_slots_libres' ? 'rapatriement' : s.cle;
+      const cle = c.cle === 'max_slots' ? fonction : 'reserve_' + fonction;
+      cible.champs.push({...c, cle, source: [s.cle, c.cle]});
+      d.valeurs.slots[cle] = d.valeurs[s.cle][c.cle];
+      return false;
+    });
+  }
+}
+function valeursAPI(v){
+  const s = sections.find(s => s.cle === 'slots');
+  if (s) for (const c of s.champs) if (c.source) {
+    v[c.source[0]][c.source[1]] = v.slots[c.cle];
+    delete v.slots[c.cle];
+  }
+  return v;
+}
+function panneauSlots(p, s, valeurs, info){
+  p.append(el('p','note','Le plafond limite les vols simultanés, retours compris. La réserve indique combien de places cette fonction laisse libres sur le compte.'));
+  p.append(el('p','note','Les attaques et découvertes exigent au moins 1 place. Pour Orion, 0 suspend les départs. Ailleurs, 0 retire le plafond.'));
+  p.append(el('div','avertir',info.risque));
+  const table = el('div','carte'), tete = el('div','slots-ligne slots-entete');
+  tete.append(el('span','','Fonction'),el('span','','Plafond'),el('span','','À laisser libres'));
+  table.append(tete);
+  const parCle = new Map(s.champs.map(c => [c.cle,c]));
+  const ordre = info.groupes[0].cles.flatMap(k => k === 'expeditions' ? [k,'decouverte','farm'] : [k]);
+  for (const cle of ordre){
+    const nom = ({farm:'Farm · attaques',decouverte:'Découvertes'})[cle] || parCle.get(cle).libelle;
+    const ligne = el('div','slots-ligne');
+    const libelle = el('strong','',nom);
+    ligne.append(libelle);
+    for (const [k,titre] of [[cle,'Plafond'],['reserve_'+cle,'À laisser libres']]){
+      const c = parCle.get(k);
+      if (!c) continue;
+      c.libelle = nom + ' · ' + titre;
+      const w = champ(s,c,valeurs[k],false);
+      w.dataset.titre = titre;
+      ligne.append(w);
+    }
+    if (cle === 'espionnage') ligne.append(el('span','slots-partage','Réserve commune avec les attaques'));
+    table.append(ligne);
+  }
+  p.append(table, el('p','note',info.consequences));
+  return p;
+}
 function panneau(s, d, fam){
   const on = !!d.valeurs[s.cle].actif, info = PRES.rubriques[s.cle] || {consequences: '', groupes: []};
   const flotte = fam === 'Flotte et ressources';
@@ -1312,6 +1381,7 @@ function panneau(s, d, fam){
   tete.append(teteTitre);
   if (s.disponible) tete.append(commandesPassage(s));
   p.append(tete);
+  if (s.cle === 'slots') return panneauSlots(p,s,d.valeurs.slots,info);
   // activation : l'état est écrit en toutes lettres, distinct de l'enregistrement
   const carteAct = el('div', 'carte activation' + (on ? ' allumee' : '')), g = el('div');
   const tt = el('b', '', on ? 'Tâche activée' : 'Tâche désactivée'); tt.id = 'sw_' + s.cle;
@@ -1363,6 +1433,7 @@ function panneau(s, d, fam){
   return p;
 }
 function dessiner(d){
+  reunirSlots(d);
   sections = d.sections; base = d.valeurs;
   for (const k in groupeDe) delete groupeDe[k];
   const lat = $('rubriques'); lat.textContent = '';
@@ -1391,7 +1462,13 @@ function dessiner(d){
 function modifs(){
   const v = lire(), res = {total: 0, parRub: {}};
   sections.forEach(s => s.champs.forEach(c => {
-    if (v[s.cle][c.cle] !== base[s.cle][c.cle]) { res.total++; res.parRub[s.cle] = (res.parRub[s.cle] || 0) + 1; }
+    if (v[s.cle][c.cle] === base[s.cle][c.cle]) return;
+    res.total++;
+    res.parRub[s.cle] = (res.parRub[s.cle] || 0) + 1;
+    if (s.cle === 'slots') {
+      const origine = c.source ? c.source[0] : ({espionnage:'farm',rapatriement:'banque'})[c.cle] || c.cle;
+      res.parRub[origine] = (res.parRub[origine] || 0) + 1;
+    }
   }));
   return res;
 }
@@ -1401,7 +1478,14 @@ function majEtats(){
   document.querySelectorAll('details.groupe').forEach(g => { if (g.maj) g.maj(); });
   const m = modifs();
   sections.forEach(s => {
-    const on = $(idc(s, {cle: 'actif'})).checked, e = $('etat_' + s.cle), n = m.parRub[s.cle] || 0;
+    const e = $('etat_' + s.cle), n = m.parRub[s.cle] || 0;
+    if (s.cle === 'slots') {
+      e.textContent = n ? 'Modifié' : '';
+      e.className = n ? 'etat mod' : 'etat';
+      $('opt_slots').textContent = n ? 'Slots (modifié)' : 'Slots';
+      return;
+    }
+    const on = $(idc(s, {cle: 'actif'})).checked;
     const commandes = $('passages_' + s.cle);
     if (commandes) commandes.maj(n);
     e.textContent = (on ? 'Actif' : 'Désactivé') + (n ? ' · modifié' : '');
@@ -1448,6 +1532,10 @@ function appliquer(){
       g.hidden = !vis;
       if (q && vis) { g.open = true; }
       else if (!q) g.open = ouvertDefaut(g.dataset.cle);
+    });
+    if (s.cle === 'slots') document.querySelectorAll('#rub_slots .slots-ligne:not(.slots-entete)').forEach(l => {
+      l.hidden = !l.querySelector('.champ:not([hidden])');
+      if (!l.hidden) l.querySelectorAll('.champ').forEach(w => w.hidden = false);
     });
     const garde = !q || nb > 0 || titreOk;
     $('lien_' + s.cle).parentNode.hidden = !garde; $('opt_' + s.cle).hidden = !garde; $('opt_' + s.cle).disabled = !garde;
@@ -1518,7 +1606,7 @@ async function enregistrer(){
   if (r) { montrerErreur(r); return; }
   envoi = true; $('go').disabled = true; message('envoi', '… Enregistrement en cours');
   try {
-    const rep = await fetch('/reglage/api', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Bogam': '1'}, body: JSON.stringify({valeurs: v})});
+    const rep = await fetch('/reglage/api', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Bogam': '1'}, body: JSON.stringify({valeurs: valeursAPI(v)})});
     const j = await rep.json();
     envoi = false;
     if (!rep.ok) montrerErreur(localiser(j.error || 'Erreur.'));

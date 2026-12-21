@@ -32,6 +32,7 @@ import (
 	"github.com/alaingilbert/ogame/pkg/recherches"
 	"github.com/alaingilbert/ogame/pkg/reglage"
 	"github.com/alaingilbert/ogame/pkg/scanplanetes"
+	"github.com/alaingilbert/ogame/pkg/slots"
 	"github.com/alaingilbert/ogame/pkg/sommeil"
 	"github.com/alaingilbert/ogame/pkg/transport"
 	"github.com/alaingilbert/ogame/pkg/vaisseaux"
@@ -329,6 +330,14 @@ func start(ctx context.Context, c *cli.Command) error {
 	jrn.Routes(e)
 	// Onglet Réglage : réglages des tâches du robot, enregistrés dans le dossier de données.
 	reglages := reglage.New(compte.DossierDonnees())
+	slotsCargos := slots.New(compte.DossierDonnees(), reglages, "cargos")
+	slotsVaisseaux := slots.New(compte.DossierDonnees(), reglages, "vaisseaux")
+	slotsDefense := slots.New(compte.DossierDonnees(), reglages, "defense")
+	slotsBanque := slots.New(compte.DossierDonnees(), reglages, "rapatriement")
+	slotsBatiments := slots.New(compte.DossierDonnees(), reglages, "batiments")
+	slotsRecherches := slots.New(compte.DossierDonnees(), reglages, "recherches")
+	slotsConstruire := slots.New(compte.DossierDonnees(), reglages, "construire")
+
 	if _, err := reglages.Charger(); err != nil {
 		log.Println("Réglages enregistrés illisibles, valeurs par défaut utilisées :", err)
 	}
@@ -374,7 +383,7 @@ func start(ctx context.Context, c *cli.Command) error {
 	// n'est pas allumé ; ne construit rien pendant le sommeil du robot.
 	constructeur := batiments.New(reglages, func() batiments.Jeu {
 		if b := comptes.Bot(); b != nil {
-			return batiments.JeuOgame{Bot: b}
+			return batiments.JeuOgame{Bot: b, Limite: slotsBatiments}
 		}
 		return nil
 	}, auRepos)
@@ -404,7 +413,7 @@ func start(ctx context.Context, c *cli.Command) error {
 	// clic et ne lance rien dans le jeu.
 	quoiConstruire := construire.New(compte.DossierDonnees(), func() construire.Jeu {
 		if b := comptes.Bot(); b != nil {
-			return construire.JeuOgame{Bot: b}
+			return construire.JeuOgame{Bot: b, Limite: slotsConstruire}
 		}
 		return nil
 	})
@@ -418,7 +427,7 @@ func start(ctx context.Context, c *cli.Command) error {
 	// confirmation (GRAZI-221). Rien n'est envoyé ni lancé pendant la pause (On/Off) ou le sommeil.
 	quoiConstruire.Brancher(func() construire.JeuAction {
 		if b := comptes.Bot(); b != nil {
-			return construire.JeuOgame{Bot: b}
+			return construire.JeuOgame{Bot: b, Limite: slotsConstruire}
 		}
 		return nil
 	}, auRepos)
@@ -495,7 +504,7 @@ func start(ctx context.Context, c *cli.Command) error {
 	suiviBanque := banque.NouveauSuivi(compte.DossierDonnees())
 	cargosTache := cargos.New(reglages, func() cargos.Jeu {
 		if b := comptes.Bot(); b != nil {
-			return cargos.JeuOgame{Bot: b, Param: reglages, Suivi: suiviBanque}
+			return cargos.JeuOgame{Bot: b, Limite: slotsCargos, Param: reglages, Suivi: suiviBanque}
 		}
 		return nil
 	}, auRepos)
@@ -506,7 +515,7 @@ func start(ctx context.Context, c *cli.Command) error {
 	// elle continue pendant le sommeil sauf si le réglage dit non.
 	banqueTache := banque.New(reglages, func() banque.Jeu {
 		if b := comptes.Bot(); b != nil {
-			return banque.JeuOgame{Bot: b, Param: reglages, Suivi: suiviBanque}
+			return banque.JeuOgame{Bot: b, Limite: slotsBanque, Param: reglages, Suivi: suiviBanque}
 		}
 		return nil
 	}, gardien.Dort, pauseRobot.EnPause)
@@ -518,7 +527,7 @@ func start(ctx context.Context, c *cli.Command) error {
 	// planète. Mêmes règles de pause et de sommeil que la banque.
 	rapatriementTache := banque.NewRapatriement(reglages, func() banque.JeuRapat {
 		if b := comptes.Bot(); b != nil {
-			return banque.JeuOgame{Bot: b, Param: reglages, Suivi: suiviBanque}
+			return banque.JeuOgame{Bot: b, Limite: slotsBanque, Param: reglages, Suivi: suiviBanque}
 		}
 		return nil
 	}, gardien.Dort, pauseRobot.EnPause)
@@ -542,7 +551,7 @@ func start(ctx context.Context, c *cli.Command) error {
 	// manquants au chantier spatial (en comptant les flottes en vol et le chantier en cours).
 	vaisseauxTache := vaisseaux.New(reglages, func() vaisseaux.Jeu {
 		if b := comptes.Bot(); b != nil {
-			return vaisseaux.JeuOgame{Bot: b}
+			return vaisseaux.JeuOgame{Bot: b, Limite: slotsVaisseaux}
 		}
 		return nil
 	}, auRepos)
@@ -561,7 +570,7 @@ func start(ctx context.Context, c *cli.Command) error {
 	// de repli est choisie. Elle surveille aussi pendant le sommeil sauf si le réglage dit non.
 	defenseTache := defense.New(reglages, func() defense.Jeu {
 		if b := comptes.Bot(); b != nil {
-			return defense.JeuOgame{Bot: b}
+			return defense.JeuOgame{Bot: b, Limite: slotsDefense}
 		}
 		return nil
 	}, gardien.Dort)
@@ -573,7 +582,7 @@ func start(ctx context.Context, c *cli.Command) error {
 	// qu'aucun niveau maximum n'est choisi ; ne lance rien pendant le sommeil du robot.
 	chercheur := recherches.New(reglages, func() recherches.Jeu {
 		if b := comptes.Bot(); b != nil {
-			return recherches.JeuOgame{Bot: b}
+			return recherches.JeuOgame{Bot: b, Limite: slotsRecherches}
 		}
 		return nil
 	}, auRepos)

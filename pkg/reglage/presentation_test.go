@@ -60,7 +60,7 @@ func TestPresentationCouvreTout(t *testing.T) {
 		}
 	}
 	// Expéditions : les groupes, dans cet ordre.
-	want := []string{"Départs", "Vaisseaux par expédition", "Durée, carburant et emplacements", "Envois et retours", "Planning des expéditions"}
+	want := []string{"Départs", "Vaisseaux par expédition", "Durée et carburant", "Envois et retours", "Planning des expéditions"}
 	got := p.Rubriques["expeditions"].Groupes
 	if len(got) != len(want) {
 		t.Fatalf("expéditions : %d groupes, %d attendus", len(got), len(want))
@@ -90,7 +90,7 @@ func TestPageContientPresentation(t *testing.T) {
 	if err := dec.Decode(&p); err != nil {
 		t.Fatalf("présentation illisible dans la page : %v", err)
 	}
-	if len(p.Familles) != 4 || len(p.Rubriques) != 17 {
+	if len(p.Familles) != 4 || len(p.Rubriques) != 18 {
 		t.Fatalf("familles %d, rubriques %d", len(p.Familles), len(p.Rubriques))
 	}
 	if strings.Contains(h, marqueIcones) {

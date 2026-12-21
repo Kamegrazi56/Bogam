@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/alaingilbert/ogame/pkg/ogame"
+	"github.com/alaingilbert/ogame/pkg/slots"
 	"github.com/alaingilbert/ogame/pkg/wrapper"
 )
 
@@ -65,35 +66,36 @@ func Attaques(bot *wrapper.OGame) (int, error) {
 }
 
 // EmplacementsLibres renvoie le nombre d'emplacements de flotte libres (lecture seule).
-func EmplacementsLibres(bot *wrapper.OGame) (int64, error) {
-	_, slots, err := bot.GetFleets()
+func EmplacementsLibres(bot *wrapper.OGame, limite *slots.Suivi, reserve int64) (int64, error) {
+	vols, slots, err := bot.GetFleets()
 	if err != nil {
 		return 0, err
 	}
-	return slots.Total - slots.InUse, nil
+	return limite.Places(max(0, slots.Total-slots.InUse-reserve), vols), nil
 }
 
 // Transporter envoie n grands transporteurs chargés en mission Transporter (100 %) entre deux planètes.
 // Refuse toute lune et tout envoi sous MinCargos. EnsureFleet refuse si les cargos ne sont pas tous là.
-func Transporter(bot *wrapper.OGame, de, vers Planete, n int64, charge ogame.Resources) error {
+func Transporter(bot *wrapper.OGame, limite *slots.Suivi, de, vers Planete, n int64, charge ogame.Resources) error {
 	if EstLune(de.Coord) || EstLune(vers.Coord) {
 		return errors.New("échange de ressources interdit depuis ou vers une lune")
 	}
-	return transporter(bot, de, vers, n, charge)
+	return transporter(bot, limite, de, vers, n, charge)
 }
 
 // TransporterEscale n’autorise qu’un transport de la lune vers sa propre planète.
-func TransporterEscale(bot *wrapper.OGame, de, vers Planete, n int64, charge ogame.Resources) error {
+func TransporterEscale(bot *wrapper.OGame, limite *slots.Suivi, de, vers Planete, n int64, charge ogame.Resources) error {
 	if !LuneLiee(de.Coord, vers.Coord) {
 		return errors.New("la planète doit être liée à la lune de la banque")
 	}
-	return transporter(bot, de, vers, n, charge)
+	return transporter(bot, limite, de, vers, n, charge)
 }
 
-func transporter(bot *wrapper.OGame, de, vers Planete, n int64, charge ogame.Resources) error {
+func transporter(bot *wrapper.OGame, limite *slots.Suivi, de, vers Planete, n int64, charge ogame.Resources) error {
 	if n < MinCargos {
 		return fmt.Errorf("au moins %d grands transporteurs requis (%d demandé)", MinCargos, n)
 	}
-	_, err := bot.EnsureFleet(de.ID, ogame.ShipsInfos{LargeCargo: n}, ogame.HundredPercent, coordVol(vers.Coord), ogame.Transport, charge, 0, 0)
-	return err
+	return limite.Envoyer(func() ([]ogame.Fleet, ogame.Slots, error) { return bot.GetFleets() }, func() (ogame.Fleet, error) {
+		return bot.EnsureFleet(de.ID, ogame.ShipsInfos{LargeCargo: n}, ogame.HundredPercent, coordVol(vers.Coord), ogame.Transport, charge, 0, 0)
+	})
 }

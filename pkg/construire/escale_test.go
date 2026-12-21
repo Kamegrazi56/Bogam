@@ -10,6 +10,8 @@ import (
 
 type fauxJeuEscale struct{ *fauxJeu }
 
+func (f fauxJeuEscale) EmplacementsEscale() (int64, error) { return max(0, f.libres-1), nil }
+
 func (f fauxJeuEscale) CapaciteGT() int64 { return 25_000 }
 
 func (f fauxJeuEscale) TransporterEscale(de, vers Planete, n int64, charge ogame.Resources) error {

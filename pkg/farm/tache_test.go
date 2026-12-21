@@ -398,3 +398,16 @@ func TestSystemesDeLaPortee(t *testing.T) {
 		}
 	}
 }
+
+func TestSlotsEspionnage(t *testing.T) {
+	tache, p, j, _ := nouveau()
+	p.entiers["espionnage"] = 2
+	j.etat = Etat{Total: 10, Utilises: 1, SlotsOccupes: 1}
+	for i := int64(1); i <= 5; i++ {
+		j.inactifs[[2]int64{1, 100}] = append(j.inactifs[[2]int64{1, 100}], Cible{Coord: co(1, 100, i)})
+	}
+	tache.Controler()
+	if len(j.sondes) != 1 {
+		t.Fatal(j.sondes)
+	}
+}

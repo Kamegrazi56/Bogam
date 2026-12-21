@@ -377,3 +377,13 @@ func TestExtinctionOubliLesPositionsMemorisees(t *testing.T) {
 		t.Fatal("mémoire non remise à zéro à l'extinction")
 	}
 }
+
+func TestSlotsColonisation(t *testing.T) {
+	tache, p, j := nouveau()
+	p.entiers[Section] = 2
+	j.etat.SlotsOccupes = 1
+	tache.Controler()
+	if len(j.envoyes) != 1 {
+		t.Fatal(j.envoyes)
+	}
+}

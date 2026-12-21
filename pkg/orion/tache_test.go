@@ -18,7 +18,7 @@ func (p testParam) Actif(string) bool        { return p.actif }
 func (testParam) Texte(_, _ string) string   { return "6:440:14" }
 func (testParam) Booleen(_, cle string) bool { return cle == "livraisons_jce" }
 func (testParam) Entier(_, cle string) int {
-	if cle == "scans_par_jour" {
+	if cle == "scans_par_jour" || cle == "orion" {
 		return 1
 	}
 	return 0
@@ -276,4 +276,19 @@ func (j *testJeu) CollectTrackedOrionDelivery(origin ogame.CelestialID, id int64
 		}
 	}
 	return false, nil
+}
+
+type zeroSlots struct{ testParam }
+
+func (zeroSlots) Entier(s, k string) int {
+	if s == "slots" {
+		return 0
+	}
+	return 1
+}
+func TestSlotsOrion(t *testing.T) {
+	j := &testJeu{missions: []wrapper.OrionMission{{ID: 2, CanSend: true}}}
+	tache := New(t.TempDir(), zeroSlots{testParam{true}}, func() Jeu { return j }, func() bool { return false })
+	require.NoError(t, tache.controler())
+	require.Empty(t, j.actions)
 }

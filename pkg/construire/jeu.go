@@ -5,12 +5,16 @@ import (
 	"time"
 
 	"github.com/alaingilbert/ogame/pkg/ogame"
+	"github.com/alaingilbert/ogame/pkg/slots"
 	"github.com/alaingilbert/ogame/pkg/transport"
 	"github.com/alaingilbert/ogame/pkg/wrapper"
 )
 
 // JeuOgame branche le calcul sur le robot connecté au jeu. Il ne fait que des lectures.
-type JeuOgame struct{ Bot *wrapper.OGame }
+type JeuOgame struct {
+	Limite *slots.Suivi
+	Bot    *wrapper.OGame
+}
 
 // Planetes liste les planètes connues du robot (sans appel au jeu). Les lunes n'ont ni mines ni forme de vie.
 func (j JeuOgame) Planetes() ([]Planete, error) {
@@ -188,17 +192,22 @@ func (j JeuOgame) Attaques() (int, error) {
 
 // EmplacementsLibres : emplacements de flotte libres (page Flotte, lecture seule).
 func (j JeuOgame) EmplacementsLibres() (int64, error) {
-	return transport.EmplacementsLibres(j.Bot)
+	return transport.EmplacementsLibres(j.Bot, j.Limite, 0)
+}
+
+// EmplacementsEscale garde une place pour la banque avant de limiter les transports.
+func (j JeuOgame) EmplacementsEscale() (int64, error) {
+	return transport.EmplacementsLibres(j.Bot, j.Limite, 1)
 }
 
 // Transporter envoie n grands transporteurs chargés en mission Transporter, à 100 %. EnsureFleet refuse
 // l'envoi si les cargos ne sont pas tous là. Agit dans le jeu.
 func (j JeuOgame) Transporter(de Planete, vers Planete, n int64, charge ogame.Resources) error {
-	return transport.Transporter(j.Bot, versPlaneteTransport(de), versPlaneteTransport(vers), n, charge)
+	return transport.Transporter(j.Bot, j.Limite, versPlaneteTransport(de), versPlaneteTransport(vers), n, charge)
 }
 
 func (j JeuOgame) TransporterEscale(de, vers Planete, n int64, charge ogame.Resources) error {
-	return transport.TransporterEscale(j.Bot, versPlaneteTransport(de), versPlaneteTransport(vers), n, charge)
+	return transport.TransporterEscale(j.Bot, j.Limite, versPlaneteTransport(de), versPlaneteTransport(vers), n, charge)
 }
 
 // Lancer lance l'amélioration avec les mêmes appels que les tâches Bâtiments, Formes de vie et

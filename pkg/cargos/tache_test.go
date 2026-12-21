@@ -526,3 +526,12 @@ func TestSansSuivreBanqueLaCibleFixeResteSurCentPourCent(t *testing.T) {
 		}
 	}
 }
+
+func TestSlotsCargos(t *testing.T) {
+	tache, _, j := nouveau()
+	j.etat.PlacesFonction = func(int64) int64 { return 1 }
+	tache.Controler()
+	if len(j.envois) != 1 {
+		t.Fatal(j.envois)
+	}
+}

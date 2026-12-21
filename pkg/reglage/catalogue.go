@@ -22,6 +22,7 @@ func Catalogue() []Section {
 		{Cle: "recherches", Titre: "Recherches", Description: "Recherches lancées une par une jusqu'aux niveaux maximum choisis, sur la planète choisie (sinon celle au plus gros laboratoire). Dépense de vraies ressources. Mettre 0 pour ne pas lancer une recherche.", Disponible: true, Champs: recherches()},
 		{Cle: "banque", Titre: "Banque (flotte de lune en lune)", Description: "La « banque » est votre flotte qui vole de lune en lune en mission Stationner : en vol entre deux lunes, un autre joueur ne peut pas la trouver. À l’escale, elle attend les rapatriements en cours. Elle peut compléter une construction sur la planète liée à sa lune, en priorité pour Construire, puis Bâtiments et le Centre de contrôle. Elle envoie au plus le montant manquant si le coût peut être couvert et si elle peut repartir avec le reste. Un planning jour par jour dit à quelles heures la flotte a le droit d'être posée ; le robot choisit des vols qui arrivent dans ces heures. Dépense du carburant à chaque vol. Rien ne part tant que deux lunes, un type de vaisseau et une heure du planning ne sont pas choisis. Pour que des ressources arrivent avec la banque, deux fonctions existent, indépendantes : « Rapatrier vers la banque » dans la tâche Cargos, ou le « Rapatriement » de cette rubrique (mêmes seuils pour toutes les planètes, envoi vers la planète liée à la lune d'arrivée puis transfert vers la lune avant la pose).", Disponible: true, Champs: banque()},
 		{Cle: "defense", Titre: "Défense contre les attaques", Description: "Surveille les attaques qui arrivent (liste des événements du jeu, lecture seule) et écrit une alerte dans le journal. Si une planète ou lune de repli est choisie, envoie aussi la flotte de la planète ou lune visée « Stationner » vers ce repli, avec ou sans ressources : dépense du carburant. Pas de son d'alarme, pas d'espionnage ni de message à l'attaquant, pas de missiles d'interception. Rien ne part tant que la destination de repli n'est pas choisie.", Disponible: true, Champs: defense()},
+		{Cle: "slots", Titre: "Slots", Description: "Limites de flotte par fonction", Champs: plafondsSlots()},
 		{Cle: "expeditions", Titre: "Expéditions", Description: "Envoyez des flottes vers la position 16 depuis vos planètes ou lunes.", Disponible: true, Champs: expeditions()},
 		{Cle: "cargos", Titre: "Cargos et rapatriement", Description: "Construisez des transporteurs et regroupez vos ressources sur une planète ou une lune.", Disponible: true, Champs: cargos()},
 		{Cle: defenses.Section, Titre: "Construction des défenses", Description: "Objectifs communs à toutes vos planètes et objectifs distincts pour toutes vos lunes. Le robot construit ce qui manque, y compris après une attaque, en comptant les défenses déjà en production. Les objectifs sont conservés après redémarrage. 0 = aucune construction pour ce type, sans supprimer les défenses existantes. Dépense les ressources disponibles sur place. Respecte sommeil et pause. Les missiles sont réservés aux planètes et limités par le silo ; chaque bouclier est limité à un exemplaire.", Disponible: true, Champs: constructionDefenses()},
@@ -33,6 +34,20 @@ func Catalogue() []Section {
 		{Cle: "decouverte", Titre: "Découverte", Description: "Envoie des vaisseaux « Rechercher des formes de vie » (pour gagner des artefacts) depuis la planète de départ, système par système, du plus proche au plus lointain. Un seul vaisseau part par position (le jeu ne laisse pas choisir), et le jeu bloque ensuite la même position plusieurs jours. Dépense de vraies ressources. Rien ne part tant que la planète de départ n'est pas choisie.", Disponible: true, Champs: decouverte()},
 		{Cle: "formes_de_vie", Titre: "Formes de vie", Description: "Bâtiments et recherches des formes de vie, montés un par un jusqu'aux niveaux maximum choisis, sur les planètes qui ont une forme de vie. Dépense de vraies ressources. Mettre 0 pour ne pas lancer un bâtiment ou une recherche.", Disponible: true, Champs: formesDeVie()},
 	}
+}
+
+func plafondsSlots() []Champ {
+	zero, un := 0, 1
+	var champs []Champ
+	for _, f := range []struct{ cle, nom string }{
+		{"expeditions", "Expéditions"}, {"cargos", "Cargos"}, {"vaisseaux", "Vaisseaux · stationnement"},
+		{"debris", "Récolte de débris"}, {"espionnage", "Farm · espionnage"},
+		{"colonisation", "Colonisation"}, {"banque", "Banque · stationnement"}, {"rapatriement", "Rapatriement vers la banque"},
+		{"defense", "Défense · repli"}, {"construire", "Construire · transports et escales"}, {"batiments", "Bâtiments · transports"}, {"recherches", "Recherches · transports"},
+	} {
+		champs = append(champs, Champ{Cle: f.cle, Libelle: f.nom, Type: Entier, Defaut: 0, Min: &zero, Aide: "Nombre maximal de vols simultanés. 0 conserve la capacité disponible dans le jeu."})
+	}
+	return append(champs, Champ{Cle: "orion", Libelle: "Orion · livraisons", Type: Entier, Defaut: 1, Min: &zero, Max: &un, Aide: "Orion suit une livraison à la fois. 0 suspend les nouveaux départs."})
 }
 
 // decouverte : réglages de la tâche « Découverte ». Les clés doivent rester les mêmes que celles

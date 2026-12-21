@@ -588,3 +588,13 @@ func TestEscaleRelitLaFlotteApresUnApportAConstruire(t *testing.T) {
 		t.Fatalf("le départ doit utiliser la flotte restante : %v", j.envois)
 	}
 }
+
+func TestSlotsBanque(t *testing.T) {
+	tache, p, j := nouveau()
+	p.entiers[Section] = 1
+	j.inv[2] = j.inv[1]
+	tache.Controler()
+	if len(j.envois) != 1 {
+		t.Fatal(j.envois)
+	}
+}

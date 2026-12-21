@@ -104,6 +104,9 @@ func (t *Tache) controlerPassage(force bool) error {
 			return jeu.CollectOrionDelivery(id, mission.ID, math.MaxInt64)
 		}
 	}
+	if t.param.Entier("slots", Section) == 0 {
+		return nil
+	}
 	// After a restart the first selected planet may differ from the actual origin.
 	for _, mission := range missions {
 		if !mission.CanSend {
@@ -201,7 +204,7 @@ type planete struct {
 
 func (t *Tache) autorisationDepart(jeu Jeu, id ogame.CelestialID) func(string) bool {
 	return func(nom string) bool {
-		return t.autoriseLivraisonJcE(nom) && choisirPlanete(jeu, t.param.Texte(Section, "origine"), id) == id
+		return t.param.Entier("slots", Section) > 0 && t.autoriseLivraisonJcE(nom) && choisirPlanete(jeu, t.param.Texte(Section, "origine"), id) == id
 	}
 }
 

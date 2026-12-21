@@ -40,6 +40,9 @@ func (j JeuOgame) Etat() (Etat, error) {
 	}
 	e := Etat{Utilises: slots.InUse, Total: slots.Total}
 	for _, f := range fleets {
+		if f.Mission == ogame.Colonize {
+			e.SlotsOccupes++
+		}
 		if f.Mission == ogame.Colonize && !f.ReturnFlight {
 			e.Colonisations = append(e.Colonisations, Vol{Dest: f.Destination, Arrivee: time.Duration(f.ArriveIn) * time.Second})
 		}

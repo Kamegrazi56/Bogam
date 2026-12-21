@@ -5,12 +5,16 @@ import (
 	"time"
 
 	"github.com/alaingilbert/ogame/pkg/ogame"
+	"github.com/alaingilbert/ogame/pkg/slots"
 	"github.com/alaingilbert/ogame/pkg/transport"
 	"github.com/alaingilbert/ogame/pkg/wrapper"
 )
 
 // JeuOgame branche la tâche sur le robot connecté au jeu.
-type JeuOgame struct{ Bot *wrapper.OGame }
+type JeuOgame struct {
+	Limite *slots.Suivi
+	Bot    *wrapper.OGame
+}
 
 // Cibles liste les planètes et lunes connues du robot (sans appel au jeu).
 func (j JeuOgame) Cibles() ([]Cible, error) {
@@ -116,12 +120,14 @@ func (j JeuOgame) Duree(de, vers ogame.Coordinate) time.Duration {
 func (j JeuOgame) Attaques() (int, error) { return transport.Attaques(j.Bot) }
 
 // EmplacementsLibres renvoie le nombre d'emplacements de flotte libres (lecture seule).
-func (j JeuOgame) EmplacementsLibres() (int64, error) { return transport.EmplacementsLibres(j.Bot) }
+func (j JeuOgame) EmplacementsLibres() (int64, error) {
+	return transport.EmplacementsLibres(j.Bot, j.Limite, 0)
+}
 
 // Transporter envoie n grands transporteurs en mission Transporter (100 %) entre deux planètes.
 func (j JeuOgame) Transporter(de, vers Cible, n int64, charge ogame.Resources) error {
 	if de.Lune || vers.Lune {
 		return errors.New("échange de ressources interdit depuis ou vers une lune")
 	}
-	return transport.Transporter(j.Bot, versPlaneteTransport(de), versPlaneteTransport(vers), n, charge)
+	return transport.Transporter(j.Bot, j.Limite, versPlaneteTransport(de), versPlaneteTransport(vers), n, charge)
 }

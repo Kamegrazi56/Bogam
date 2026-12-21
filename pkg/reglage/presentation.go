@@ -44,10 +44,16 @@ func presentationPage() presentation {
 		Familles: []famille{
 			{Titre: "Rythme", Cles: []string{"sommeil"}},
 			{Titre: "Développement", Cles: []string{"batiments", "centre_controle", "orion", "recherches", "formes_de_vie"}},
-			{Titre: "Flotte et ressources", Cles: []string{"expeditions", "cargos", "vaisseaux", "ferraillage", "debris", "farm"}},
+			{Titre: "Flotte et ressources", Cles: []string{"slots", "expeditions", "cargos", "vaisseaux", "ferraillage", "debris", "farm"}},
 			{Titre: "Protection et exploration", Cles: []string{"banque", "defense", defenses.Section, "colonisation", "decouverte"}},
 		},
 		Rubriques: map[string]rubrique{
+			"slots": {
+				Intro:        "Chaque ligne limite les départs d’une fonction.",
+				Risque:       "Une limite de repli peut laisser une flotte à quai en cas d’attaque.",
+				Consequences: "Les vols en cours continuent. Pour les transports et les replis, seuls les vols lancés par Bogam après la mise à jour sont identifiables.",
+				Groupes:      []groupe{{Titre: "Vols simultanés", Cles: []string{"expeditions", "espionnage", "debris", "colonisation", "cargos", "vaisseaux", "banque", "rapatriement", "defense", "construire", "batiments", "recherches", "orion"}}},
+			},
 			"sommeil": {
 				Intro:        "Choisissez les heures où le robot est éveillé.",
 				Risque:       "Hors des heures d'éveil, le robot ne fait rien.",
@@ -124,7 +130,7 @@ func presentationPage() presentation {
 				Groupes: []groupe{
 					{Titre: "Départs", Note: "Destination par défaut : position 16 du système de départ.", Cles: []string{"origines", "ordre_aleatoire"}},
 					{Titre: "Vaisseaux par expédition", Note: "Quantité par type. Case vide = 0.", Cles: []string{"vaisseau_202", "vaisseau_203", "vaisseau_204", "vaisseau_205", "vaisseau_206", "vaisseau_207", "vaisseau_208", "vaisseau_209", "vaisseau_210", "vaisseau_211", "vaisseau_213", "vaisseau_214", "vaisseau_215", "vaisseau_218", "vaisseau_219"}},
-					{Titre: "Durée, carburant et emplacements", Cles: []string{"duree", "carburant", "slots_libres"}},
+					{Titre: "Durée et carburant", Cles: []string{"duree", "carburant", "slots_libres"}},
 					{Titre: "Envois et retours", Cles: []string{"attente_flotte_min", "attente_flotte_max", "attendre_toutes", "attendre_majorite", "attente_tour_min", "attente_tour_max", "repartir", "repartir_portee"}},
 					{Titre: "Planning des expéditions", Note: "Programmation facultative pendant les heures d’éveil.", Cles: []string{"planning_actif", "semaine"}},
 				},
@@ -139,7 +145,7 @@ func presentationPage() presentation {
 					{Titre: "Rapatrier vers la banque", Cles: []string{"suivre_banque", "ecart_banque"}},
 					{Titre: "Deutérium à laisser", Cles: []string{"deut_a_laisser", "deut_lunes_seulement"}},
 					{Titre: "Parcours et exclusions", Cles: []string{"ordre_hasard", "exclure"}},
-					{Titre: "Rythme et emplacements", Cles: []string{"slots_libres", "intervalle_min", "intervalle_max"}},
+					{Titre: "Rythme", Cles: []string{"slots_libres", "intervalle_min", "intervalle_max"}},
 				},
 			},
 			"vaisseaux": {
@@ -150,7 +156,7 @@ func presentationPage() presentation {
 					{Titre: "Objectifs communs", Note: "Activez « Toutes les planètes » pour appliquer ces objectifs aux planètes incluses.", Cles: []string{"toutes_planetes", "cible_202", "cible_203", "cible_208", "cible_209", "cible_210", "cible_212", "cible_217", "cible_219", "cible_204", "cible_205", "cible_206", "cible_207", "cible_211", "cible_213", "cible_214", "cible_215", "cible_218"}},
 					{Titre: "Objectifs par planète", Note: "Désactivez « Toutes les planètes » pour régler chaque planète séparément.", Cles: []string{"par_planete"}},
 					{Titre: "Transferts et construction", Cles: []string{"transferer_stationnaire", "construire_manquants", "vitesse", "deut_a_laisser", "max_construire"}},
-					{Titre: "Rythme, emplacements et exclusions", Cles: []string{"slots_libres", "exclure", "intervalle_min", "intervalle_max"}},
+					{Titre: "Rythme et exclusions", Cles: []string{"slots_libres", "exclure", "intervalle_min", "intervalle_max"}},
 				},
 			},
 			"ferraillage": {
@@ -170,7 +176,7 @@ func presentationPage() presentation {
 				Groupes: []groupe{
 					{Titre: "Champs à récolter", Cles: []string{"champs_propres", "espace_profond"}},
 					{Titre: "Seuils minimum", Cles: []string{"min_propres", "min_espace_profond"}},
-					{Titre: "Rythme et emplacements", Cles: []string{"slots_libres", "intervalle_min", "intervalle_max"}},
+					{Titre: "Rythme", Cles: []string{"slots_libres", "intervalle_min", "intervalle_max"}},
 				},
 			},
 			"farm": {
@@ -182,7 +188,7 @@ func presentationPage() presentation {
 					{Titre: "Espionnage", Cles: []string{"sondes", "cibles_par_passage", "garder_rapport"}},
 					{Titre: "Choix des cibles", Cles: []string{"ressources_min", "rang_max", "duree_vol_max"}},
 					{Titre: "Flotte d'attaque", Cles: []string{"vitesse", "grands_cargos", "cargos_garder", "cargos_min", "surplus"}},
-					{Titre: "Rythme et emplacements", Cles: []string{"max_slots", "slots_libres", "intervalle_min", "intervalle_max"}},
+					{Titre: "Rythme", Cles: []string{"max_slots", "slots_libres", "intervalle_min", "intervalle_max"}},
 				},
 			},
 			"banque": {
@@ -249,6 +255,7 @@ const (
 )
 
 var correspondanceIcones = map[string]string{
+	"slots":           "reg-vaisseaux",
 	"sommeil":         "reg-sommeil",
 	"batiments":       "reg-batiments",
 	"centre_controle": "reg-centre-controle",

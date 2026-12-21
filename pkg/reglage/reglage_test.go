@@ -28,7 +28,7 @@ func catalogueTest() []Section {
 
 func TestToutesLesTachesDuCatalogueSontDesactiveesParDefaut(t *testing.T) {
 	r := New(t.TempDir())
-	if len(r.catalogue) != 17 {
+	if len(r.catalogue) != 18 {
 		t.Fatalf("%d sections", len(r.catalogue))
 	}
 	for _, s := range Catalogue() {
@@ -723,6 +723,34 @@ func TestOrionAnciennesAutorisations(t *testing.T) {
 		}
 		if r.Booleen("orion", "livraisons_jce") != autorise || r.Booleen("orion", "combats_jce") || r.Booleen("orion", "combats_jcj") || r.Booleen("orion", "livraisons_jcj") {
 			t.Fatal(noms)
+		}
+	}
+}
+
+func TestSlotsPersistance(t *testing.T) {
+	dir := t.TempDir()
+	r := New(dir)
+	if err := r.Enregistrer(Valeurs{"farm": {"max_slots": 8, "slots_libres": 2}, "banque": {"rapat_slots_libres": 3}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Enregistrer(Valeurs{"slots": {"cargos": 4, "rapatriement": 1}}); err != nil {
+		t.Fatal(err)
+	}
+	r = New(dir)
+	if _, err := r.Charger(); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		section, cle string
+		n            int
+	}{{"farm", "max_slots", 8}, {"farm", "slots_libres", 2}, {"banque", "rapat_slots_libres", 3}, {"slots", "cargos", 4}, {"slots", "rapatriement", 1}, {"slots", "orion", 1}, {"slots", "expeditions", 0}} {
+		if r.Entier(c.section, c.cle) != c.n {
+			t.Fatal(c)
+		}
+	}
+	for _, v := range []Valeurs{{"slots": {"cargos": -1}}, {"slots": {"orion": 2}}, {"slots": {"defense": 1.5}}} {
+		if r.Enregistrer(v) == nil {
+			t.Fatalf("valeur invalide acceptée %v", v)
 		}
 	}
 }

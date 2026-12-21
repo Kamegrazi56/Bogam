@@ -38,6 +38,7 @@ func (p Planete) cle() [3]int64 { return [3]int64{p.Coord.Galaxy, p.Coord.System
 // Etat : emplacements de flotte et vaisseaux en vol rattachés à chaque planète.
 type Etat struct {
 	Utilises, Total int64
+	PlacesFonction  func(int64) int64
 	EnVol           map[[3]int64]ogame.ShipsInfos
 }
 
@@ -386,6 +387,9 @@ func (t *Tache) passe(jeu Jeu, regles Regles, exclus map[[3]int64]bool, transfer
 	// Étape 2 : transferts en Stationner depuis les planètes en surplus (la plus proche d'abord).
 	if transferer {
 		places := etat.Total - etat.Utilises - int64(t.param.Entier(Section, CleSlotsLibres))
+		if etat.PlacesFonction != nil {
+			places = etat.PlacesFonction(places)
+		}
 		vitesse := t.vitesse()
 		deutLaisser := int64(t.param.Entier(Section, CleDeutLaisser))
 		deutDispo := map[[3]int64]int64{}

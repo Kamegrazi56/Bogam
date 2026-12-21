@@ -537,3 +537,14 @@ func TestSuiviTableauExpeditions(t *testing.T) {
 		t.Fatal("une expédition désactivée reste annoncée", date)
 	}
 }
+
+func TestSlotsExpeditions(t *testing.T) {
+	p, j, dort := base()
+	p.entiers[Section] = 2
+	j.etat = Etat{Total: 10, Utilises: 1, ExpTotal: 6, ExpUtilises: 1}
+	tache, _ := nouvelle(p, j, dort)
+	tache.Controler()
+	if len(j.envoyes) != 1 {
+		t.Fatal(j.envoyes)
+	}
+}

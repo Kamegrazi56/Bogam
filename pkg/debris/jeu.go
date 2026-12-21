@@ -36,6 +36,9 @@ func (j JeuOgame) Etat() (Etat, error) {
 	}
 	e := Etat{Utilises: slots.InUse, Total: slots.Total}
 	for _, f := range fleets {
+		if f.Mission == ogame.RecycleDebrisField {
+			e.SlotsOccupes++
+		}
 		if f.Mission == ogame.RecycleDebrisField && !f.ReturnFlight {
 			e.Recoltes = append(e.Recoltes, f.Destination)
 		}

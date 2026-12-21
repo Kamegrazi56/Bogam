@@ -31,6 +31,9 @@ func (j JeuOgame) Etat() (Etat, error) {
 	}
 	e := Etat{Utilises: slots.InUse, Total: slots.Total}
 	for _, f := range fleets {
+		if f.Mission == ogame.Spy {
+			e.SlotsOccupes++
+		}
 		v := Vol{Dest: f.Destination, Arrivee: time.Duration(f.ArriveIn) * time.Second, Retour: f.ReturnFlight}
 		switch {
 		case f.Mission == ogame.Spy && !f.ReturnFlight:

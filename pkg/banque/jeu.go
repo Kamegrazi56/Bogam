@@ -4,14 +4,16 @@ import (
 	"time"
 
 	"github.com/alaingilbert/ogame/pkg/ogame"
+	"github.com/alaingilbert/ogame/pkg/slots"
 	"github.com/alaingilbert/ogame/pkg/wrapper"
 )
 
 // JeuOgame branche la tâche sur le robot connecté au jeu.
 type JeuOgame struct {
-	Bot   *wrapper.OGame
-	Suivi *Suivi
-	Param Parametres
+	Limite *slots.Suivi
+	Bot    *wrapper.OGame
+	Suivi  *Suivi
+	Param  Parametres
 }
 
 // Lunes liste les lunes connues du robot (sans appel au jeu).
@@ -34,7 +36,7 @@ func (j JeuOgame) Etat() (Etat, error) {
 	if err != nil {
 		return Etat{}, err
 	}
-	e := Etat{Utilises: slots.InUse, Total: slots.Total}
+	e := Etat{Utilises: slots.InUse, Total: slots.Total, PlacesFonction: func(n int64) int64 { return j.Limite.Places(n, fleets) }}
 	e.Vols, err = j.Suivi.VolsBanque(fleets, j.Param)
 	if err != nil {
 		return Etat{}, err
@@ -151,6 +153,7 @@ func (j JeuOgame) Carburant(de, vers ogame.Coordinate, n int64, v ogame.Speed) i
 // Transporter envoie n grands transporteurs chargés en mission Transporter : le seul appel du
 // rapatriement qui agit dans le jeu. EnsureFleet refuse l'envoi si les cargos ne sont pas tous là.
 func (j JeuOgame) Transporter(p Planete, vers ogame.Coordinate, n int64, charge ogame.Resources, v ogame.Speed) error {
-	_, err := j.Bot.EnsureFleet(p.ID, ogame.ShipsInfos{LargeCargo: n}, v, vers, ogame.Transport, charge, 0, 0)
-	return err
+	return j.Limite.Envoyer(func() ([]ogame.Fleet, ogame.Slots, error) { return j.Bot.GetFleets() }, func() (ogame.Fleet, error) {
+		return j.Bot.EnsureFleet(p.ID, ogame.ShipsInfos{LargeCargo: n}, v, vers, ogame.Transport, charge, 0, 0)
+	})
 }

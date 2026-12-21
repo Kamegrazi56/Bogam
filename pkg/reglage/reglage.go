@@ -129,6 +129,10 @@ func NewAvec(dataDir string, catalogue []Section) *Reglages {
 func avecActif(cat []Section) []Section {
 	out := make([]Section, len(cat))
 	for i, s := range cat {
+		if s.Cle == "slots" {
+			out[i] = s
+			continue
+		}
 		s.Champs = append([]Champ{{
 			Cle: CleActif, Libelle: "Actif", Type: Booleen, Defaut: false,
 			Aide: "Interrupteur de la tâche (désactivé par défaut).",

@@ -312,3 +312,14 @@ func TestClesDuCatalogue(t *testing.T) {
 	}
 	t.Fatal("section absente du catalogue")
 }
+
+func TestSlotsRecolte(t *testing.T) {
+	tache, p, j := nouveau()
+	p.entiers[Section] = 1
+	j.etat.SlotsOccupes = 1
+	j.systemes[[2]int64{1, 100}] = Systeme{Champs: map[int64]Champ{8: {Metal: 1000, Requis: 1}}}
+	tache.Controler()
+	if len(j.envoyes) != 0 || len(j.lectures) != 0 {
+		t.Fatal(j.envoyes)
+	}
+}

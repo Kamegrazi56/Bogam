@@ -325,9 +325,17 @@ func aEnvoyer(e Etat, r reglages) (int, string) {
 	return int(n), ""
 }
 
+func (t *Tache) etatLimite(jeu Jeu) (Etat, error) {
+	e, err := jeu.Etat()
+	if plafond := t.param.Entier("slots", Section); plafond > 0 {
+		e.ExpTotal = min(e.ExpTotal, int64(plafond))
+	}
+	return e, err
+}
+
 // passe fait un passage. Elle renvoie le délai avant le prochain et un message.
 func (t *Tache) passe(jeu Jeu, r reglages) (time.Duration, string) {
-	e, err := jeu.Etat()
+	e, err := t.etatLimite(jeu)
 	if err != nil {
 		t.erreur("etat", "Expéditions : flottes illisibles ("+err.Error()+").")
 		return attenteErr, "Flottes illisibles, nouvel essai dans quelques minutes."
@@ -344,7 +352,7 @@ func (t *Tache) passe(jeu Jeu, r reglages) (time.Duration, string) {
 	t.mu.Lock()
 	t.envoyes += envoyes
 	t.mu.Unlock()
-	if e2, err := jeu.Etat(); err == nil {
+	if e2, err := t.etatLimite(jeu); err == nil {
 		e = e2
 	}
 	d, suite := t.attente(e, r)
@@ -454,10 +462,10 @@ func (t *Tache) depuis(jeu Jeu, r reglages, u Univers, d Cible, k int) (envoyes 
 			return envoyes, true, "arrêt demandé"
 		}
 		// Un dernier regard sur les emplacements avant chaque départ, comme TBot.
-		if e, err := jeu.Etat(); err != nil {
+		if e, err := t.etatLimite(jeu); err != nil {
 			t.erreur("etat", "Expéditions : flottes illisibles ("+err.Error()+").")
 			return envoyes, true, "flottes illisibles"
-		} else if e.ExpTotal-e.ExpUtilises < 1 || e.Total-e.Utilises < 1 {
+		} else if e.ExpTotal-e.ExpUtilises < 1 || e.Total-e.Utilises <= r.libres {
 			return envoyes, true, ""
 		}
 		if i > 0 {

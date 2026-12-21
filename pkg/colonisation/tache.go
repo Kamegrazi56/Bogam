@@ -11,6 +11,7 @@ import (
 
 	"github.com/alaingilbert/ogame/pkg/ogame"
 	"github.com/alaingilbert/ogame/pkg/passage"
+	"github.com/alaingilbert/ogame/pkg/slots"
 	"github.com/labstack/echo/v4"
 )
 
@@ -43,6 +44,7 @@ type Vol struct {
 // Etat : emplacements de flotte et colonisations en vol.
 type Etat struct {
 	Utilises, Total int64
+	SlotsOccupes    int // Inclut aussi les retours de Colonize.
 	Colonisations   []Vol
 }
 
@@ -398,6 +400,7 @@ func (t *Tache) passe(jeu Jeu, origine ogame.Coordinate, zones []Zone) (time.Dur
 		return t.intervalleAlea(), fmt.Sprintf("Aucune nouvelle planète nécessaire (planètes %d/%d, %d à laisser libre).", actuelles, max, libres)
 	}
 	places := e.Total - e.Utilises - int64(t.param.Entier(Section, CleSlotsLibres))
+	places = slots.Disponibles(places, t.param.Entier("slots", Section), e.SlotsOccupes)
 	if places <= 0 {
 		return t.intervalleAlea(), "Pas d'emplacement de flotte libre (en gardant ceux à laisser libres)."
 	}

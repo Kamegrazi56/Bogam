@@ -9,6 +9,7 @@ import (
 )
 
 type transportEscale interface {
+	EmplacementsEscale() (int64, error)
 	TransporterEscale(de, vers Planete, n int64, charge ogame.Resources) error
 }
 
@@ -114,8 +115,7 @@ func (j *jeuEscale) Stock(p Planete) (ogame.Resources, int64, error) {
 }
 
 func (j *jeuEscale) EmplacementsLibres() (int64, error) {
-	n, err := j.JeuAction.EmplacementsLibres()
-	return max(0, n-1), err
+	return j.EmplacementsEscale()
 }
 
 func (j *jeuEscale) Transporter(de, vers Planete, n int64, charge ogame.Resources) error {

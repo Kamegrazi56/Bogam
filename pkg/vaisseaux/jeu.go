@@ -4,11 +4,15 @@ import (
 	"errors"
 
 	"github.com/alaingilbert/ogame/pkg/ogame"
+	"github.com/alaingilbert/ogame/pkg/slots"
 	"github.com/alaingilbert/ogame/pkg/wrapper"
 )
 
 // JeuOgame branche la tâche sur le robot connecté au jeu.
-type JeuOgame struct{ Bot *wrapper.OGame }
+type JeuOgame struct {
+	Limite *slots.Suivi
+	Bot    *wrapper.OGame
+}
 
 // Planetes liste les planètes connues du robot (sans appel au jeu). Les lunes n'y sont jamais.
 func (j JeuOgame) Planetes() ([]Planete, error) {
@@ -30,9 +34,10 @@ func (j JeuOgame) Etat() (Etat, error) {
 		return Etat{}, err
 	}
 	return Etat{
-		Utilises: slots.InUse,
-		Total:    slots.Total,
-		EnVol:    FlottesEnVol(fleets),
+		Utilises:       slots.InUse,
+		Total:          slots.Total,
+		EnVol:          FlottesEnVol(fleets),
+		PlacesFonction: func(n int64) int64 { return j.Limite.Places(n, fleets) },
 	}, nil
 }
 
@@ -137,8 +142,9 @@ func (j JeuOgame) Distance(a, b ogame.Coordinate) int64 {
 // Stationner envoie les vaisseaux de surplus en mission Stationner sans ressources : un des deux
 // appels qui agissent dans le jeu. EnsureFleet refuse l'envoi si tous les vaisseaux ne sont pas là.
 func (j JeuOgame) Stationner(de Planete, vers ogame.Coordinate, ships ogame.ShipsInfos, vitesse ogame.Speed) error {
-	_, err := j.Bot.EnsureFleet(de.ID, ships, vitesse, vers, ogame.Park, ogame.Resources{}, 0, 0)
-	return err
+	return j.Limite.Envoyer(func() ([]ogame.Fleet, ogame.Slots, error) { return j.Bot.GetFleets() }, func() (ogame.Fleet, error) {
+		return j.Bot.EnsureFleet(de.ID, ships, vitesse, vers, ogame.Park, ogame.Resources{}, 0, 0)
+	})
 }
 
 // Construire met des vaisseaux en production au chantier spatial : l'autre appel qui agit dans le jeu.

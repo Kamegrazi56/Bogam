@@ -335,6 +335,9 @@ func (t *Rapatriement) passe(jeu JeuRapat, lunes []ogame.Coordinate, seuils Seui
 		debut = dock // arrivée directe, aucun transfert de la planète vers sa lune
 	}
 	places := etat.Total - etat.Utilises - int64(t.param.Entier(Section, CleRapatSlots))
+	if etat.PlacesFonction != nil {
+		places = etat.PlacesFonction(places)
+	}
 
 	var wake time.Duration = -1 // attente la plus courte avant qu'il y ait quelque chose à faire
 	attendre := func(d time.Duration) {

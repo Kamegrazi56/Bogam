@@ -603,3 +603,13 @@ func TestRapatEtape2GardeLesRessourcesReserveesSurLaPlaneteLiee(t *testing.T) {
 		t.Fatalf("seuls 400 000 de métal sont libres (< 1 million laissé sur place) : rien ne part (%v)", j.transports)
 	}
 }
+
+func TestSlotsRapat(t *testing.T) {
+	tache, _, j := nouveauRapat()
+	j.etat.PlacesFonction = func(int64) int64 { return 0 }
+	avancerRapat(tache, j, 25*time.Minute)
+	tache.Controler()
+	if len(j.transports) != 0 {
+		t.Fatal(j.transports)
+	}
+}
