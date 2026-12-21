@@ -17,6 +17,7 @@ const Section = "orion"
 
 type Parametres interface {
 	Actif(section string) bool
+	Booleen(section, cle string) bool
 	Entier(section, cle string) int
 	Texte(section, cle string) string
 }
@@ -24,6 +25,7 @@ type Parametres interface {
 type Jeu interface {
 	GetCachedCelestial(wrapper.IntoCelestial) (wrapper.Celestial, error)
 	GetOrionMissions(ogame.CelestialID) ([]wrapper.OrionMission, error)
+	GetOrionOffers(ogame.CelestialID) ([]wrapper.OrionOffer, error)
 	GetOrionDeliveries(ogame.CelestialID) ([]wrapper.OrionDelivery, error)
 	ServerTime() (time.Time, error)
 	ScanOrion(ogame.CelestialID, func() (bool, error)) error
@@ -84,9 +86,9 @@ func (t *Tache) controlerPassage(force bool) error {
 		}
 	}
 	for _, mission := range missions {
-		if mission.CanSend && t.autorise(mission.Name) {
+		if mission.CanSend && t.autoriseLivraisonJcE(mission.Name) {
 			t.departEnCours = id
-			_, err := jeu.SendOrionDelivery(id, mission.ID, t.autorise)
+			_, err := jeu.SendOrionDelivery(id, mission.ID, t.autoriseLivraisonJcE)
 			return err
 		}
 	}
@@ -106,8 +108,8 @@ func (t *Tache) controlerPassage(force bool) error {
 		return err
 	}
 	for _, livraison := range livraisons {
-		if t.autorise(livraison.Name) {
-			if err := jeu.ActivateOrionDelivery(id, livraison.ID, math.MaxInt64, t.autorise); err != nil {
+		if t.autoriseLivraisonJcE(livraison.Name) {
+			if err := jeu.ActivateOrionDelivery(id, livraison.ID, math.MaxInt64, t.autoriseLivraisonJcE); err != nil {
 				return err
 			}
 			t.departEnCours = id

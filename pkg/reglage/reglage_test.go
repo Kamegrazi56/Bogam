@@ -685,18 +685,44 @@ func TestFormaterDureeEtErreurs(t *testing.T) {
 }
 
 func TestOrionSelectionEnregistree(t *testing.T) {
-	dir := t.TempDir()
-	r := New(dir)
-	if r.Texte("orion", "missions") != "*" {
-		t.Fatal("compatibilité des réglages existants")
-	}
-	for _, noms := range []string{"Métal;Cristal", ""} {
-		if err := r.Enregistrer(Valeurs{"orion": {"missions": noms}}); err != nil {
+	cles := []string{"livraisons_jce", "livraisons_jcj", "combats_jce", "combats_jcj"}
+	for masque := 0; masque < 16; masque++ {
+		dir := t.TempDir()
+		r := New(dir)
+		choix := map[string]any{}
+		for i, k := range cles {
+			choix[k] = masque&(1<<i) != 0
+		}
+		if err := r.Enregistrer(Valeurs{"orion": choix}); err != nil {
 			t.Fatal(err)
 		}
 		r = New(dir)
-		if ok, err := r.Charger(); err != nil || !ok || r.Texte("orion", "missions") != noms {
-			t.Fatal(noms, err)
+		if ok, err := r.Charger(); err != nil || !ok {
+			t.Fatal(err)
+		}
+		for k, v := range choix {
+			if r.Booleen("orion", k) != v {
+				t.Fatal(masque, k)
+			}
+		}
+	}
+}
+
+func TestOrionAnciennesAutorisations(t *testing.T) {
+	for noms, autorise := range map[string]bool{"*": true, "": false, "Métal;Cristal": false} {
+		r := New(t.TempDir())
+		b, err := json.Marshal(Valeurs{"orion": {"missions": noms}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(r.path, b, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = r.Charger(); err != nil {
+			t.Fatal(err)
+		}
+		if r.Booleen("orion", "livraisons_jce") != autorise || r.Booleen("orion", "combats_jce") || r.Booleen("orion", "combats_jcj") || r.Booleen("orion", "livraisons_jcj") {
+			t.Fatal(noms)
 		}
 	}
 }

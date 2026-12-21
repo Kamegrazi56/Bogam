@@ -498,7 +498,10 @@ func constructionDefenses() []Champ {
 
 func orion() []Champ {
 	return []Champ{
-		{Cle: "missions", Libelle: "Livraisons JcE autorisées", Type: Texte, Defaut: "*", LongMax: 2000, Aide: "Seuls les noms cochés sont autorisés, quel que soit le niveau. Sans sélection, aucun nouveau scan ni départ. Les gains restent récupérables si la tâche est active avec un quota positif."},
+		{Cle: "livraisons_jce", Libelle: "Livraisons JcE", Type: Booleen, Defaut: true, Aide: "Autoriser toutes les livraisons JcE. Décocher suspend les nouveaux scans et départs, sans empêcher les retraits déjà disponibles."},
+		{Cle: "livraisons_jcj", Libelle: "Livraisons JcJ", Type: Booleen, Defaut: false, Aide: "Autorisation mémorisée. Les livraisons JcJ ne sont pas automatisées."},
+		{Cle: "combats_jce", Libelle: "Combats JcE", Type: Booleen, Defaut: false, Aide: "Autorisation mémorisée. Les combats JcE ne sont pas automatisés."},
+		{Cle: "combats_jcj", Libelle: "Combats JcJ", Type: Booleen, Defaut: false, Aide: "Autorisation mémorisée. Les combats JcJ ne sont pas automatisés."},
 		{Cle: "origine", Libelle: "Planètes de départ", Aide: "Bogam tire au sort une planète parmi celles cochées pour une nouvelle livraison.", Type: Texte, Defaut: "", LongMax: 1000, Position: PosCasesPlanetes},
 		{Cle: "scans_par_jour", Libelle: "Nombre maximal de tirages par jour", Aide: "Un tirage correspond à un scan lancé par Bogam. Compteur remis à zéro à minuit, heure du jeu. 0 = tâche en attente.", Type: Entier, Defaut: 0, Min: &zero},
 	}

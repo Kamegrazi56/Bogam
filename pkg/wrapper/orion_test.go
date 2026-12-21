@@ -180,3 +180,15 @@ func TestOrionNomAvantEnvoi(t *testing.T) {
 	_, _, err = orionDeliveryTarget(body, 123, func(n string) bool { return n == "Livraison cristal" })
 	require.NoError(t, err)
 }
+
+func TestOrionCatalogueSecteurs(t *testing.T) {
+	card := func(name, sector, kind string) string {
+		return fmt.Sprintf(`<div class="scannerResultCard"><div class="scannerResultTitle">
+ <span class="scannerResultName">%s</span><span class="scannerResultTypeIcon tooltip %s"></span></div>
+ <div class="scannerResultRow"><span class="scannerResultTypeIcon %s titleTypeIcon"></span></div></div>`, name, sector, kind)
+	}
+	body := []byte(`<div id="scanner">` + card("Sauvetage", "pve", "pvp") + card("Sauvetage", "pvp", "pvp") + card("Sauvetage", "pve", "pvp") + card("Livraison&nbsp;: métal", "pve", "delivery") + card("Nébuleuse mystérieuse", "pvp", "delivery") + card("Inconnue", "pve", "other") + card("Ambiguë", "pve pvp", "delivery") + "</div>")
+	got, err := parseOrionOffers(body)
+	require.NoError(t, err)
+	require.Equal(t, []OrionOffer{{"Sauvetage", "combats_jce"}, {"Sauvetage", "combats_jcj"}, {"Livraison : métal", "livraisons_jce"}, {"Nébuleuse mystérieuse", "livraisons_jcj"}}, got)
+}

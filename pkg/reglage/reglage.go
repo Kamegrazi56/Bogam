@@ -334,6 +334,14 @@ func (r *Reglages) Charger() (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	v := r.defauts()
+	// Une ancienne liste de noms ne vaut pas autorisation de toute la catégorie.
+	if o := brut["orion"]; o != nil && v["orion"] != nil {
+		if _, explicit := o["livraisons_jce"]; explicit {
+			v["orion"]["livraisons_jce"] = false // en cas de valeur invalide
+		} else if noms, ancien := o["missions"]; ancien {
+			v["orion"]["livraisons_jce"] = noms == "*"
+		}
+	}
 	for sk, m := range brut {
 		s := r.section(sk)
 		if s == nil {

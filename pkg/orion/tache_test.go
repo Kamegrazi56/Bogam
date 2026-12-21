@@ -14,13 +14,9 @@ import (
 
 type testParam struct{ actif bool }
 
-func (p testParam) Actif(string) bool { return p.actif }
-func (testParam) Texte(_, cle string) string {
-	if cle == "missions" {
-		return "*"
-	}
-	return "6:440:14"
-}
+func (p testParam) Actif(string) bool        { return p.actif }
+func (testParam) Texte(_, _ string) string   { return "6:440:14" }
+func (testParam) Booleen(_, cle string) bool { return cle == "livraisons_jce" }
 func (testParam) Entier(_, cle string) int {
 	if cle == "scans_par_jour" {
 		return 1
@@ -44,6 +40,9 @@ func (j *testJeu) GetCachedCelestial(wrapper.IntoCelestial) (wrapper.Celestial, 
 }
 func (j *testJeu) GetOrionMissions(ogame.CelestialID) ([]wrapper.OrionMission, error) {
 	return j.missions, nil
+}
+func (j *testJeu) GetOrionOffers(ogame.CelestialID) ([]wrapper.OrionOffer, error) {
+	return []wrapper.OrionOffer{{Group: "combats_jce", Name: "Sauvetage"}}, nil
 }
 func (j *testJeu) GetOrionDeliveries(ogame.CelestialID) ([]wrapper.OrionDelivery, error) {
 	return j.livraisons, nil
@@ -151,36 +150,30 @@ func TestQuotaOrionSurvitAuRedemarrage(t *testing.T) {
 
 type autorisationsTest struct {
 	testParam
-	noms string
+	choix map[string]bool
 }
 
-func (p *autorisationsTest) Texte(s, cle string) string {
-	if cle == "missions" {
-		return p.noms
-	}
-	return p.testParam.Texte(s, cle)
-}
+func (p autorisationsTest) Booleen(_, cle string) bool { return p.choix[cle] }
+
 func TestOrionAutorisations(t *testing.T) {
-	p := &autorisationsTest{testParam{true}, ""}
+	p := autorisationsTest{testParam{true}, map[string]bool{"combats_jce": true, "combats_jcj": true, "livraisons_jcj": true}}
 	j := &testJeu{}
 	task := New(t.TempDir(), p, func() Jeu { return j }, func() bool { return false })
 	passage := func() { t.Helper(); require.NoError(t, task.controler()) }
 	passage()
+	j.livraisons = []wrapper.OrionDelivery{{ID: 2, Name: "Livraison encore inconnue"}}
+	passage()
 	require.Empty(t, j.actions)
-	p.noms = "Métal;Livraison cristal"
-	require.False(t, task.autorise("Livraison"))
-	require.False(t, task.autorise(""))
-	require.True(t, task.autorise(" LIVRAISON  cristal "))
-	j.livraisons = []wrapper.OrionDelivery{{ID: 1, Name: "Autre"}, {ID: 2, Name: "Métal"}}
+	p.choix["livraisons_jce"] = true
 	passage()
 	require.Equal(t, int64(2), j.activated)
-	j.missions = []wrapper.OrionMission{{ID: 3, Name: "Métal", CanSend: true}}
-	p.noms = "Livraison cristal"
+	j.missions = []wrapper.OrionMission{{ID: 3, Name: "Autre libellé", CanSend: true}}
+	p.choix["livraisons_jce"] = false
 	passage()
 	require.Equal(t, []string{"activation"}, j.actions)
-	p.noms = "Métal"
+	p.choix["livraisons_jce"] = true
 	passage()
-	p.noms = ""
+	p.choix["livraisons_jce"] = false
 	j.missions[0].CanCollect = true
 	passage()
 	require.Equal(t, []string{"activation", "envoi", "retrait"}, j.actions)
@@ -197,5 +190,19 @@ func TestOrionLectureSansScan(t *testing.T) {
 	e.ServeHTTP(w, req)
 	require.Equal(t, 200, w.Code)
 	require.JSONEq(t, `["Cristal","Métal"]`, w.Body.String())
+	require.Empty(t, j.actions)
+}
+
+func TestOrionCatalogueSansScan(t *testing.T) {
+	j := &testJeu{}
+	task := New(t.TempDir(), testParam{}, func() Jeu { return j }, func() bool { return false })
+	e := echo.New()
+	task.Routes(e)
+	req := httptest.NewRequest("POST", "/reglage/orion/missions?origine=1:2:3", nil)
+	req.Header.Set("X-Bogam", "1")
+	w := httptest.NewRecorder()
+	e.ServeHTTP(w, req)
+	require.Equal(t, 200, w.Code)
+	require.JSONEq(t, `[{"nom":"Sauvetage","groupe":"combats_jce"}]`, w.Body.String())
 	require.Empty(t, j.actions)
 }
