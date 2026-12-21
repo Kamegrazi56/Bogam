@@ -35,8 +35,21 @@ La documentation d'origine est dans `README-ogame.mod.md` et `doc/`.
 
 ## Alerte de connexion OGame sur Discord
 
-Avec le bot Discord configuré (`BOGAM_DISCORD_TOKEN`, `BOGAM_DISCORD_CHANNEL_ID`
-et `BOGAM_DISCORD_OWNER_ID`), Bogam mentionne le propriétaire dans le salon prévu
+Dans **Compte → Discord**, renseignez le jeton du bot, l’identifiant du salon
+et celui du propriétaire. Cochez **Activer Discord** puis cliquez sur
+**Enregistrer Discord**. La connexion démarre immédiatement et son état
+s’affiche dans le panneau. Le bot annonce son démarrage dans le salon.
+La page reste accessible quand OGame est déconnecté.
+
+Bogam recharge les réglages depuis `/data/discord.json` au démarrage.
+Ce fichier privé (permissions 0600) contient le jeton en clair. Protégez
+l’accès à Bogam, au volume et aux sauvegardes. Le navigateur ne reçoit
+jamais le jeton enregistré. Laissez le champ vide pour le conserver ou
+saisissez-le à nouveau pour changer de salon ou de propriétaire.
+Décochez **Activer Discord** et enregistrez pour désactiver le bot sans
+effacer les réglages. Les anciennes variables Discord ne sont plus lues.
+
+Bogam mentionne le propriétaire dans le salon prévu
 si la connexion initiale ou une reconnexion à OGame échoue. Les tentatives suivantes
 restent silencieuses jusqu'à une connexion réussie. Le suivi repart à zéro au
 redémarrage de Bogam. La commande `/etat` permet de vérifier la connexion au jeu.

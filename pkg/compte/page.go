@@ -10,6 +10,16 @@ var page = `<!doctype html>
 <title>Bogam – Compte</title>
 <style>
 /*HABILLAGE_CSS*/
+ #discord{margin:20px auto}
+ #discord summary{cursor:pointer;font:600 var(--t-corps) var(--police)}
+ #discordEtat{font:400 var(--t-meta) var(--police);color:var(--clair);margin-left:12px}
+ #discordForm{max-width:760px;margin:auto}
+ #discordForm p,#discordNote{color:var(--doux)}
+ #discordChamps{border:0;padding:0;min-width:0;margin:0}
+ #discord .destinataires{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:0 20px}
+ #discordActif{width:auto;vertical-align:middle}
+ #discordRetour:not(:empty){margin-top:16px}
+ #discordRetour.erreur{color:var(--ambre)}
  .champ{margin:0 0 var(--sp-5)}
  .champ label{display:block;margin:0 0 var(--sp-2);font-size:var(--t-corps)}
  .mdp{display:flex;gap:var(--sp-2)}
@@ -59,6 +69,26 @@ var page = `<!doctype html>
  <div id="diag"></div>
  </div>
  </section>
+<details id="discord" class="panneau">
+ <summary>Discord <span id="discordEtat" role="status">Chargement…</span></summary>
+ <form id="discordForm" autocomplete="off">
+  <p>Recevez les alertes de connexion et de défense dans votre salon. Seul le propriétaire peut utiliser /etat, /pause et /reprise.</p>
+  <fieldset id="discordChamps" disabled>
+   <div class="champ">
+    <label for="discordToken">Jeton du bot Discord</label>
+    <input id="discordToken" type="password" maxlength="512" autocomplete="new-password" spellcheck="false">
+    <small id="discordNote"></small>
+   </div>
+   <div class="destinataires">
+    <div class="champ"><label for="discordSalon">Identifiant du salon</label><input id="discordSalon" type="text" inputmode="numeric" pattern="[1-9][0-9]{16,19}" maxlength="20" required></div>
+    <div class="champ"><label for="discordProprio">Identifiant du propriétaire</label><input id="discordProprio" type="text" inputmode="numeric" pattern="[1-9][0-9]{16,19}" maxlength="20" required></div>
+   </div>
+   <div class="ligne"><label><input id="discordActif" type="checkbox" checked> Activer Discord</label>
+   <button class="go" type="submit">Enregistrer Discord</button></div>
+  </fieldset>
+  <div id="discordRetour" role="status"></div>
+ </form>
+</details>
 </main>
 <script>
 const $ = id => document.getElementById(id);
@@ -147,6 +177,47 @@ $('f').addEventListener('submit', async ev => {
   if(!timer) timer=setTimeout(charger,5000);
 });
 charger();
+
+let discordCharge=false, discordTour=0;
+async function discord(enregistrer){
+ const tour=++discordTour, retour=$('discordRetour'), token=$('discordToken');
+ const options={cache:'no-store',headers:{'X-Bogam':'1'},signal:AbortSignal.timeout(10000)};
+ if(enregistrer){
+  options.method='POST';
+  options.headers['Content-Type']='application/json';
+  options.body=JSON.stringify({actif:$('discordActif').checked,token:token.value,
+   salon:$('discordSalon').value,proprietaire:$('discordProprio').value});
+  $('discordChamps').disabled=true;
+  retour.textContent='Enregistrement…';
+ }
+ try{
+  const r=await fetch('/compte/discord',options);
+  const s=await r.json();
+  if(tour!==discordTour)return;
+  if(!r.ok)throw Error(s.error || 'Réglages indisponibles.');
+  $('discordEtat').textContent=s.etat;
+  if(!discordCharge || enregistrer){
+   $('discordSalon').value=s.salon;
+   $('discordProprio').value=s.proprietaire;
+   $('discordActif').checked=s.actif || !s.jetonEnregistre;
+   token.value='';
+   token.required=!s.jetonEnregistre;
+   $('discordNote').textContent=s.jetonEnregistre?'Jeton enregistré. Laissez ce champ vide pour le conserver. Saisissez-le à nouveau pour changer de destinataire.':'Le jeton reste dans les données de Bogam.';
+   retour.className='';
+   retour.textContent=enregistrer?'Réglages Discord enregistrés.':'';
+   discordCharge=true;
+  }
+ }catch(e){
+  if(tour!==discordTour)return;
+  if(enregistrer){retour.className='erreur';retour.textContent=e.name==='Error'?e.message:'Enregistrement non confirmé.';}
+  else $('discordEtat').textContent='État indisponible';
+ }finally{
+  if(tour===discordTour)$('discordChamps').disabled=!discordCharge;
+ }
+}
+$('discordForm').onsubmit=ev=>{ev.preventDefault();discord(true);};
+discord(false);
+setInterval(()=>{if(!document.hidden && (!$('discordChamps').disabled || !discordCharge))discord(false);},5000);
 </script>
 </body>
 </html>`

@@ -3,7 +3,10 @@ package main
 import (
 	"context"
 	"log"
+	"sync/atomic"
 	"time"
+
+	"github.com/labstack/echo/v4"
 
 	"github.com/alaingilbert/ogame/pkg/compte"
 	"github.com/alaingilbert/ogame/pkg/defense"
@@ -35,20 +38,9 @@ func (r robotDiscord) MettreEnPause(en bool, duree time.Duration) (bool, error) 
 	return changed, err
 }
 
-// demarrerDiscord lance le pilotage par Discord si BOGAM_DISCORD_TOKEN est renseigné. Sans salon ni
-// propriétaire, il ne démarre pas. À appeler avant de lancer la tâche Défense (il branche ses alertes).
-// Une panne de Discord ne gêne jamais le robot.
-func demarrerDiscord(ctx context.Context, jrn *journal.Journal, comptes *compte.Manager, p *pause.Pause,
+// Brancher les alertes avant le lancement de la tâche Défense.
+func demarrerDiscord(ctx context.Context, e *echo.Echo, jrn *journal.Journal, comptes *compte.Manager, p *pause.Pause,
 	gardien *sommeil.Gardien, def *defense.Tache) {
-	cfg := bogamdiscord.ConfigDepuisEnv()
-	if !cfg.Voulu() {
-		return
-	}
-	jrn.MasquerValeur(cfg.Token)
-	if err := cfg.Valider(); err != nil {
-		log.Println("Discord : pilotage non démarré,", err)
-		return
-	}
 	robot := robotDiscord{pause: p, sources: bogamdiscord.Sources{
 		Connecte: comptes.Connecte,
 		Pause: func() (bool, time.Time, time.Time) {
@@ -69,7 +61,28 @@ func demarrerDiscord(ctx context.Context, jrn *journal.Journal, comptes *compte.
 			return out
 		},
 	}}
-	bot := bogamdiscord.Demarrer(ctx, cfg, robot)
-	comptes.SurPanne(bot.AlerterConnexion)
-	def.SurAlerte(bot.Alerter)
+	var actif atomic.Pointer[bogamdiscord.Bot]
+	def.SurAlerte(func(texte string) {
+		if bot := actif.Load(); bot != nil {
+			bot.Alerter(texte)
+		}
+	})
+	var annuler context.CancelFunc
+	bogamdiscord.Reglages(e, compte.DossierDonnees(), func(cfg bogamdiscord.Config) func() string {
+		comptes.SurPanne(nil)
+		actif.Store(nil)
+		if annuler != nil {
+			annuler()
+		}
+		if !cfg.Actif {
+			return nil
+		}
+		jrn.MasquerValeur(cfg.Token)
+		session, cancel := context.WithCancel(ctx)
+		annuler = cancel
+		bot := bogamdiscord.Demarrer(session, cfg, robot)
+		actif.Store(bot)
+		comptes.SurPanne(bot.AlerterConnexion)
+		return bot.EtatConnexion
+	})
 }

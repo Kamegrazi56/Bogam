@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
@@ -20,6 +21,15 @@ type Bot struct {
 	cfg     Config
 	robot   Robot
 	alertes chan string
+	etat    atomic.Value
+}
+
+// EtatConnexion distingue une configuration enregistrée d'une session ouverte.
+func (b *Bot) EtatConnexion() string {
+	if s, ok := b.etat.Load().(string); ok {
+		return s
+	}
+	return "Connexion en cours…"
 }
 
 // Demarrer connecte le bot en arrière-plan (nouvel essai toutes les minutes si Discord est
@@ -56,6 +66,7 @@ func (b *Bot) boucle(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
+		b.etat.Store("Échec de connexion. Nouvel essai dans une minute.")
 		log.Printf("Discord : %v. Nouvel essai dans %s.", err, attenteReconnexion)
 		select {
 		case <-ctx.Done():
@@ -73,11 +84,18 @@ func (b *Bot) session(ctx context.Context) error {
 		return fmt.Errorf("création du bot impossible : %s", b.sansJeton(err))
 	}
 	s.Identify.Intents = discordgo.IntentsGuilds
-	s.AddHandler(b.surInteraction)
+	s.AddHandler(func(s *discordgo.Session, i *discordgo.InteractionCreate) {
+		if ctx.Err() == nil {
+			b.surInteraction(s, i)
+		}
+	})
 	if err := s.Open(); err != nil {
 		return fmt.Errorf("connexion impossible : %s", b.sansJeton(err))
 	}
 	defer s.Close()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	salon, err := s.Channel(b.cfg.SalonID, discordgo.WithContext(ctx))
 	if err != nil {
 		return fmt.Errorf("salon %s illisible : %s", b.cfg.SalonID, b.sansJeton(err))
@@ -88,8 +106,16 @@ func (b *Bot) session(ctx context.Context) error {
 	if _, err := s.ApplicationCommandBulkOverwrite(s.State.User.ID, salon.GuildID, commandes(), discordgo.WithContext(ctx)); err != nil {
 		return fmt.Errorf("enregistrement des commandes impossible : %s", b.sansJeton(err))
 	}
+	b.etat.Store("Connecté")
+	s.AddHandler(func(_ *discordgo.Session, _ *discordgo.Disconnect) {
+		b.etat.Store("Discord déconnecté. Reconnexion en cours…")
+	})
+	s.AddHandler(func(_ *discordgo.Session, _ *discordgo.Connect) {
+		b.etat.Store("Connecté")
+	})
 	log.Println("Discord : bot connecté, commandes /etat, /pause et /reprise prêtes.")
 	if _, err := s.ChannelMessageSend(b.cfg.SalonID, "Bot Discord de Bogam en ligne. Commandes : `/etat`, `/pause`, `/reprise`.", discordgo.WithContext(ctx)); err != nil {
+		b.etat.Store("Connecté, envoi impossible. Vérifiez le salon.")
 		log.Println("Discord : message de démarrage non envoyé :", b.sansJeton(err))
 	}
 	for {
@@ -99,7 +125,10 @@ func (b *Bot) session(ctx context.Context) error {
 		case texte := <-b.alertes:
 			_, err := s.ChannelMessageSendComplex(b.cfg.SalonID, b.messageAlerte(texte), discordgo.WithContext(ctx))
 			if err != nil {
+				b.etat.Store("Connecté, alerte non envoyée.")
 				log.Println("Discord : alerte non envoyée :", b.sansJeton(err))
+			} else {
+				b.etat.Store("Connecté")
 			}
 		}
 	}

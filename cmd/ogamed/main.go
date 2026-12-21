@@ -565,8 +565,8 @@ func start(ctx context.Context, c *cli.Command) error {
 		return nil
 	}, gardien.Dort)
 	defenseTache.Routes(e)
-	// Pilotage par Discord (éteint tant que BOGAM_DISCORD_TOKEN est vide).
-	demarrerDiscord(ctx, jrn, comptes, pauseRobot, gardien, defenseTache)
+	// Pilotage par Discord depuis la page Compte.
+	demarrerDiscord(ctx, e, jrn, comptes, pauseRobot, gardien, defenseTache)
 	go defenseTache.Lancer(ctx.Done(), reglages.Brancher(defense.Section))
 	// Tâche Recherches : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas allumé et
 	// qu'aucun niveau maximum n'est choisi ; ne lance rien pendant le sommeil du robot.

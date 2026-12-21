@@ -76,28 +76,6 @@ func TestRepondrePauseEnregistrementEchoue(t *testing.T) {
 	}
 }
 
-func TestConfigValider(t *testing.T) {
-	if err := (Config{Token: "x"}).Valider(); err == nil || !strings.Contains(err.Error(), "CHANNEL_ID") || !strings.Contains(err.Error(), "OWNER_ID") {
-		t.Fatalf("erreur attendue pour les deux variables : %v", err)
-	}
-	if err := cfgTest.Valider(); err != nil {
-		t.Fatal(err)
-	}
-	if (Config{}).Voulu() || !cfgTest.Voulu() {
-		t.Fatal("Voulu suit le jeton")
-	}
-}
-
-func TestConfigDepuisEnv(t *testing.T) {
-	t.Setenv("BOGAM_DISCORD_TOKEN", " tok ")
-	t.Setenv("BOGAM_DISCORD_CHANNEL_ID", "12")
-	t.Setenv("BOGAM_DISCORD_OWNER_ID", "34")
-	c := ConfigDepuisEnv()
-	if c.Token != "tok" || c.SalonID != "12" || c.ProprietaireID != "34" {
-		t.Fatalf("%+v", c)
-	}
-}
-
 func TestEtatTexte(t *testing.T) {
 	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
 	s := Sources{

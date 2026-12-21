@@ -5,9 +5,7 @@
 # OGAMED_AUTO_LOGIN reste à false tant que les identifiants ne sont pas saisis :
 # sans eux, le programme s'arrête et le conteneur redémarre en boucle.
 # OGAMED_AUTH_USERNAME / OGAMED_AUTH_PASSWORD protègent l'accès à l'API : à renseigner.
-# Pilotage par Discord (facultatif) : BOGAM_DISCORD_TOKEN est un secret, à saisir seulement dans
-# les variables Portainer. Sans lui, Discord reste éteint. Le salon et le propriétaire sont
-# obligatoires dès que le jeton est donné.
+# Discord se configure sur la page Compte de Bogam.
 services:
   bogam:
     image: ghcr.io/kamegrazi56/bogam:latest
@@ -21,9 +19,6 @@ services:
       OGAMED_AUTO_LOGIN: ${OGAMED_AUTO_LOGIN:-false}
       OGAMED_AUTH_USERNAME: ${OGAMED_AUTH_USERNAME:-}
       OGAMED_AUTH_PASSWORD: ${OGAMED_AUTH_PASSWORD:-}
-      BOGAM_DISCORD_TOKEN: ${BOGAM_DISCORD_TOKEN:-}
-      BOGAM_DISCORD_CHANNEL_ID: ${BOGAM_DISCORD_CHANNEL_ID:-}
-      BOGAM_DISCORD_OWNER_ID: ${BOGAM_DISCORD_OWNER_ID:-}
       CORS_ENABLED: "true"
     # Cartes graphiques du navigateur de l'onglet Écran (GRAZI-206) : essai de la NVIDIA, puis de l'Intel, puis du processeur.
     # La carte retenue ou le message d'erreur de celle qui a échoué s'affiche sur la page Écran.

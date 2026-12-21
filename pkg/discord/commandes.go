@@ -10,15 +10,11 @@
 // (voir pkg/defense : SurAlerte). Cette alerte n'existe donc que si la tâche Défense est allumée
 // dans l'onglet Réglage.
 //
-// Le module est éteint tant que BOGAM_DISCORD_TOKEN est vide. Le jeton ne se lit que dans
-// l'environnement : il n'est écrit ni dans le dépôt ni dans le dossier de données.
+// Les réglages sont conservés dans le dossier de données de Bogam.
 package discord
 
 import (
-	"errors"
 	"fmt"
-	"os"
-	"strings"
 	"time"
 )
 
@@ -34,41 +30,6 @@ const (
 	CmdPause   = "pause"
 	CmdReprise = "reprise"
 )
-
-// Config : ce que le module lit dans l'environnement.
-type Config struct {
-	Token          string // BOGAM_DISCORD_TOKEN
-	SalonID        string // BOGAM_DISCORD_CHANNEL_ID : le seul salon où les commandes marchent
-	ProprietaireID string // BOGAM_DISCORD_OWNER_ID : le seul membre qui peut commander
-}
-
-// ConfigDepuisEnv lit la configuration dans les variables d'environnement.
-func ConfigDepuisEnv() Config {
-	return Config{
-		Token:          strings.TrimSpace(os.Getenv("BOGAM_DISCORD_TOKEN")),
-		SalonID:        strings.TrimSpace(os.Getenv("BOGAM_DISCORD_CHANNEL_ID")),
-		ProprietaireID: strings.TrimSpace(os.Getenv("BOGAM_DISCORD_OWNER_ID")),
-	}
-}
-
-// Voulu dit si le module est demandé (un jeton est donné).
-func (c Config) Voulu() bool { return c.Token != "" }
-
-// Valider refuse une configuration incomplète : sans salon ni propriétaire, le module ne démarre
-// pas (mieux vaut aucun pilotage qu'un pilotage ouvert à tous).
-func (c Config) Valider() error {
-	var manque []string
-	if c.SalonID == "" {
-		manque = append(manque, "BOGAM_DISCORD_CHANNEL_ID")
-	}
-	if c.ProprietaireID == "" {
-		manque = append(manque, "BOGAM_DISCORD_OWNER_ID")
-	}
-	if len(manque) > 0 {
-		return errors.New("variable(s) manquante(s) : " + strings.Join(manque, ", "))
-	}
-	return nil
-}
 
 // Robot : ce que les commandes demandent au robot.
 type Robot interface {
