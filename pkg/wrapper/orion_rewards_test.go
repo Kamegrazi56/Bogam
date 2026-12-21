@@ -47,6 +47,7 @@ func TestOrionTrackedRewardHTTP(t *testing.T) {
 		ok                              bool
 	}{
 		{"exact", "1", "5:50:14", "708.358", true},
+		{"reserve", "1", "5:50:14", "708.358", false},
 		{"wrong page", "2", "5:50:14", "708.358", false},
 		{"wrong destination", "1", "5:50:13", "708.358", false},
 		{"higher cost", "1", "5:50:14", "708.359", false},
@@ -56,7 +57,7 @@ func TestOrionTrackedRewardHTTP(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Query().Get("action") {
 				case "fetchMissions":
-					json.NewEncoder(w).Encode(map[string]any{"content": map[string]string{"orion": `<div id="orionMission">` + completedCard + `</div>`}, "newAjaxToken": fmt.Sprint(2)})
+					json.NewEncoder(w).Encode(map[string]any{"content": map[string]string{"orion": `<span class="orionLithiumAmount" data-value="708458"></span><div id="orionMission">` + completedCard + `</div>`}, "newAjaxToken": fmt.Sprint(2)})
 				case "fetchCollectRewardsOverlay":
 					fmt.Fprintf(w, `<div class="orionCollectRewards" data-space-object-id="123"><a class="planetCoods">[%s]</a><span class="collectTotal">Cout total&nbsp;: %s</span><button class="orionCollectConfirm">Accepter</button></div>`, tc.destination, tc.cost)
 				case "collectRewards":
@@ -72,7 +73,12 @@ func TestOrionTrackedRewardHTTP(t *testing.T) {
 			defer srv.Close()
 			bot := newTestBotForHTTP(t, srv.URL)
 			attempts := 0
-			ok, err := bot.CollectTrackedOrionDelivery(1, 123, func() error { attempts++; return nil })
+			ok, err := bot.CollectTrackedOrionDelivery(1, 123, func() int64 {
+				if tc.name == "reserve" {
+					return 101
+				}
+				return 100
+			}, func() error { attempts++; return nil })
 			if tc.ok {
 				require.NoError(t, err)
 				require.Equal(t, 1, attempts)
@@ -84,4 +90,43 @@ func TestOrionTrackedRewardHTTP(t *testing.T) {
 			require.EqualValues(t, attempts, posts.Load())
 		})
 	}
+}
+
+func TestOrionScanReserveHTTP(t *testing.T) {
+	var scans, activations atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Query().Get("action") {
+		case "fetchScanner":
+			json.NewEncoder(w).Encode(map[string]any{"content": map[string]string{"orion": `<div id="scanner"><input id="anomalyLevelInput" value="660"><span class="scannerRangeSelected" data-value="10"></span>
+            <span id="lithiumAmount" data-value="3200.5"></span>
+            <div class="scannerResultCard"><div class="scannerResultTitle"><span class="scannerResultName">Cristal</span><span class="scannerResultTypeIcon pve"></span></div>
+            <div class="scannerResultRow"><span class="cell">660</span><span class="titleTypeIcon delivery"></span><span title="1.772"><lithium-icon></lithium-icon></span></div>
+            <button class="discoverButton" onclick="scanner.discoverAnomaly(this, 123)"></button></div></div>`}, "newAjaxToken": "2"})
+		case "fetchScanCost":
+			fmt.Fprint(w, `{"scanCost":1772,"currentLithium":3200.5,"newAjaxToken":"3"}`)
+		case "activateMission":
+			activations.Add(1)
+			fmt.Fprint(w, `{"status":"success"}`)
+		case "performScan":
+			scans.Add(1)
+			fmt.Fprint(w, `{"status":"success"}`)
+		default:
+			fmt.Fprintf(w, `<html><head><meta name="ogame-session" content="test"/><meta name="ogame-planet-id" content="1"/></head><body id="orion"><a href="?page=logout">Logout</a><script>var token = %q;</script></body></html>`, fmt.Sprintf("%032x", 1))
+		}
+	}))
+	defer srv.Close()
+	bot := newTestBotForHTTP(t, srv.URL)
+	for _, floor := range []int64{1429, -1, 1428} {
+		require.NoError(t, bot.ScanOrion(1, func() int64 { return floor }))
+		err := bot.ActivateOrionDelivery(1, 123, 1772, func(string) bool { return true }, func() int64 { return floor })
+		if floor != 1428 {
+			require.ErrorIs(t, err, ErrOrionReserve)
+			require.Zero(t, activations.Load())
+			require.Zero(t, scans.Load())
+		} else {
+			require.NoError(t, err)
+			require.EqualValues(t, 1, activations.Load())
+		}
+	}
+	require.EqualValues(t, 1, scans.Load())
 }

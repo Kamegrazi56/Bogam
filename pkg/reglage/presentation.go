@@ -89,11 +89,11 @@ func presentationPage() presentation {
 			"orion": {
 				Intro:        "Choisissez les missions par secteur. Seules les livraisons JcE peuvent partir automatiquement. Les autres choix sont enregistrés sans envoi de flotte.",
 				Risque:       "Dépense du lithium et du carburant.",
-				Consequences: "Les récompenses peuvent être retirées entre deux vagues. Le jeu les livre ensuite sur la planète de départ. Le bot n’achète pas d’antimatière.",
+				Consequences: "Bogam prévoit un relais si une flotte manuelle repart trop tôt. Les gains sont récupérés après la dernière vague. Le jeu les livre ensuite sur la planète de départ. Le bot n’achète pas d’antimatière.",
 				Groupes: []groupe{
 					{Titre: "Départ", Cles: []string{"origine"}},
 					{Titre: "Types de missions autorisés", Note: "Seules les livraisons JcE sont automatisées. Les trois autres choix sont mémorisés sans départ de flotte.", Cles: []string{"livraisons_jce", "livraisons_jcj", "combats_jce", "combats_jcj"}},
-					{Titre: "Scanner", Cles: []string{"scans_par_jour"}},
+					{Titre: "Lithium", Cles: []string{"reserve_lithium"}},
 				},
 			},
 			"recherches": {

@@ -754,3 +754,29 @@ func TestSlotsPersistance(t *testing.T) {
 		}
 	}
 }
+
+func TestOrionReserveLithium(t *testing.T) {
+	dir := t.TempDir()
+	r := New(dir)
+	if err := os.WriteFile(r.path, []byte(`{"orion":{"scans_par_jour":8,"origine":"1:20:3"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Charger(); err != nil {
+		t.Fatal(err)
+	}
+	if r.Entier("orion", "reserve_lithium") != 0 || r.Texte("orion", "origine") != "1:20:3" {
+		t.Fatal("migration Orion")
+	}
+	for _, v := range []any{-1, 1.5} {
+		if r.Enregistrer(Valeurs{"orion": {"reserve_lithium": v}}) == nil {
+			t.Fatal(v)
+		}
+	}
+	if err := r.Enregistrer(Valeurs{"orion": {"reserve_lithium": 123456789}}); err != nil {
+		t.Fatal(err)
+	}
+	r = New(dir)
+	if _, err := r.Charger(); err != nil || r.Entier("orion", "reserve_lithium") != 123456789 {
+		t.Fatal("réserve non enregistrée", err)
+	}
+}

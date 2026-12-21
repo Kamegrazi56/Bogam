@@ -23,6 +23,8 @@ type OrionMission struct {
 	ID         int64
 	CanSend    bool
 	CanCollect bool
+	HasFleet   bool
+	LastWaveIn int64
 }
 
 // GetOrionMissions reads activated PvE deliveries shown on the departure planet.
@@ -52,7 +54,7 @@ func parseOrionMissions(body []byte, origin ogame.Coordinate) ([]OrionMission, e
 	}
 	var missions []OrionMission
 	root.Find(".anomalyMission.pve").Each(func(_ int, row *goquery.Selection) {
-		if row.Find(".titleTypeIcon.delivery").Length() != 1 {
+		if row.Is(".pvp") || row.Find(".titleTypeIcon.delivery").Length() != 1 {
 			return
 		}
 		coord := strings.TrimSpace(row.Find(".missionRouteLabels .nodeCoords").First().Text())
@@ -62,15 +64,17 @@ func parseOrionMissions(body []byte, origin ogame.Coordinate) ([]OrionMission, e
 		if err != nil || id < 1 {
 			return
 		}
-		send := row.Find("button.primaryAction").Not(":disabled, .disabled, [aria-disabled=true]")
-		canSend := row.Find(".ownFleet").Length() == 0 &&
-			orionFleetLink.MatchString(strings.TrimSpace(send.AttrOr("onclick", "")))
+		fleet := row.Find(".ownFleet,.fleetEventRow.own").Length() > 0
+		waves, timingErr := orionSchedule(row)
 		collect := row.Find("button.collectRewards").Not(":disabled, .disabled, [aria-disabled=true]")
 		var target ogame.Coordinate
-		if canSend {
-			target, _, _ = orionDeliveryTarget(body, id, func(string) bool { return true })
+		canSend := false
+		if timingErr == nil && waves.first > 0 {
+			var targetErr error
+			target, _, targetErr = orionDeliveryTarget(body, id, func(string) bool { return true })
+			canSend = targetErr == nil
 		}
-		missions = append(missions, OrionMission{Origin: got, Target: target, ID: id, Name: orionMissionName(row), CanSend: canSend, CanCollect: belongsToOrigin && collect.Length() == 1})
+		missions = append(missions, OrionMission{Origin: got, Target: target, ID: id, Name: orionMissionName(row), CanSend: canSend, HasFleet: fleet, LastWaveIn: waves.last, CanCollect: belongsToOrigin && collect.Length() == 1 && !orionWavePending(row)})
 	})
 	return missions, nil
 }
@@ -107,7 +111,7 @@ func parseOrionRewardCost(body []byte, id int64, expected ogame.Coordinate) (int
 }
 
 // CollectOrionDelivery rechecks the mission and its live quote before spending lithium.
-func (b *OGame) CollectOrionDelivery(origin ogame.CelestialID, id, maxLithium int64) error {
+func (b *OGame) CollectOrionDelivery(origin ogame.CelestialID, id int64, reserve func() int64) error {
 	p := b.withPriority(taskRunner.Normal)
 	p.begin("CollectOrionDelivery")
 	defer p.done()
@@ -126,13 +130,13 @@ func (b *OGame) CollectOrionDelivery(origin ogame.CelestialID, id, maxLithium in
 	}
 	for _, mission := range missions {
 		if mission.ID == id && mission.CanCollect {
-			return b.collectOrionReward(origin, id, maxLithium, token, nil)
+			return b.collectOrionReward(origin, id, math.MaxInt64, token, body, reserve, nil)
 		}
 	}
 	return errors.New("aucune récompense disponible pour cette livraison JcE")
 }
 
-func (b *OGame) collectOrionReward(origin ogame.CelestialID, id, maxLithium int64, token string, beforeSubmit func() error) error {
+func (b *OGame) collectOrionReward(origin ogame.CelestialID, id, maxLithium int64, token string, overview []byte, reserve func() int64, beforeSubmit func() error) error {
 	idText := strconv.FormatInt(id, 10)
 	body, err := b.getPageContent(url.Values{
 		"page": {"componentOnly"}, "component": {"orion"}, "action": {"fetchCollectRewardsOverlay"},
@@ -153,6 +157,13 @@ func (b *OGame) collectOrionReward(origin ogame.CelestialID, id, maxLithium int6
 	if err != nil {
 		return err
 	}
+	balance, err := orionBalance(overview)
+	if err != nil {
+		return err
+	}
+	if !orionAffordable(balance, float64(cost), reserve()) {
+		return ErrOrionReserve
+	}
 	if cost > maxLithium {
 		return errors.New("le coût du retrait Orion dépasse le plafond")
 	}
@@ -166,7 +177,7 @@ func (b *OGame) collectOrionReward(origin ogame.CelestialID, id, maxLithium int6
 
 // CollectTrackedOrionDelivery checks the completed card and quote in one operation.
 // Only a persisted PvE delivery can identify a card without route or type icon.
-func (b *OGame) CollectTrackedOrionDelivery(origin ogame.CelestialID, id int64, beforeSubmit func() error) (bool, error) {
+func (b *OGame) CollectTrackedOrionDelivery(origin ogame.CelestialID, id int64, reserve func() int64, beforeSubmit func() error) (bool, error) {
 	if origin < 1 || id < 1 || beforeSubmit == nil {
 		return false, errors.New("suivi de livraison Orion incomplet")
 	}
@@ -185,7 +196,7 @@ func (b *OGame) CollectTrackedOrionDelivery(origin ogame.CelestialID, id int64, 
 	if err != nil || !ready {
 		return false, err
 	}
-	if err = b.collectOrionReward(origin, id, limit, token, beforeSubmit); err != nil {
+	if err = b.collectOrionReward(origin, id, limit, token, body, reserve, beforeSubmit); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -209,7 +220,7 @@ func trackedOrionReward(body []byte, origin ogame.Coordinate, id int64) (int64, 
 	if row.Length() != 1 || !row.Is(".pve") || row.Is(".pvp") {
 		return 0, false, errors.New("mission Orion ambiguë ou hors JcE")
 	}
-	if row.Find("button.collectRewards").Not(":disabled, .disabled, [aria-disabled=true]").Length() != 1 {
+	if orionWavePending(row) || row.Find("button.collectRewards").Not(":disabled, .disabled, [aria-disabled=true]").Length() != 1 {
 		return 0, false, nil
 	}
 	icons := row.Find(".titleTypeIcon")
@@ -234,4 +245,24 @@ func trackedOrionReward(body []byte, origin ogame.Coordinate, id int64) (int64, 
 	}
 	amount, err := strconv.ParseInt(strings.NewReplacer(".", "", ",", "", " ", "", "\u00a0", "", "\u202f", "").Replace(match[1]), 10, 64)
 	return amount, err == nil, err
+}
+
+var ErrOrionReserve = errors.New("dépense Orion suspendue pour préserver la réserve de lithium")
+
+func orionAffordable(balance, cost float64, floor int64) bool {
+	return floor >= 0 && cost >= 0 && balance < 1<<53 && balance-cost >= float64(floor)
+}
+
+func orionBalance(body []byte) (float64, error) {
+	doc, err := goquery.NewDocumentFromReader(bytes.NewReader(body))
+	if err != nil {
+		return 0, err
+	}
+	bar := doc.Find(".orionLithiumAmount, #lithiumAmount")
+	raw := bar.AttrOr("data-value", "")
+	balance, err := strconv.ParseFloat(raw, 64)
+	if bar.Length() != 1 || err != nil || !orionAffordable(balance, 0, 0) {
+		return 0, errors.New("solde de lithium Orion inconnu")
+	}
+	return balance, nil
 }

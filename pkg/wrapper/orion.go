@@ -155,7 +155,7 @@ func (q orionScanQuote) verify(limit int64) error {
 }
 
 // ScanOrion uses the game’s default scanner parameters and checks the live lithium balance.
-func (b *OGame) ScanOrion(celestialID ogame.CelestialID, reserve func() (bool, error)) error {
+func (b *OGame) ScanOrion(celestialID ogame.CelestialID, reserve func() int64) error {
 	p := b.withPriority(taskRunner.Normal)
 	p.begin("ScanOrion")
 	defer p.done()
@@ -180,9 +180,8 @@ func (b *OGame) ScanOrion(celestialID ogame.CelestialID, reserve func() (bool, e
 	if err := quote.verify(math.MaxInt64); err != nil {
 		return err
 	}
-	allowed, err := reserve()
-	if err != nil || !allowed {
-		return err
+	if !orionAffordable(*quote.Lithium, *quote.Cost, reserve()) {
+		return nil
 	}
 	return b.orionAction(celestialID, "performScan", url.Values{
 		"anomalyQuantity": {levelText}, "range": {rangeText}, "force": {"0"}, "token": {quote.Token},
@@ -206,7 +205,7 @@ func orionScanDefaults(body []byte) (string, string, error) {
 }
 
 // ActivateOrionDelivery checks that the result still identifies a PvE delivery before activating it.
-func (b *OGame) ActivateOrionDelivery(celestialID ogame.CelestialID, id, maxRewardCost int64, allowed func(string) bool) error {
+func (b *OGame) ActivateOrionDelivery(celestialID ogame.CelestialID, id, maxRewardCost int64, allowed func(string) bool, reserve func() int64) error {
 	p := b.withPriority(taskRunner.Normal)
 	p.begin("ActivateOrionDelivery")
 	defer p.done()
@@ -222,6 +221,15 @@ func (b *OGame) ActivateOrionDelivery(celestialID ogame.CelestialID, id, maxRewa
 		if delivery.ID != id || delivery.RewardLithiumCost > maxRewardCost || !allowed(delivery.Name) {
 			continue
 		}
+		// Ne pas engager une mission dont la récompense annoncée
+		// serait déjà hors budget au moment de l’activation.
+		balance, err := orionBalance(body)
+		if err != nil {
+			return err
+		}
+		if !orionAffordable(balance, float64(delivery.RewardLithiumCost), reserve()) {
+			return ErrOrionReserve
+		}
 		return b.orionAction(celestialID, "activateMission", url.Values{
 			"anomalyMissionId": {strconv.FormatInt(id, 10)}, "token": {token},
 		})
@@ -229,7 +237,9 @@ func (b *OGame) ActivateOrionDelivery(celestialID ogame.CelestialID, id, maxRewa
 	return errors.New("livraison JcE introuvable ou trop chère")
 }
 
-// SendOrionDelivery sends only cargo ships to an activated PvE delivery without a player's fleet.
+var ErrOrionDispatchUnconfirmed = errors.New("envoi Orion non confirmé")
+
+// SendOrionDelivery sends only cargo ships to an activated PvE delivery for waves not covered by the current fleet.
 // spaceObjectID is the ID from the missions overview, distinct from the scan result ID.
 func (b *OGame) SendOrionDelivery(origin ogame.CelestialID, spaceObjectID int64, allowed func(string) bool) (ogame.Fleet, error) {
 	if origin < 1 || spaceObjectID < 1 {
@@ -265,13 +275,22 @@ func (b *OGame) SendOrionDelivery(origin ogame.CelestialID, spaceObjectID int64,
 	if !allowed(missionName) {
 		return ogame.Fleet{}, errors.New("autorisation Orion retirée avant le départ")
 	}
-	return b.sendFleetChecked(origin, plan.ships, ogame.HundredPercent,
+	submitted := false
+	fleet, err := b.sendFleetChecked(origin, plan.ships, ogame.HundredPercent,
 		target, ogame.VisitAnomaly, ogame.Resources{}, plan.hours, 0, true, false, func() error {
 			if !allowed(missionName) {
 				return errors.New("autorisation Orion retirée avant l’envoi")
 			}
-			return verifyOrionArrival(requestedAt, waves.first, plan.duration)
+			if err := verifyOrionArrival(requestedAt, waves.first, plan.duration); err != nil {
+				return err
+			}
+			submitted = true
+			return nil
 		})
+	if submitted && err != nil {
+		return fleet, errors.Join(ErrOrionDispatchUnconfirmed, err)
+	}
+	return fleet, err
 }
 
 func verifyOrionArrival(requestedAt time.Time, secondsUntilWave, secondsInFlight int64) error {
@@ -312,29 +331,18 @@ func orionDeliveryTarget(body []byte, spaceObjectID int64, allowed func(string) 
 		return ogame.Coordinate{}, orionWaves{}, err
 	}
 	mission := doc.Find(fmt.Sprintf(`.anomalyMission.pve[data-space-object-id="%d"]`, spaceObjectID))
-	if mission.Length() != 1 || mission.Find(".titleTypeIcon.delivery").Length() != 1 || mission.Find(".ownFleet").Length() != 0 {
+	if mission.Length() != 1 || mission.Find(".titleTypeIcon.delivery").Length() != 1 || mission.Is(".pvp") {
 		return ogame.Coordinate{}, orionWaves{}, errors.New("livraison JcE indisponible pour l’envoi")
 	}
 	if !allowed(orionMissionName(mission)) {
 		return ogame.Coordinate{}, orionWaves{}, errors.New("livraison Orion non autorisée ou nom inconnu")
 	}
-	var waves orionWaves
-	timers := mission.Find(".fleetEventRow.npc .missionCountdown")
-	if timers.Length() == 0 {
-		timers = mission.Find(".missionCountdown[data-seconds]")
-	}
-	for _, timer := range timers.EachIter() {
-		seconds, err := strconv.ParseInt(timer.AttrOr("data-seconds", ""), 10, 64)
-		if err != nil || seconds <= 0 {
-			return ogame.Coordinate{}, orionWaves{}, errors.New("horaire de vague Orion invalide")
-		}
-		if waves.first == 0 || seconds < waves.first {
-			waves.first = seconds
-		}
-		waves.last = max(waves.last, seconds)
+	waves, err := orionSchedule(mission)
+	if err != nil {
+		return ogame.Coordinate{}, orionWaves{}, err
 	}
 	if waves.first == 0 {
-		return ogame.Coordinate{}, orionWaves{}, errors.New("heure de la vague Orion inconnue")
+		return ogame.Coordinate{}, orionWaves{}, errors.New("toutes les vagues Orion sont déjà couvertes")
 	}
 	button := mission.Find("button.primaryAction").Not(":disabled, .disabled, [aria-disabled=true]")
 	link := orionFleetLink.FindStringSubmatch(strings.TrimSpace(button.AttrOr("onclick", "")))
@@ -388,7 +396,9 @@ func orionCargoRequired(body []byte, id int64) (int64, error) {
 	var largest int64
 	var invalid bool
 	mission := doc.Find(fmt.Sprintf(`.anomalyMission[data-space-object-id="%d"]`, id))
-	mission.Find(".fleetTooltip").Each(func(_ int, tooltip *goquery.Selection) {
+	mission.Find(".fleetTooltip").FilterFunction(func(_ int, tip *goquery.Selection) bool {
+		return tip.Closest(".fleetEventRow.own,.ownFleet").Length() == 0
+	}).Each(func(_ int, tooltip *goquery.Selection) {
 		var cargo int64
 		tooltip.Find(".fleetTooltipRow").Each(func(_ int, row *goquery.Selection) {
 			var capacity int64

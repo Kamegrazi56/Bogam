@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -16,11 +17,15 @@ import (
 // Replay an activated delivery against a local game double. Movement reports
 // the target as a planet even though the dispatch form requires type 4.
 func TestOrionDispatchHTTP(t *testing.T) {
+	t.Run("depart", func(t *testing.T) { testOrionDispatch(t, false) })
+	t.Run("relais", func(t *testing.T) { testOrionDispatch(t, true) })
+}
+func testOrionDispatch(t *testing.T, relay bool) {
 	// The local server issues distinct synthetic values in the game's wire format.
 	fixtureToken := func(step int) string { return fmt.Sprintf("%032x", step) }
 	pageToken := func(value string) string { return fmt.Sprintf(`var token = %q;`, value) }
 	orionPage, missionList, fleetPage, dispatchOrder := fixtureToken(1), fixtureToken(2), fixtureToken(3), fixtureToken(4)
-	const mission = `<div id="orionMission"><div class="anomalyMission pve" data-space-object-id="123">
+	mission := `<div id="orionMission"><div class="anomalyMission pve" data-space-object-id="123">
  <h3><span class="titleTypeIcon delivery"></span>Livraison cristal</h3>
  <div class="fleetEventRow npc"><span class="missionCountdown" data-seconds="2200"></span></div>
  <div class="fleetTooltip">
@@ -28,6 +33,14 @@ func TestOrionDispatchHTTP(t *testing.T) {
  <div class="fleetTooltipRow"><span class="fleetTooltipName">Grand transporteur</span><span class="fleetTooltipCount">329</span></div></div>
  <button class="primaryAction" onclick="window.location='?page=ingame&amp;component=fleetdispatch&amp;galaxy=5&amp;system=45&amp;position=5&amp;type=4&amp;mission=14'">Envoyer</button>
  </div></div>`
+	hours := "1"
+	if relay {
+		hours = "2"
+		mission = strings.Replace(mission, `<div class="fleetTooltip">`, `<div class="ownFleet"></div>
+ <div class="fleetEventRow own holding"><span class="missionCountdown" data-seconds="2500"></span></div>
+ <div class="missionDetailsRow"><span class="missionCountdown" data-seconds="5000"></span></div>
+ <div class="fleetTooltip">`, 1)
+	}
 	const head = `<html><head><meta name="ogame-session" content="testsession123"/><meta name="ogame-timestamp" content="1700000000"/><meta name="ogame-planet-coordinates" content="5:50:14"/><meta name="ogame-planet-type" content="planet"/></head>`
 	dispatch := `<body id="fleetdispatch"><a href="?page=logout">Logout</a><div class="smallplanet" id="planet-1"><a class="planetlink" title="Test [5:50:14]12000km (10/200) 0°C à 40°C"></a></div>
  <div id="fleetdispatchcomponent"><script>
@@ -62,7 +75,7 @@ func TestOrionDispatchHTTP(t *testing.T) {
 				return
 			}
 			checked.Store(true)
-			json.NewEncoder(w).Encode(map[string]any{"targetOk": true, "orders": map[string]bool{"14": true}, "anomalyMaxHoldingTime": 1, "newAjaxToken": dispatchOrder})
+			json.NewEncoder(w).Encode(map[string]any{"targetOk": true, "orders": map[string]bool{"14": true}, "anomalyMaxHoldingTime": 2, "newAjaxToken": dispatchOrder})
 			return
 		case "sendFleet":
 			r.ParseForm()
@@ -97,7 +110,7 @@ func TestOrionDispatchHTTP(t *testing.T) {
 	fleet, err := bot.SendOrionDelivery(1, 123, func(name string) bool { return name == "Livraison cristal" })
 	require.NoError(t, err)
 	require.Len(t, sends, 1)
-	for key, value := range map[string]string{"cp": "1", "am203": "106", "holdingtime": "1", "mission": "14", "type": "4", "galaxy": "5", "system": "45", "position": "5", "token": dispatchOrder} {
+	for key, value := range map[string]string{"cp": "1", "am203": "106", "holdingtime": hours, "mission": "14", "type": "4", "galaxy": "5", "system": "45", "position": "5", "token": dispatchOrder} {
 		require.Equal(t, value, sends[0].Get(key), key)
 	}
 	require.EqualValues(t, 999, fleet.ID)

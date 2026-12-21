@@ -3,7 +3,6 @@ package orion
 import (
 	"errors"
 	"log"
-	"math"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -31,12 +30,11 @@ type Jeu interface {
 	GetOrionMissions(ogame.CelestialID) ([]wrapper.OrionMission, error)
 	GetOrionOffers(ogame.CelestialID) ([]wrapper.OrionOffer, error)
 	GetOrionDeliveries(ogame.CelestialID) ([]wrapper.OrionDelivery, error)
-	ServerTime() (time.Time, error)
-	ScanOrion(ogame.CelestialID, func() (bool, error)) error
-	ActivateOrionDelivery(ogame.CelestialID, int64, int64, func(string) bool) error
+	ScanOrion(ogame.CelestialID, func() int64) error
+	ActivateOrionDelivery(ogame.CelestialID, int64, int64, func(string) bool, func() int64) error
 	SendOrionDelivery(ogame.CelestialID, int64, func(string) bool) (ogame.Fleet, error)
-	CollectTrackedOrionDelivery(ogame.CelestialID, int64, func() error) (bool, error)
-	CollectOrionDelivery(ogame.CelestialID, int64, int64) error
+	CollectTrackedOrionDelivery(ogame.CelestialID, int64, func() int64, func() error) (bool, error)
+	CollectOrionDelivery(ogame.CelestialID, int64, func() int64) error
 }
 
 type Tache struct {
@@ -46,7 +44,6 @@ type Tache struct {
 	auRepos        func() bool
 	prochainScan   time.Time
 	departEnCours  ogame.CelestialID
-	quotaPath      string
 	retourPath     string
 	retourNonSauve *suiviRetour
 	absence        ogame.FleetID
@@ -55,7 +52,6 @@ type Tache struct {
 func New(dataDir string, param Parametres, jeu func() Jeu, auRepos func() bool) *Tache {
 	return &Tache{
 		param: param, jeu: jeu, auRepos: auRepos,
-		quotaPath:  filepath.Join(dataDir, "orion-scans.json"),
 		retourPath: filepath.Join(dataDir, "orion-retour.json"),
 	}
 }
@@ -88,6 +84,9 @@ func (t *Tache) controlerPassage(force bool) error {
 	if err != nil {
 		return err
 	}
+	if suivi != nil && suivi.Flotte == 0 {
+		return t.suivreVolManuel(jeu, *suivi, time.Now())
+	}
 	if suivi != nil {
 		return t.controlerRetour(jeu, *suivi, time.Now())
 	}
@@ -99,9 +98,27 @@ func (t *Tache) controlerPassage(force bool) error {
 	if err != nil {
 		return err
 	}
+	// Mémoriser l’origine pendant que la fiche de la livraison l’affiche.
+	// Après la dernière vague il ne reste que l’identifiant et le devis.
+	for _, m := range missions {
+		if !m.HasFleet || m.LastWaveIn <= 0 {
+			continue
+		}
+		for _, p := range planetes(jeu, t.param.Texte(Section, "origine")) {
+			if !p.coord.Equal(m.Origin) {
+				continue
+			}
+			suivi := suiviRetour{Depart: p.id, Mission: m.ID, FinVagues: finVagues(m)}
+			if err := t.enregistrerRetour(suivi); err != nil {
+				return err
+			}
+			return t.relayer(jeu, suivi, m)
+		}
+		return nil
+	}
 	for _, mission := range missions {
 		if mission.CanCollect && t.peutAgir() {
-			return jeu.CollectOrionDelivery(id, mission.ID, math.MaxInt64)
+			return jeu.CollectOrionDelivery(id, mission.ID, t.reserveLithium)
 		}
 	}
 	if t.param.Entier("slots", Section) == 0 {
@@ -121,13 +138,7 @@ func (t *Tache) controlerPassage(force bool) error {
 	}
 	for _, mission := range missions {
 		if mission.CanSend && t.autoriseLivraisonJcE(mission.Name) {
-			return t.avecDepart(jeu, mission.Target, func(depart ogame.CelestialID) error {
-				flotte, err := jeu.SendOrionDelivery(depart, mission.ID, t.autorisationDepart(jeu, depart))
-				if err != nil {
-					return err
-				}
-				return t.enregistrerRetour(suiviRetour{Depart: depart, Mission: mission.ID, Flotte: flotte.ID, Prevu: heureRetour(flotte, time.Now())})
-			})
+			return t.envoyer(jeu, mission, suiviRetour{Mission: mission.ID, FinVagues: finVagues(mission)})
 		}
 	}
 	if !t.selectionActive() {
@@ -147,33 +158,39 @@ func (t *Tache) controlerPassage(force bool) error {
 	}
 	for _, livraison := range livraisons {
 		if t.autoriseLivraisonJcE(livraison.Name) {
-			return t.avecDepart(jeu, livraison.Target, func(depart ogame.CelestialID) error {
+			err := t.avecDepart(jeu, livraison.Target, func(depart ogame.CelestialID) error {
 				if err := jeu.CheckOrionDeparture(depart, livraison); err != nil {
 					return err
 				}
-				return jeu.ActivateOrionDelivery(depart, livraison.ID, livraison.RewardLithiumCost, t.autorisationDepart(jeu, depart))
+				return jeu.ActivateOrionDelivery(depart, livraison.ID, livraison.RewardLithiumCost, t.autorisationDepart(jeu, depart), t.reserveLithium)
 			})
+			if !errors.Is(err, wrapper.ErrOrionReserve) {
+				return err
+			}
 		}
 	}
 	if (!force && time.Now().Before(t.prochainScan)) || !t.peutAgir() {
 		return nil
 	}
 	t.prochainScan = time.Now().Add(15 * time.Minute)
-	serverTime, err := jeu.ServerTime()
-	if err != nil {
-		return err
-	}
-	started := time.Now()
-	return jeu.ScanOrion(id, func() (bool, error) {
-		if !t.peutAgir() || !t.selectionActive() {
-			return false, nil
+	return jeu.ScanOrion(id, func() int64 {
+		if !t.selectionActive() || t.param.Entier("slots", Section) <= 0 {
+			return -1
 		}
-		return reserveScan(t.quotaPath, serverTime.Add(time.Since(started)), t.param.Entier(Section, "scans_par_jour"))
+		return t.reserveLithium()
 	})
 }
 
+// Relire le réglage juste avant le débit. Une valeur négative annule l’action.
+func (t *Tache) reserveLithium() int64 {
+	if !t.peutAgir() {
+		return -1
+	}
+	return int64(t.param.Entier(Section, "reserve_lithium"))
+}
+
 func (t *Tache) peutAgir() bool {
-	return t.param.Actif(Section) && t.param.Entier(Section, "scans_par_jour") > 0 && !t.auRepos()
+	return t.param.Actif(Section) && !t.auRepos()
 }
 
 func (t *Tache) choisirDepart(jeu Jeu) ogame.CelestialID {

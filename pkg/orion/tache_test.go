@@ -2,7 +2,6 @@ package orion
 
 import (
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -18,7 +17,7 @@ func (p testParam) Actif(string) bool        { return p.actif }
 func (testParam) Texte(_, _ string) string   { return "6:440:14" }
 func (testParam) Booleen(_, cle string) bool { return cle == "livraisons_jce" }
 func (testParam) Entier(_, cle string) int {
-	if cle == "scans_par_jour" || cle == "orion" {
+	if cle == "orion" {
 		return 1
 	}
 	return 0
@@ -29,6 +28,7 @@ type testPlanete struct{ wrapper.Celestial }
 func (testPlanete) GetID() ogame.CelestialID { return 1 }
 
 type testJeu struct {
+	erreurEnvoi   error
 	erreurRetrait error
 	retraitID     int64
 	flottes       []ogame.Fleet
@@ -52,22 +52,24 @@ func (j *testJeu) GetOrionOffers(ogame.CelestialID) ([]wrapper.OrionOffer, error
 func (j *testJeu) GetOrionDeliveries(ogame.CelestialID) ([]wrapper.OrionDelivery, error) {
 	return j.livraisons, nil
 }
-func (j *testJeu) ServerTime() (time.Time, error) { return time.Now(), nil }
-func (j *testJeu) ScanOrion(_ ogame.CelestialID, reserve func() (bool, error)) error {
-	allowed, err := reserve()
-	if err != nil || !allowed {
-		return err
+
+func (j *testJeu) ScanOrion(_ ogame.CelestialID, reserve func() int64) error {
+	if reserve() < 0 {
+		return nil
 	}
 	j.actions = append(j.actions, "scan")
 	return nil
 }
-func (j *testJeu) ActivateOrionDelivery(_ ogame.CelestialID, id int64, _ int64, _ func(string) bool) error {
+func (j *testJeu) ActivateOrionDelivery(_ ogame.CelestialID, id int64, _ int64, _ func(string) bool, _ func() int64) error {
 	j.activated = id
 	j.actions = append(j.actions, "activation")
 	return nil
 }
 func (j *testJeu) SendOrionDelivery(ogame.CelestialID, int64, func(string) bool) (ogame.Fleet, error) {
 	j.actions = append(j.actions, "envoi")
+	if j.erreurEnvoi != nil {
+		return ogame.Fleet{}, j.erreurEnvoi
+	}
 	f := ogame.Fleet{ID: 99, Mission: ogame.VisitAnomaly, BackTime: time.Now().Add(time.Hour)}
 	j.flottes = []ogame.Fleet{f}
 	return f, nil
@@ -75,7 +77,7 @@ func (j *testJeu) SendOrionDelivery(ogame.CelestialID, int64, func(string) bool)
 func (j *testJeu) GetFleets(...wrapper.Option) ([]ogame.Fleet, ogame.Slots, error) {
 	return j.flottes, ogame.Slots{Total: 10, InUse: j.slotsPris}, j.erreurFlottes
 }
-func (j *testJeu) CollectOrionDelivery(ogame.CelestialID, int64, int64) error {
+func (j *testJeu) CollectOrionDelivery(ogame.CelestialID, int64, func() int64) error {
 	j.actions = append(j.actions, "retrait")
 	return nil
 }
@@ -136,26 +138,6 @@ func TestOrionChoisitUnDepartCoche(t *testing.T) {
 	tache.param = param
 	require.EqualValues(t, 2, tache.choisirDepart(j))
 	require.Zero(t, tache.departEnCours)
-}
-
-func TestQuotaOrionSurvitAuRedemarrage(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "orion-scans.json")
-	day := time.Date(2026, 12, 17, 23, 59, 0, 0, time.FixedZone("jeu", 3600))
-	ok, err := reserveScan(path, day, 0)
-	require.NoError(t, err)
-	require.False(t, ok)
-	ok, err = reserveScan(path, day, 1)
-	require.NoError(t, err)
-	require.True(t, ok)
-	ok, err = reserveScan(path, day, 1)
-	require.NoError(t, err)
-	require.False(t, ok)
-	ok, err = reserveScan(path, day.Add(time.Minute), 1)
-	require.NoError(t, err)
-	require.True(t, ok)
-	ok, err = reserveScan(path, day, 1)
-	require.Error(t, err)
-	require.False(t, ok)
 }
 
 type autorisationsTest struct {
@@ -264,7 +246,7 @@ func TestOrionRetraitPlaneteAvantDepart(t *testing.T) {
 	require.False(t, autorise("Cristal"))
 }
 
-func (j *testJeu) CollectTrackedOrionDelivery(origin ogame.CelestialID, id int64, before func() error) (bool, error) {
+func (j *testJeu) CollectTrackedOrionDelivery(origin ogame.CelestialID, id int64, reserve func() int64, before func() error) (bool, error) {
 	for _, m := range j.missions {
 		if m.ID == id && m.CanCollect {
 			if err := before(); err != nil {
