@@ -82,11 +82,12 @@ func presentationPage() presentation {
 				},
 			},
 			"orion": {
-				Intro:        "Choisissez les missions par secteur. Bogam envoie uniquement des transporteurs. En JcJ, seule « Livraison précieuse » est prise en charge.",
-				Consequences: "Bogam prévoit un relais si une flotte manuelle repart trop tôt. Les gains sont récupérés après la dernière vague. Le jeu les livre ensuite sur la planète de départ. Le bot n’achète pas d’antimatière.",
+				Intro:        "Choisissez les missions par secteur. Les livraisons utilisent uniquement des transporteurs. En JcJ, seule « Livraison précieuse » est prise en charge.",
+				Consequences: "Pour les livraisons, Bogam prévoit un relais si une flotte manuelle repart trop tôt. Les gains sont récupérés après la dernière vague. Le jeu les livre ensuite sur la planète de départ. Le bot n’achète pas d’antimatière.",
 				Groupes: []groupe{
 					{Titre: "Départ", Cles: []string{"origine"}},
-					{Titre: "Types de missions autorisés", Note: "Les combats restent manuels. Les retraits des livraisons déjà suivies continuent après décochage.", Cles: []string{"livraisons_jce", "livraisons_jcj", "combats_jce", "combats_jcj"}},
+					{Titre: "Types de missions autorisés", Note: "Les combats JcJ restent manuels. Les retraits déjà suivis continuent après décochage.", Cles: []string{"livraisons_jce", "livraisons_jcj", "combats_jce", "combats_jcj"}},
+					{Titre: "Flotte de Défense JcE", Note: "Avec Combats JcE coché, Bogam envoie ces quantités exactes, y compris sur une Défense déjà activée sans flotte. Tout à zéro désactive les combats. Aucune simulation de victoire. Vous pouvez perdre toute la flotte.", Cles: []string{"defense_bataille", "defense_traqueurs", "defense_destructeurs", "defense_faucheurs"}},
 					{Titre: "Scanner", Note: "Avant chaque scan, Bogam vérifie le niveau maximum disponible et l’utilise si la réserve de lithium le permet.", Cles: []string{"portee_scan", "reserve_lithium"}},
 				},
 			},

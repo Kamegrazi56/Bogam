@@ -65,12 +65,12 @@ func (j *testJeu) ScanOrion(_ ogame.CelestialID, portee int, reserve func() int6
 	j.actions = append(j.actions, "scan")
 	return nil
 }
-func (j *testJeu) ActivateOrionDelivery(_ ogame.CelestialID, id int64, _ int64, _ bool, _ func(string) bool, _ func() int64) error {
-	j.activated = id
+func (j *testJeu) ActivateOrionMission(_ ogame.CelestialID, offer wrapper.OrionDelivery, _ func(string) bool, _ func() int64) error {
+	j.activated = offer.ID
 	j.actions = append(j.actions, "activation")
 	return nil
 }
-func (j *testJeu) SendOrionDelivery(ogame.CelestialID, int64, bool, func(string) bool) (ogame.Fleet, error) {
+func (j *testJeu) SendOrionMission(ogame.CelestialID, wrapper.OrionMission, ogame.ShipsInfos, func(string) bool) (ogame.Fleet, error) {
 	j.actions = append(j.actions, "envoi")
 	if j.erreurEnvoi != nil {
 		return ogame.Fleet{}, j.erreurEnvoi
@@ -208,7 +208,9 @@ func TestOrionCatalogueSansScan(t *testing.T) {
 func (*testJeu) Distance(a, b ogame.Coordinate) int64 {
 	return wrapper.Distance(a, b, 9, 499, 0, false, false)
 }
-func (*testJeu) CheckOrionDeparture(ogame.CelestialID, wrapper.OrionDelivery) error { return nil }
+func (*testJeu) CheckOrionMissionDeparture(ogame.CelestialID, wrapper.OrionDelivery, ogame.ShipsInfos) error {
+	return nil
+}
 
 func TestOrionPrioriteDistance(t *testing.T) {
 	j := &testSelectionJeu{}
@@ -246,13 +248,13 @@ func TestOrionRetraitPlaneteAvantDepart(t *testing.T) {
 	j := &testSelectionJeu{}
 	param := testSelection{testParam{true}, "1:2:3;1:4:3"}
 	task := New(t.TempDir(), &param, func() Jeu { return j }, func() bool { return false })
-	autorise := task.autorisationDepart(j, 4, false)
+	autorise := task.autorisationDepart(j, 4, false, false, ogame.ShipsInfos{})
 	require.True(t, autorise("Cristal"))
 	param.texte = "1:2:3"
 	require.False(t, autorise("Cristal"))
 }
 
-func (j *testJeu) CollectTrackedOrionDelivery(origin ogame.CelestialID, id int64, pvp bool, reserve func() int64, before func() error) (bool, error) {
+func (j *testJeu) CollectTrackedOrionMission(origin ogame.CelestialID, id int64, pvp, defense bool, reserve func() int64, before func() error) (bool, error) {
 	for _, m := range j.missions {
 		if m.ID == id && m.PvP == pvp && m.CanCollect {
 			if err := before(); err != nil {
@@ -293,7 +295,7 @@ func TestOrionChoixJcJEtReprise(t *testing.T) {
 	require.NoError(t, task.controler())
 	require.EqualValues(t, 2, j.activated)
 	j.missions = []wrapper.OrionMission{{ID: 3, PvP: true, CanSend: true, LastWaveIn: 6964}}
-	check := task.autorisationDepart(j, 1, true)
+	check := task.autorisationDepart(j, 1, true, false, ogame.ShipsInfos{})
 	p.choix["livraisons_jcj"] = false
 	require.False(t, check("Livraison précieuse"))
 	require.NoError(t, task.controler())
@@ -309,4 +311,60 @@ func TestOrionChoixJcJEtReprise(t *testing.T) {
 	j.missions[0].CanCollect = true
 	require.NoError(t, task.controlerRetour(j, *s, s.FinVagues.Add(time.Second)))
 	require.EqualValues(t, 3, j.retraitID)
+}
+
+func (j *testJeu) GetOrionCandidates(ogame.CelestialID, bool) ([]wrapper.OrionDelivery, error) {
+	return j.livraisons, nil
+}
+
+type paramDefense struct {
+	autorisationsTest
+	nombre int
+}
+
+func (p *paramDefense) Entier(section, cle string) int {
+	if cle == "defense_traqueurs" {
+		return p.nombre
+	}
+	return p.testParam.Entier(section, cle)
+}
+
+func TestOrionDefenseCycle(t *testing.T) {
+	for _, incertain := range []bool{false, true} {
+		p := &paramDefense{autorisationsTest: autorisationsTest{testParam{true}, map[string]bool{"combats_jce": true}}}
+		j := &testJeu{livraisons: []wrapper.OrionDelivery{{Defense: true, Name: wrapper.OrionDefense, ID: 184733}}}
+		dir := t.TempDir()
+		nouveau := func() *Tache { return New(dir, p, func() Jeu { return j }, func() bool { return false }) }
+		task := nouveau()
+		require.NoError(t, task.controler())
+		require.Empty(t, j.actions)
+		p.nombre = 75
+		require.NoError(t, task.controler())
+		require.EqualValues(t, 184733, j.activated)
+		j.missions = []wrapper.OrionMission{{Defense: true, ID: 33746180, Name: wrapper.OrionDefense, CanSend: true, LastWaveIn: 5084}}
+		check := task.autorisationDepart(j, 1, false, true, ogame.ShipsInfos{Battlecruiser: 75})
+		require.True(t, check(wrapper.OrionDefense))
+		require.False(t, check("Sauvetage"))
+		p.nombre = 74
+		require.False(t, check(wrapper.OrionDefense))
+		if incertain {
+			j.erreurEnvoi = wrapper.ErrOrionDispatchUnconfirmed
+			require.ErrorIs(t, task.controler(), j.erreurEnvoi)
+		} else {
+			require.NoError(t, task.controler())
+		}
+		task = nouveau()
+		require.NoError(t, task.controler())
+		require.Equal(t, []string{"activation", "envoi"}, j.actions)
+		s, e := task.lireRetour()
+		require.NoError(t, e)
+		require.NotNil(t, s)
+		require.True(t, s.Defense)
+		require.Equal(t, incertain, s.RelaisIncertain)
+		if !incertain {
+			j.missions[0].CanCollect = true
+			require.NoError(t, task.controlerRetour(j, *s, s.FinVagues.Add(time.Second)))
+			require.EqualValues(t, 33746180, j.retraitID)
+		}
+	}
 }

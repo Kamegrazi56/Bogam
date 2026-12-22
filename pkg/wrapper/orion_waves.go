@@ -112,3 +112,31 @@ func orionSchedule(m *goquery.Selection) (orionWaves, error) {
 func orionWavePending(row *goquery.Selection) bool {
 	return row.Find(".missionCompleted").Length() == 0 && row.Find(".fleetEventRow.npc, .targetNode .missionCountdown, .missionDetailsRow .missionCountdown, .waveApiButton, .waveSimButton").Length() > 0
 }
+
+// Pour une défense, compter uniquement les assauts. Le compteur de disparition
+// de la mission peut dépasser de plusieurs secondes la dernière vague.
+var firstDefenseWave = regexp.MustCompile(`^\s*Vague\s*:\s*1\s*/\s*([1-9][0-9]*)\s*$`)
+
+func orionMissionSchedule(m *goquery.Selection, defense bool) (orionWaves, error) {
+	if !defense {
+		return orionSchedule(m)
+	}
+	var w orionWaves
+	label := m.Find(".nodeWave")
+	count := firstDefenseWave.FindStringSubmatch(label.Text())
+	icons := m.Find(".missionDetailsRow:not(.header) .waveMissionIcon")
+	if label.Length() != 1 || count == nil || strconv.Itoa(icons.Length()) != count[1] || icons.Not(".combat").Length() != 0 {
+		return w, errOrionTiming
+	}
+	for _, icon := range icons.EachIter() {
+		seconds, err := orionSeconds(icon.Closest(".missionDetailsRow").Find(".missionCountdown"))
+		if err != nil || seconds <= w.last {
+			return orionWaves{}, errOrionTiming
+		}
+		if w.first == 0 {
+			w.first = seconds
+		}
+		w.last = seconds
+	}
+	return w, nil
+}

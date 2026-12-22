@@ -43,10 +43,19 @@ func orionEstimate(card *goquery.Selection) int64 {
 
 // CheckOrionDeparture checks the estimate before committing to a scanner result.
 func (b *OGame) CheckOrionDeparture(origin ogame.CelestialID, delivery OrionDelivery) error {
+	return b.CheckOrionMissionDeparture(origin, delivery, ogame.ShipsInfos{})
+}
+
+func (b *OGame) CheckOrionMissionDeparture(origin ogame.CelestialID, delivery OrionDelivery, ships ogame.ShipsInfos) error {
 	p := b.withPriority(taskRunner.Normal)
 	p.begin("CheckOrionDeparture")
 	defer p.done()
-	if delivery.EstimatedCargo <= 0 || delivery.EstimatedCargo > math.MaxInt64/2 {
+	if delivery.Defense {
+		if delivery.PvP || delivery.Name != OrionDefense || !ships.HasCombatShips() {
+			return errors.New("défense JcE non configurée")
+		}
+		delivery.EstimatedCargo = 0
+	} else if ships != (ogame.ShipsInfos{}) || delivery.EstimatedCargo <= 0 || delivery.EstimatedCargo > math.MaxInt64/2 {
 		return errors.New("estimation Orion indisponible")
 	}
 	_, slots, err := b.getFleets()
@@ -56,11 +65,11 @@ func (b *OGame) CheckOrionDeparture(origin ogame.CelestialID, delivery OrionDeli
 	if slots.IsAllSlotsInUse(ogame.VisitAnomaly) {
 		return ogame.ErrAllSlotsInUse
 	}
-	_, err = b.orionDeparture(origin, delivery.Target, delivery.EstimatedCargo+(delivery.EstimatedCargo+9)/10, orionWaves{})
+	_, err = b.orionDeparture(origin, delivery.Target, delivery.EstimatedCargo+(delivery.EstimatedCargo+9)/10, orionWaves{}, ships)
 	return err
 }
 
-func (b *OGame) orionDeparture(origin ogame.CelestialID, target ogame.Coordinate, required int64, waves orionWaves) (orionPlan, error) {
+func (b *OGame) orionDeparture(origin ogame.CelestialID, target ogame.Coordinate, required int64, waves orionWaves, ships ogame.ShipsInfos) (orionPlan, error) {
 	c, err := b.getCachedCelestial(origin)
 	if err != nil || c == nil || target.Type != ogame.AnomalyType || target.Galaxy < 1 || target.System < 1 || target.Position < 1 {
 		return orionPlan{}, errors.New("trajet Orion inconnu")
@@ -87,18 +96,29 @@ func (b *OGame) orionDeparture(origin ogame.CelestialID, target ogame.Coordinate
 			return orionPlan{}, err
 		}
 	}
-	return planOrionFleet(page, available, target, required, waves, b.getServerData())
+	return planOrionMission(page, available, target, required, waves, b.getServerData(), ships)
 }
 
 func planOrionFleet(page fleetDispatchPage, available ogame.ShipsInfos, target ogame.Coordinate, required int64, waves orionWaves, server ServerData) (orionPlan, error) {
+	return planOrionMission(page, available, target, required, waves, server, ogame.ShipsInfos{})
+}
+func planOrionMission(page fleetDispatchPage, available ogame.ShipsInfos, target ogame.Coordinate, required int64, waves orionWaves, server ServerData, combat ogame.ShipsInfos) (orionPlan, error) {
+	defense := combat != (ogame.ShipsInfos{})
+	if defense && (!combat.HasCombatShips() || combat.HasCivilShips() || !available.Has(combat)) {
+		return orionPlan{}, fmt.Errorf("%w : flotte de défense indisponible", ErrOrionDeparture)
+	}
 	large := int64(page.ShipsData[ogame.LargeCargoID].BaseCargoCapacity)
 	small := int64(page.ShipsData[ogame.SmallCargoID].BaseCargoCapacity)
 	// Recalculate after adding ships, since the fuel itself occupies cargo space.
 	gross := required
 	for attempt := 0; attempt < 16; attempt++ {
-		ships, err := orionCargoFleet(gross, available, large, small)
-		if err != nil {
-			return orionPlan{}, fmt.Errorf("%w : %v", ErrOrionDeparture, err)
+		ships := combat
+		if !defense {
+			var err error
+			ships, err = orionCargoFleet(gross, available, large, small)
+			if err != nil {
+				return orionPlan{}, fmt.Errorf("%w : %v", ErrOrionDeparture, err)
+			}
 		}
 		hours := int64(1)
 		for {
@@ -121,6 +141,9 @@ func planOrionFleet(page fleetDispatchPage, available ogame.ShipsInfos, target o
 			}
 			if cargo-fuel >= required {
 				return orionPlan{ships: ships, duration: duration, hours: hours}, nil
+			}
+			if defense {
+				return orionPlan{}, fmt.Errorf("%w : carburant trop volumineux", ErrOrionDeparture)
 			}
 			if required > math.MaxInt64-fuel || required+fuel <= gross {
 				return orionPlan{}, errors.New("soute Orion incohérente")

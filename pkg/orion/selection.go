@@ -11,7 +11,7 @@ import (
 func nomMission(nom string) string { return strings.Join(strings.Fields(nom), " ") }
 
 func (t *Tache) selectionActive() bool {
-	return t.secteurActif(false) || t.secteurActif(true)
+	return t.secteurActif(false) || t.secteurActif(true) || t.defenseActive()
 }
 
 func (t *Tache) secteurActif(pvp bool) bool {

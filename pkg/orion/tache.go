@@ -25,15 +25,16 @@ type Parametres interface {
 type Jeu interface {
 	GetFleets(...wrapper.Option) ([]ogame.Fleet, ogame.Slots, error)
 	Distance(ogame.Coordinate, ogame.Coordinate) int64
-	CheckOrionDeparture(ogame.CelestialID, wrapper.OrionDelivery) error
+	CheckOrionMissionDeparture(ogame.CelestialID, wrapper.OrionDelivery, ogame.ShipsInfos) error
 	GetCachedCelestial(wrapper.IntoCelestial) (wrapper.Celestial, error)
 	GetOrionMissions(ogame.CelestialID) ([]wrapper.OrionMission, error)
 	GetOrionOffers(ogame.CelestialID) ([]wrapper.OrionOffer, error)
+	GetOrionCandidates(ogame.CelestialID, bool) ([]wrapper.OrionDelivery, error)
 	GetOrionDeliveries(ogame.CelestialID) ([]wrapper.OrionDelivery, error)
 	ScanOrion(ogame.CelestialID, int, func() int64) error
-	ActivateOrionDelivery(ogame.CelestialID, int64, int64, bool, func(string) bool, func() int64) error
-	SendOrionDelivery(ogame.CelestialID, int64, bool, func(string) bool) (ogame.Fleet, error)
-	CollectTrackedOrionDelivery(ogame.CelestialID, int64, bool, func() int64, func() error) (bool, error)
+	ActivateOrionMission(ogame.CelestialID, wrapper.OrionDelivery, func(string) bool, func() int64) error
+	SendOrionMission(ogame.CelestialID, wrapper.OrionMission, ogame.ShipsInfos, func(string) bool) (ogame.Fleet, error)
+	CollectTrackedOrionMission(ogame.CelestialID, int64, bool, bool, func() int64, func() error) (bool, error)
 	CollectOrionDelivery(ogame.CelestialID, int64, func() int64) error
 }
 
@@ -98,20 +99,24 @@ func (t *Tache) controlerPassage(force bool) error {
 	if err != nil {
 		return err
 	}
-	// Une livraison JcJ manuelle ne bloque pas les livraisons JcE.
-	if !t.secteurActif(true) {
-		visibles := make([]wrapper.OrionMission, 0, len(missions))
-		for _, m := range missions {
-			if !m.PvP {
+	// Ignorer les combats non autorisés et les livraisons JcJ désactivées.
+	visibles := make([]wrapper.OrionMission, 0, len(missions))
+	for _, m := range missions {
+		if m.Defense {
+			if t.defenseActive() && !m.PvP && m.Name == wrapper.OrionDefense {
 				visibles = append(visibles, m)
 			}
+			continue
 		}
-		missions = visibles
+		if !m.PvP || t.secteurActif(true) {
+			visibles = append(visibles, m)
+		}
 	}
+	missions = visibles
 	// Mémoriser l’origine pendant que la fiche de la livraison l’affiche.
 	// Après la dernière vague il ne reste que l’identifiant et le devis.
 	for _, m := range missions {
-		if !m.HasFleet || m.LastWaveIn <= 0 {
+		if m.Defense || !m.HasFleet || m.LastWaveIn <= 0 {
 			continue
 		}
 		for _, p := range planetes(jeu, t.param.Texte(Section, "origine")) {
@@ -127,7 +132,7 @@ func (t *Tache) controlerPassage(force bool) error {
 		return nil
 	}
 	for _, mission := range missions {
-		if !mission.PvP && mission.CanCollect && t.peutAgir() {
+		if !mission.Defense && !mission.PvP && mission.CanCollect && t.peutAgir() {
 			return jeu.CollectOrionDelivery(id, mission.ID, t.reserveLithium)
 		}
 	}
@@ -147,8 +152,8 @@ func (t *Tache) controlerPassage(force bool) error {
 		}
 	}
 	for _, mission := range missions {
-		if mission.CanSend && t.peutAgir() && t.secteurActif(mission.PvP) {
-			return t.envoyer(jeu, mission, suiviRetour{PvP: mission.PvP, Mission: mission.ID, FinVagues: finVagues(mission)})
+		if mission.CanSend && t.peutAgir() && t.autorise(mission.PvP, mission.Defense) {
+			return t.envoyer(jeu, mission, suiviRetour{Defense: mission.Defense, PvP: mission.PvP, Mission: mission.ID, FinVagues: finVagues(mission)})
 		}
 	}
 	if !t.selectionActive() {
@@ -162,17 +167,18 @@ func (t *Tache) controlerPassage(force bool) error {
 		t.departEnCours = 0
 		return nil
 	}
-	livraisons, err := jeu.GetOrionDeliveries(id)
+	offres, err := jeu.GetOrionCandidates(id, t.defenseActive())
 	if err != nil {
 		return err
 	}
-	for _, livraison := range livraisons {
-		if t.peutAgir() && t.secteurActif(livraison.PvP) {
-			err := t.avecDepart(jeu, livraison.Target, func(depart ogame.CelestialID) error {
-				if err := jeu.CheckOrionDeparture(depart, livraison); err != nil {
+	for _, offre := range offres {
+		if t.peutAgir() && t.autorise(offre.PvP, offre.Defense) {
+			ships := t.flotte(offre.Defense)
+			err := t.avecDepart(jeu, offre.Target, func(depart ogame.CelestialID) error {
+				if err := jeu.CheckOrionMissionDeparture(depart, offre, ships); err != nil {
 					return err
 				}
-				return jeu.ActivateOrionDelivery(depart, livraison.ID, livraison.RewardLithiumCost, livraison.PvP, t.autorisationDepart(jeu, depart, livraison.PvP), t.reserveLithium)
+				return jeu.ActivateOrionMission(depart, offre, t.autorisationDepart(jeu, depart, offre.PvP, offre.Defense, ships), t.reserveLithium)
 			})
 			if !errors.Is(err, wrapper.ErrOrionReserve) {
 				return err
@@ -230,9 +236,12 @@ type planete struct {
 	coord ogame.Coordinate
 }
 
-func (t *Tache) autorisationDepart(jeu Jeu, id ogame.CelestialID, pvp bool) func(string) bool {
-	return func(_ string) bool {
-		return t.param.Entier("slots", Section) > 0 && t.peutAgir() && t.secteurActif(pvp) && choisirPlanete(jeu, t.param.Texte(Section, "origine"), id) == id
+func (t *Tache) autorisationDepart(jeu Jeu, id ogame.CelestialID, pvp, defense bool, ships ogame.ShipsInfos) func(string) bool {
+	return func(name string) bool {
+		if defense && (name != wrapper.OrionDefense || t.flotte(true) != ships) {
+			return false
+		}
+		return t.param.Entier("slots", Section) > 0 && t.peutAgir() && t.autorise(pvp, defense) && choisirPlanete(jeu, t.param.Texte(Section, "origine"), id) == id
 	}
 }
 
@@ -275,4 +284,23 @@ func planetes(jeu Jeu, origine string) []planete {
 		}
 	}
 	return ids
+}
+
+func (t *Tache) flotte(defense bool) ogame.ShipsInfos {
+	if !defense {
+		return ogame.ShipsInfos{}
+	}
+	n := func(k string) int64 { return int64(t.param.Entier(Section, "defense_"+k)) }
+	return ogame.ShipsInfos{Battleship: n("bataille"), Battlecruiser: n("traqueurs"), Destroyer: n("destructeurs"), Reaper: n("faucheurs")}
+}
+
+func (t *Tache) defenseActive() bool {
+	return t.param.Booleen(Section, "combats_jce") && t.flotte(true).HasCombatShips()
+}
+
+func (t *Tache) autorise(pvp, defense bool) bool {
+	if defense {
+		return !pvp && t.defenseActive()
+	}
+	return t.secteurActif(pvp)
 }
