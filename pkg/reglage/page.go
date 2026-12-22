@@ -26,6 +26,7 @@ const page = `<!doctype html>
  .ico svg{width:24px;height:24px;display:block}
  .rub-lien:hover .ico{color:var(--texte)}
  .rub-lien[aria-current=page] .ico{color:var(--clair)}
+ .rub-lien .etat{pointer-events:none}
  .etat{font-size:0;color:var(--discret);white-space:nowrap;font-weight:500;display:inline-flex;align-items:center;gap:var(--sp-1)}
  .etat.mod{font-size:var(--t-meta);color:var(--ambre)}
  .etat::before{content:"";width:8px;height:8px;border-radius:50%;border:1.5px solid var(--discret);flex:none}
@@ -220,6 +221,9 @@ const page = `<!doctype html>
  }
 
  .slots-ligne{display:grid;grid-template-columns:minmax(0,1fr) 9rem 9rem;gap:var(--sp-3);align-items:center;padding:var(--sp-2) 0;border-bottom:1px solid var(--bord)}
+ .delais-infos{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));gap:var(--sp-4)}
+ .delais-infos h2{font-size:var(--t-h3);margin:0 0 var(--sp-2)}
+ .delais-infos p{margin:0;line-height:1.55;color:var(--doux)}
  .slots-ligne:last-child{border:0}
  .slots-ligne .champ{display:grid;grid-template-columns:1fr 44px;align-items:center}
  .slots-ligne .lab-ligne{grid-column:2;grid-row:1}
@@ -402,6 +406,11 @@ function dureeChamp(s, c, v){
   const desc = (c.aide ? id + '_aide ' : '') + id + '_err';
   const boite = el('div', 'duree'); boite.setAttribute('role', 'group'); boite.setAttribute('aria-labelledby', lab.id);
   const inputs = [];
+  h.regler = valeur => {
+    h.value = valeur;
+    const parts = decomposerDuree(valeur, unites);
+    inputs.forEach((inp, idx) => { inp.value = valeur === '' ? '' : String(parts[idx]); });
+  };
   function majHidden(){
     const tot = lireDureeCases(inputs, unites);
     h.value = tot === null ? '' : String(tot);
@@ -1128,6 +1137,7 @@ function ordreRubriques(){
   const vues = {}, res = [];
   PRES.familles.forEach(f => {
     const l = f.cles.filter(k => par[k]).map(k => { vues[k] = 1; return par[k]; });
+    if (par.sommeil && l.includes(par.sommeil) && par.delais) { l.push(par.delais); vues.delais = 1; }
     if (l.length) res.push({titre: f.titre, sections: l});
   });
   const reste = sections.filter(s => !vues[s.cle]);
@@ -1329,7 +1339,65 @@ function reunirSlots(d){
     });
   }
 }
+// Vue en minutes des durées existantes. Seuls les champs d’origine sont enregistrés.
+function ajouterDelais(d){
+  const delais = {cle:'delais', titre:'Délais', champs:[]};
+  const valeurs = {};
+  for (const s of d.sections) for (const c of s.champs) {
+    if (!['intervalle_min','intervalle_max','intervalle'].includes(c.cle) || c.duree !== 'min') continue;
+    const cle = s.cle + '_' + c.cle;
+    const titre = {intervalle_min:'Minimum',intervalle_max:'Maximum',intervalle:'Délai fixe'}[c.cle];
+    delais.champs.push({...c, cle, duree:null, source:[s.cle,c.cle], nom:s.titre, titre,
+      libelle:s.titre + ' · ' + titre + ' en minutes'});
+    valeurs[cle] = d.valeurs[s.cle][c.cle];
+  }
+  if (!delais.champs.length) return;
+  d.sections.push(delais);
+  d.valeurs.delais = valeurs;
+}
+function panneauDelais(p,s,valeurs){
+  p.append(el('p','note','Délais en minutes. Bogam choisit une durée entre les deux bornes. Pour un rythme fixe, indiquez deux valeurs identiques. Une fin de chantier ou un retour de flotte peut modifier le prochain passage.'));
+  const table = el('div','carte'), tete = el('div','slots-ligne slots-entete');
+  tete.append(el('span','','Fonction'),el('span','','Minimum (min)'),el('span','','Maximum (min)'));
+  table.append(tete);
+  const lignes = new Map();
+  for (const c of s.champs){
+    const [origine,champCle] = c.source;
+    if (!lignes.has(origine)){
+      const ligne = el('div','slots-ligne');
+      ligne.append(el('strong','',c.nom));
+      lignes.set(origine,ligne);
+      table.append(ligne);
+    }
+    const w = champ(s,c,valeurs[c.cle],false);
+    w.dataset.titre = c.titre + ' (min)';
+    const ligne = lignes.get(origine);
+    ligne.append(w);
+    if (champCle === 'intervalle') ligne.append(el('span','slots-partage','Délai fixe'));
+  }
+  const infos = el('div','carte delais-infos');
+  for (const [titre,texte] of [
+    ['Tâches automatiques','Expéditions, Banque et Rapatriement bancaire suivent les vols et les places disponibles. Orion vérifie les missions chaque minute et espace les scans automatiques d’au moins 15 minutes. Sommeil suit le planning hebdomadaire.'],
+    ['Tâches manuelles','Vous lancez le scan des planètes, le relevé Empire et le classement Construire à la demande. Une fois lancé, un plan de construction se poursuit automatiquement. Le bouton « Lancer maintenant » permet aussi d’avancer un passage.']
+  ]){
+    const bloc = el('div');
+    bloc.append(el('h2','',titre),el('p','',texte));
+    infos.append(bloc);
+  }
+  p.append(table,infos);
+  return p;
+}
+function relierDelais(){
+  const s = sections.find(x => x.cle === 'delais');
+  if (!s) return;
+  for (const c of s.champs){
+    const minutes = $(idc(s,c)), id = 'c_' + c.source.join('_'), duree = $(id);
+    minutes.addEventListener('input', () => duree.regler(minutes.value));
+    $('w_' + id).addEventListener('input', () => { minutes.value = duree.value; });
+  }
+}
 function valeursAPI(v){
+  delete v.delais;
   const s = sections.find(s => s.cle === 'slots');
   if (s) for (const c of s.champs) if (c.source) {
     v[c.source[0]][c.source[1]] = v.slots[c.cle];
@@ -1381,6 +1449,7 @@ function panneau(s, d, fam){
   tete.append(teteTitre);
   if (s.disponible) tete.append(commandesPassage(s));
   p.append(tete);
+  if (s.cle === 'delais') return panneauDelais(p,s,d.valeurs.delais);
   if (s.cle === 'slots') return panneauSlots(p,s,d.valeurs.slots,info);
   // activation : l'état est écrit en toutes lettres, distinct de l'enregistrement
   const carteAct = el('div', 'carte activation' + (on ? ' allumee' : '')), g = el('div');
@@ -1434,6 +1503,7 @@ function panneau(s, d, fam){
 }
 function dessiner(d){
   reunirSlots(d);
+  ajouterDelais(d);
   sections = d.sections; base = d.valeurs;
   for (const k in groupeDe) delete groupeDe[k];
   const lat = $('rubriques'); lat.textContent = '';
@@ -1453,6 +1523,7 @@ function dessiner(d){
     });
     bloc.append(ul); lat.append(bloc); ch.append(og);
   });
+  relierDelais();
   const dep = decodeURIComponent((location.hash || '').slice(1));
   if (!courante || !sections.some(s => s.cle === courante)) courante = sections.some(s => s.cle === dep) ? dep : (sections[0] ? sections[0].cle : '');
   majEtats(); appliquer(); aller(courante, false);
@@ -1463,7 +1534,7 @@ function modifs(){
   const v = lire(), res = {total: 0, parRub: {}};
   sections.forEach(s => s.champs.forEach(c => {
     if (v[s.cle][c.cle] === base[s.cle][c.cle]) return;
-    res.total++;
+    if (s.cle !== 'delais') res.total++;
     res.parRub[s.cle] = (res.parRub[s.cle] || 0) + 1;
     if (s.cle === 'slots') {
       const origine = c.source ? c.source[0] : ({espionnage:'farm',rapatriement:'banque'})[c.cle] || c.cle;
@@ -1479,10 +1550,10 @@ function majEtats(){
   const m = modifs();
   sections.forEach(s => {
     const e = $('etat_' + s.cle), n = m.parRub[s.cle] || 0;
-    if (s.cle === 'slots') {
+    if (s.cle === 'slots' || s.cle === 'delais') {
       e.textContent = n ? 'Modifié' : '';
       e.className = n ? 'etat mod' : 'etat';
-      $('opt_slots').textContent = n ? 'Slots (modifié)' : 'Slots';
+      $('opt_' + s.cle).textContent = s.titre + (n ? ' (modifié)' : '');
       return;
     }
     const on = $(idc(s, {cle: 'actif'})).checked;
@@ -1533,7 +1604,7 @@ function appliquer(){
       if (q && vis) { g.open = true; }
       else if (!q) g.open = ouvertDefaut(g.dataset.cle);
     });
-    if (s.cle === 'slots') document.querySelectorAll('#rub_slots .slots-ligne:not(.slots-entete)').forEach(l => {
+    if (s.cle === 'slots' || s.cle === 'delais') document.querySelectorAll('#rub_' + s.cle + ' .slots-ligne:not(.slots-entete)').forEach(l => {
       l.hidden = !l.querySelector('.champ:not([hidden])');
       if (!l.hidden) l.querySelectorAll('.champ').forEach(w => w.hidden = false);
     });
@@ -1561,12 +1632,15 @@ function effacerErreurs(){
   });
 }
 function valider(v){
-  for (const s of sections) for (const c of s.champs) {
+  const ordre = sections.filter(s => s.cle === courante).concat(sections.filter(s => s.cle !== courante));
+  for (const s of ordre) for (const c of s.champs) {
     const x = v[s.cle][c.cle]; let m = '';
     if (c.type === 'entier') {
       if (x === null || Number.isNaN(x) || !Number.isInteger(x)) m = c.duree ? 'durée attendue (nombres entiers positifs)' : 'nombre entier attendu';
       else if (c.min !== undefined && x < c.min) m = 'au moins ' + (c.duree ? fmtDuree(c.min, c.duree) : c.min);
       else if (c.max !== undefined && x > c.max) m = 'au plus ' + (c.duree ? fmtDuree(c.max, c.duree) : c.max);
+      else if ((c.source?.[1] || c.cle) === 'intervalle_max' && x < v[s.cle][c.cle.slice(0,-3) + 'min'])
+        m = 'le maximum doit être supérieur ou égal au minimum';
     } else if (c.type === 'heure') {
       if (!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(x)) m = 'heure attendue au format HH:MM (par exemple 23:15)';
     } else if (c.type === 'texte') {
