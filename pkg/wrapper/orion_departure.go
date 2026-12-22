@@ -51,8 +51,8 @@ func (b *OGame) CheckOrionMissionDeparture(origin ogame.CelestialID, delivery Or
 	p.begin("CheckOrionDeparture")
 	defer p.done()
 	if delivery.Defense {
-		if delivery.PvP || delivery.Name != OrionDefense || !ships.HasCombatShips() {
-			return errors.New("défense JcE non configurée")
+		if delivery.Name != OrionCombatName(delivery.PvP) || !validOrionDefenseFleet(ships) {
+			return errors.New("combat Orion non configuré")
 		}
 		delivery.EstimatedCargo = 0
 	} else if ships != (ogame.ShipsInfos{}) || delivery.EstimatedCargo <= 0 || delivery.EstimatedCargo > math.MaxInt64/2 {
@@ -65,38 +65,82 @@ func (b *OGame) CheckOrionMissionDeparture(origin ogame.CelestialID, delivery Or
 	if slots.IsAllSlotsInUse(ogame.VisitAnomaly) {
 		return ogame.ErrAllSlotsInUse
 	}
-	_, err = b.orionDeparture(origin, delivery.Target, delivery.EstimatedCargo+(delivery.EstimatedCargo+9)/10, orionWaves{}, ships)
+	_, err = b.orionOptions(origin, delivery.Target, delivery.EstimatedCargo+(delivery.EstimatedCargo+9)/10, orionWaves{}, ships)
 	return err
 }
 
-func (b *OGame) orionDeparture(origin ogame.CelestialID, target ogame.Coordinate, required int64, waves orionWaves, ships ogame.ShipsInfos) (orionPlan, error) {
+func (b *OGame) orionOptions(origin ogame.CelestialID, target ogame.Coordinate, required int64, waves orionWaves, ships ogame.ShipsInfos) ([]orionPlan, error) {
 	c, err := b.getCachedCelestial(origin)
 	if err != nil || c == nil || target.Type != ogame.AnomalyType || target.Galaxy < 1 || target.System < 1 || target.Position < 1 {
-		return orionPlan{}, errors.New("trajet Orion inconnu")
+		return nil, errors.New("trajet Orion inconnu")
 	}
 	html, err := b.getPageContent(url.Values{"page": {"ingame"}, "component": {"fleetdispatch"}, "cp": {strconv.FormatInt(int64(origin), 10)}})
 	if err != nil {
-		return orionPlan{}, err
+		return nil, err
 	}
 	if err = verifyOrionFleetOrigin(html, c.GetCoordinate()); err != nil {
-		return orionPlan{}, err
+		return nil, err
 	}
 	doc, err := goquery.NewDocumentFromReader(bytes.NewReader(html))
 	if err != nil {
-		return orionPlan{}, err
+		return nil, err
 	}
 	available, err := b.extractor.ExtractFleet1ShipsFromDoc(doc)
 	if err != nil {
-		return orionPlan{}, err
+		return nil, err
 	}
 	page := parseFleetDispatchPage(html)
 	if !page.HasResources {
 		page.Resources, err = b.extractor.ExtractResources(html)
 		if err != nil {
-			return orionPlan{}, err
+			return nil, err
 		}
 	}
-	return planOrionMission(page, available, target, required, waves, b.getServerData(), ships)
+	server := b.getServerData()
+	if ships == (ogame.ShipsInfos{}) {
+		plan, err := planOrionFleet(page, available, target, required, waves, server)
+		return []orionPlan{plan}, err
+	}
+	var options []orionPlan
+	for _, candidate := range orionCandidates(ships, available) {
+		plan, e := planOrionMission(page, available, target, required, waves, server, candidate)
+		if e == nil {
+			options = append(options, plan)
+		}
+	}
+	if len(options) == 0 {
+		return nil, fmt.Errorf("%w : aucune flotte de combat disponible pour ce trajet", ErrOrionDeparture)
+	}
+	return options, nil
+}
+
+// Settings cap each ship type. Try escalating strengths and a military-only
+// variant without ever drawing on unconfigured ships.
+func orionCandidates(limit, available ogame.ShipsInfos) []ogame.ShipsInfos {
+	var options []ogame.ShipsInfos
+	seen := map[ogame.ShipsInfos]bool{}
+	for _, pct := range []int64{50, 75, 90, 100} {
+		var fleet, military ogame.ShipsInfos
+		for id, n := range limit.IterFlyable() {
+			count := min(n, available.ByID(id))
+			if count <= 0 || count > 1000000 {
+				continue
+			}
+			qty := (count*pct + 99) / 100
+			fleet.Set(id, qty)
+			if id.IsCombatShip() {
+				military.Set(id, qty)
+			}
+		}
+		for _, candidate := range []ogame.ShipsInfos{fleet, military} {
+			if candidate.HasCombatShips() && !seen[candidate] {
+				options = append(options, candidate)
+				seen[candidate] = true
+			}
+		}
+	}
+	return options
+
 }
 
 func planOrionFleet(page fleetDispatchPage, available ogame.ShipsInfos, target ogame.Coordinate, required int64, waves orionWaves, server ServerData) (orionPlan, error) {
@@ -104,7 +148,7 @@ func planOrionFleet(page fleetDispatchPage, available ogame.ShipsInfos, target o
 }
 func planOrionMission(page fleetDispatchPage, available ogame.ShipsInfos, target ogame.Coordinate, required int64, waves orionWaves, server ServerData, combat ogame.ShipsInfos) (orionPlan, error) {
 	defense := combat != (ogame.ShipsInfos{})
-	if defense && (!combat.HasCombatShips() || combat.HasCivilShips() || !available.Has(combat)) {
+	if defense && (!validOrionDefenseFleet(combat) || !available.Has(combat)) {
 		return orionPlan{}, fmt.Errorf("%w : flotte de défense indisponible", ErrOrionDeparture)
 	}
 	large := int64(page.ShipsData[ogame.LargeCargoID].BaseCargoCapacity)
@@ -164,4 +208,20 @@ func setOrionHoldingTime(payload url.Values, check CheckTargetResponse, hours in
 	}
 	payload.Set("holdingtime", strconv.FormatInt(hours, 10))
 	return nil
+}
+
+func validOrionDefenseFleet(ships ogame.ShipsInfos) bool {
+	return ships.HasFlyableShips() && ships.Crawler == 0 && ships.SolarSatellite == 0
+}
+
+// SendOrionRecyclers only targets a debris field, never the anomaly itself.
+func (b *OGame) SendOrionRecyclers(origin ogame.CelestialID, target ogame.Coordinate, count int64, beforeSend func() error) error {
+	if origin <= 0 || !target.IsDebris() || target.Position < 1 || target.Position > 15 || count <= 0 || beforeSend == nil {
+		return errors.New("récolte Orion invalide")
+	}
+	p := b.withPriority(taskRunner.Normal)
+	p.begin("SendOrionRecyclers")
+	defer p.done()
+	_, err := b.sendFleetChecked(origin, ogame.ShipsInfos{Recycler: count}, ogame.HundredPercent, target, ogame.RecycleDebrisField, ogame.Resources{}, 0, 0, true, false, beforeSend)
+	return err
 }

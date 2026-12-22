@@ -58,7 +58,7 @@ func (t *Tache) relayer(jeu Jeu, s suiviRetour, m wrapper.OrionMission) error {
 
 func (t *Tache) envoyer(jeu Jeu, m wrapper.OrionMission, s suiviRetour) error {
 	return t.avecDepart(jeu, m.Target, func(depart ogame.CelestialID) error {
-		ships := t.flotte(m.Defense)
+		ships := t.flotte(m.Defense, m.PvP)
 		flotte, err := jeu.SendOrionMission(depart, m, ships, t.autorisationDepart(jeu, depart, m.PvP, m.Defense, ships))
 		if err != nil {
 			if (s.Depart != 0 || m.Defense) && errors.Is(err, wrapper.ErrOrionDispatchUnconfirmed) {
@@ -74,6 +74,10 @@ func (t *Tache) envoyer(jeu Jeu, m wrapper.OrionMission, s suiviRetour) error {
 		// Pour un relais, la récompense reste liée à la planète initiale.
 		if s.Depart == 0 {
 			s.Depart = depart
+		}
+		if m.Defense {
+			s.Cible = m.Target
+			s.Vagues = m.WaveTimes
 		}
 		s.Flotte = flotte.ID
 		s.Prevu = heureRetour(flotte, time.Now())

@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/alaingilbert/ogame/pkg/defenses"
+	projetOrion "github.com/alaingilbert/ogame/pkg/orion"
 	"github.com/alaingilbert/ogame/pkg/semaine"
 )
 
@@ -19,7 +20,7 @@ func Catalogue() []Section {
 		{Cle: "sommeil", Titre: "Sommeil", Description: "Heures où le robot est éveillé, jour par jour, sur une grille de la semaine ; le reste du temps il ne fait rien. Les heures sont celles du serveur de jeu.", Disponible: true, Champs: sommeil(), Verifier: verifierSommeil},
 		{Cle: "batiments", Titre: "Construction des bâtiments", Description: "Mines et bâtiments, montés un par un jusqu'aux niveaux maximum choisis. Dépense de vraies ressources. Mettre 0 pour ne pas construire un bâtiment.", Disponible: true, Champs: batiments()},
 		{Cle: "centre_controle", Titre: "Centre de contrôle (Scanner d'IA)", Description: "Les 7 bâtiments de l'onglet « Centre de contrôle » de la page Scanner d'IA, développés planète par planète jusqu'aux niveaux maximum choisis (le moins cher d'abord, un seul lancement à la fois par planète). Dépense de vraies ressources. Mettre 0 pour ne pas développer un bâtiment.", Disponible: true, Champs: centreControle()},
-		{Cle: "orion", Titre: "Projet Orion", Description: "Gère les livraisons et la mission Défense JcE, puis récupère les récompenses. Utilise les conversions de lithium existantes. La réserve de lithium s’applique aux scans et aux retraits.", Disponible: true, Champs: orion()},
+		{Cle: "orion", Titre: "Projet Orion", Description: "Gère les livraisons, Défense JcE et Embuscade de pirates JcJ, puis récupère les récompenses. Utilise les conversions de lithium existantes. La réserve de lithium s’applique aux scans et aux retraits.", Disponible: true, Champs: orion()},
 		{Cle: "recherches", Titre: "Recherches", Description: "Recherches lancées une par une jusqu'aux niveaux maximum choisis, sur la planète choisie (sinon celle au plus gros laboratoire). Dépense de vraies ressources. Mettre 0 pour ne pas lancer une recherche.", Disponible: true, Champs: recherches()},
 		{Cle: "banque", Titre: "Banque (flotte de lune en lune)", Description: "La « banque » est votre flotte qui vole de lune en lune en mission Stationner : en vol entre deux lunes, un autre joueur ne peut pas la trouver. À l’escale, elle attend les rapatriements en cours. Elle peut compléter une construction sur la planète liée à sa lune, en priorité pour Construire, puis Bâtiments et le Centre de contrôle. Elle envoie au plus le montant manquant si le coût peut être couvert et si elle peut repartir avec le reste. Un planning jour par jour dit à quelles heures la flotte a le droit d'être posée ; le robot choisit des vols qui arrivent dans ces heures. Dépense du carburant à chaque vol. Rien ne part tant que deux lunes, un type de vaisseau et une heure du planning ne sont pas choisis. Pour que des ressources arrivent avec la banque, deux fonctions existent, indépendantes : « Rapatrier vers la banque » dans la tâche Cargos, ou le « Rapatriement » de cette rubrique (mêmes seuils pour toutes les planètes, envoi vers la planète liée à la lune d'arrivée puis transfert vers la lune avant la pose).", Disponible: true, Champs: banque()},
 		{Cle: "defense", Titre: "Défense contre les attaques", Description: "Surveille les attaques qui arrivent (liste des événements du jeu, lecture seule) et écrit une alerte dans le journal. Si une planète ou lune de repli est choisie, envoie aussi la flotte de la planète ou lune visée « Stationner » vers ce repli, avec ou sans ressources : dépense du carburant. Pas de son d'alarme, pas d'espionnage ni de message à l'attaquant, pas de missiles d'interception. Rien ne part tant que la destination de repli n'est pas choisie.", Disponible: true, Champs: defense()},
@@ -516,17 +517,28 @@ func constructionDefenses() []Champ {
 }
 
 func orion() []Champ {
-	return []Champ{
+	champs := []Champ{
 		{Cle: "livraisons_jce", Libelle: "Livraisons JcE", Type: Booleen, Defaut: true, Aide: "Autoriser toutes les livraisons JcE. Décocher suspend les nouveaux départs JcE."},
 		{Cle: "livraisons_jcj", Libelle: "Livraisons JcJ", Type: Booleen, Defaut: false, Aide: "Autoriser « Livraison précieuse » en secteur JcJ. Les transporteurs sont exposés aux attaques des autres joueurs."},
+		{Cle: "recyclage", Libelle: "Recycler après les vagues", Type: Booleen, Defaut: true, Aide: "Après chaque vague d’un combat envoyé par Bogam, vérifier la position et envoyer les recycleurs disponibles depuis les planètes cochées si un champ existe. Les places réservées aux récoltes sont respectées."},
 		{Cle: "combats_jce", Libelle: "Combats JcE", Type: Booleen, Defaut: false, Aide: "Autoriser uniquement la mission Défense JcE avec la flotte définie ci-dessous. Risque de perte totale."},
-		{Cle: "defense_bataille", Libelle: "Vaisseaux de bataille", Type: Entier, Defaut: 0, Min: &zero},
-		{Cle: "defense_traqueurs", Libelle: "Traqueurs", Type: Entier, Defaut: 0, Min: &zero},
-		{Cle: "defense_destructeurs", Libelle: "Destructeurs", Type: Entier, Defaut: 0, Min: &zero},
-		{Cle: "defense_faucheurs", Libelle: "Faucheurs", Type: Entier, Defaut: 0, Min: &zero},
-		{Cle: "combats_jcj", Libelle: "Combats JcJ", Type: Booleen, Defaut: false, Aide: "Autorisation mémorisée. Les combats JcJ ne sont pas automatisés."},
+		{Cle: "combats_jcj", Libelle: "Combats JcJ", Type: Booleen, Defaut: false, Aide: "Autoriser uniquement Embuscade de pirates en JcJ. Les autres joueurs peuvent attaquer votre flotte."},
 		{Cle: "origine", Libelle: "Planètes de départ", Aide: "Bogam choisit la planète cochée la plus proche de la cible qui peut assurer la mission.", Type: Texte, Defaut: "", LongMax: 1000, Position: PosCasesPlanetes},
 		{Cle: "portee_scan", Libelle: "Portée du scan (systèmes)", Type: Entier, Defaut: 10, Choix: []int{10, 50, 150}, Aide: "Une portée plus grande peut allonger les trajets."},
 		{Cle: "reserve_lithium", Libelle: "Réserve minimale de lithium", Aide: "Quantité à conserver après chaque scan ou retrait. 0 autorise à utiliser tout le solde. Les vols en cours restent suivis.", Type: Entier, Defaut: 0, Min: &zero},
 	}
+	for _, pvp := range []bool{false, true} {
+		for _, v := range projetOrion.NaviresDefense(pvp) {
+			champs = append(champs, Champ{Cle: v.Cle, Libelle: v.Nom, Type: Entier, Defaut: 0, Min: &zero})
+		}
+	}
+	return champs
+}
+
+func clesDefenseOrion(pvp bool) []string {
+	var cles []string
+	for _, v := range projetOrion.NaviresDefense(pvp) {
+		cles = append(cles, v.Cle)
+	}
+	return cles
 }

@@ -14,6 +14,8 @@ import (
 
 // Le retrait fait disparaître la mission Orion avant la fin du vol.
 type suiviRetour struct {
+	Cible           ogame.Coordinate
+	Vagues          []time.Time
 	Defense         bool
 	PvP             bool
 	Depart          ogame.CelestialID

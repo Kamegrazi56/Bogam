@@ -47,6 +47,7 @@ import (
 // OGame is a client for ogame.org. It is safe for concurrent use by
 // multiple goroutines (thread-safe)
 type OGame struct {
+	orionChecks map[orionDuel]*orionVerdict // serialized by SendOrionMission
 	sync.Mutex
 	accountKey           atomic.Pointer[string]
 	isEnabledAtom        atomic.Bool // atomic, prevent auto re login if we manually logged out
@@ -3606,6 +3607,9 @@ func (b *OGame) sendFleetChecked(celestialID ogame.CelestialID, ships ogame.Ship
 		return zeroFleet, errors.New("target is not ok")
 	}
 
+	if mission == ogame.RecycleDebrisField && beforeSend != nil && !checkRes.Orders.Num8 {
+		return zeroFleet, errors.New("récolte Orion refusée par le jeu")
+	}
 	if checkRes.NewAjaxToken != "" {
 		b.cache.token = checkRes.NewAjaxToken
 	}
@@ -3707,7 +3711,7 @@ func (b *OGame) sendFleetChecked(celestialID ogame.CelestialID, ships ogame.Ship
 	// Page 4 : send the fleet
 	sendQuery := url.Values{"page": {"ingame"}, "component": {"fleetdispatch"}, "action": {"sendFleet"}, "ajax": {"1"}, "asJson": {"1"}}
 	var sendOptions []Option
-	if mission == ogame.VisitAnomaly {
+	if mission == ogame.VisitAnomaly || (mission == ogame.RecycleDebrisField && beforeSend != nil) {
 		sendQuery.Set("cp", utils.FI64(celestialID))
 		sendOptions = append(sendOptions, SkipRetry)
 	}

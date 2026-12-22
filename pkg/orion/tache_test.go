@@ -368,3 +368,67 @@ func TestOrionDefenseCycle(t *testing.T) {
 		}
 	}
 }
+
+type paramNavires struct {
+	testParam
+	valeurs map[string]int
+}
+
+func (p paramNavires) Entier(_, cle string) int   { return p.valeurs[cle] }
+func (p paramNavires) Booleen(_, cle string) bool { return cle == "combats_jce" }
+
+func TestOrionDefenseNavires(t *testing.T) {
+	p := paramNavires{testParam{true}, map[string]int{}}
+	task := Tache{param: p}
+	require.False(t, task.combatActif(false))
+	for _, v := range NaviresDefense(false) {
+		require.True(t, v.ID.IsFlyableShip())
+		p.valeurs[v.Cle] = int(v.ID)
+		require.True(t, task.combatActif(false))
+	}
+	f := task.flotte(true, false)
+	for _, ship := range ogame.Ships {
+		id := ship.GetID()
+		if id.IsFlyableShip() {
+			require.EqualValues(t, id, f.ByID(id))
+		} else {
+			require.Zero(t, f.ByID(id))
+		}
+	}
+	require.Empty(t, task.flotte(false, false))
+}
+
+type paramEmbuscade struct {
+	paramNavires
+	actifJcJ bool
+}
+
+func (p *paramEmbuscade) Booleen(_, cle string) bool { return cle == "combats_jcj" && p.actifJcJ }
+func TestOrionEmbuscade(t *testing.T) {
+	p := &paramEmbuscade{paramNavires{testParam{true}, map[string]int{"orion": 1, "defense_bataille": 50}}, true}
+	j := &testJeu{livraisons: []wrapper.OrionDelivery{{Defense: true, Name: wrapper.OrionDefense, ID: 1}, {Defense: true, PvP: true, Name: wrapper.OrionAmbush, ID: 188150}}}
+	task := New(t.TempDir(), p, func() Jeu { return j }, func() bool { return false })
+	require.NoError(t, task.controler())
+	require.Empty(t, j.actions)
+	p.valeurs["jcj_defense_croiseurs"] = 23
+	p.actifJcJ = false
+	require.NoError(t, task.controler())
+	require.Empty(t, j.actions)
+	p.actifJcJ = true
+	require.NoError(t, task.controler())
+	require.EqualValues(t, 188150, j.activated)
+	ships := task.flotte(true, true)
+	require.Equal(t, ogame.ShipsInfos{Cruiser: 23}, ships)
+	check := task.autorisationDepart(j, 1, true, true, ships)
+	require.True(t, check(wrapper.OrionAmbush))
+	require.False(t, check(wrapper.OrionDefense))
+	j.missions = []wrapper.OrionMission{{Defense: true, PvP: true, Name: wrapper.OrionAmbush, ID: 33746382, LastWaveIn: 5388, CanSend: true}}
+	require.NoError(t, task.controler())
+	s, e := task.lireRetour()
+	require.NoError(t, e)
+	require.NotNil(t, s)
+	require.True(t, s.Defense && s.PvP)
+	require.Equal(t, []string{"activation", "envoi"}, j.actions)
+	p.actifJcJ = false
+	require.False(t, check(wrapper.OrionAmbush))
+}

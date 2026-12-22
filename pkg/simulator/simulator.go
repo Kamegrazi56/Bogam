@@ -651,6 +651,7 @@ func newEntity() *entity {
 }
 
 type combatSimulator struct {
+	rng           *rand.Rand
 	Attacker      entity
 	Defender      entity
 	MaxRounds     int
@@ -668,7 +669,7 @@ func (simulator *combatSimulator) hasExploded(entity *entity, defendingUnit *Com
 	hullPercentage := float64(getUnitHull(defendingUnit)) / float64(getUnitInitialHullPlating(entity.Armour, unitPrice.Metal, unitPrice.Crystal))
 	if hullPercentage <= 0.7 {
 		probabilityOfExploding := 1.0 - hullPercentage
-		dice := rand.Float64()
+		dice := simulator.rng.Float64()
 		msg := ""
 		if simulator.IsLogging {
 			msg += fmt.Sprintf("probability of exploding of %1.3f%%: dice value of %1.3f comparing with %1.3f: ", probabilityOfExploding*100, dice, 1-probabilityOfExploding)
@@ -696,7 +697,7 @@ func (simulator *combatSimulator) getAnotherShot(unit, targetUnit *CombatUnit) b
 	msg := ""
 	if rf > 0 {
 		chance := float64(rf-1) / float64(rf)
-		dice := rand.Float64()
+		dice := simulator.rng.Float64()
 		if simulator.IsLogging {
 			msg += fmt.Sprintf("dice was %1.3f, comparing with %1.3f: ", dice, chance)
 		}
@@ -763,7 +764,6 @@ func (simulator *combatSimulator) attack(attacker *entity, attackingUnit *Combat
 }
 
 func (simulator *combatSimulator) unitsFires(attacker, defender *entity) {
-	rand.Seed(time.Now().UnixNano())
 	for i := 0; i < attacker.TotalUnits; i++ {
 		unit := attacker.Units[i]
 		rapidFire := true
@@ -771,7 +771,7 @@ func (simulator *combatSimulator) unitsFires(attacker, defender *entity) {
 			if defender.TotalUnits == 0 {
 				break
 			}
-			targetUnit := &defender.Units[rand.Intn(defender.TotalUnits)]
+			targetUnit := &defender.Units[simulator.rng.Intn(defender.TotalUnits)]
 			rapidFire = simulator.getAnotherShot(&unit, targetUnit)
 			if isAlive(targetUnit) {
 				simulator.attack(attacker, &unit, defender, targetUnit)
@@ -943,6 +943,7 @@ func (simulator *combatSimulator) Simulate() {
 
 func newCombatSimulator(attacker *entity, defender *entity) *combatSimulator {
 	cs := new(combatSimulator)
+	cs.rng = rand.New(rand.NewSource(time.Now().UnixNano()))
 	cs.Attacker = *attacker
 	cs.Defender = *defender
 	cs.IsLogging = false

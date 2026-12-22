@@ -806,7 +806,24 @@ func TestOrionPorteeScan(t *testing.T) {
 func TestOrionDefenseFlotte(t *testing.T) {
 	dir := t.TempDir()
 	r := New(dir)
-	choix := map[string]any{"defense_bataille": 12, "defense_traqueurs": 34, "defense_destructeurs": 56, "defense_faucheurs": 78}
+	choix := map[string]any{}
+	for i, cle := range clesDefenseOrion(false) {
+		choix[cle] = i + 1
+	}
+	if len(choix) != 15 {
+		t.Fatal(choix)
+	}
+	for i, cle := range clesDefenseOrion(true) {
+		choix[cle] = i + 100
+	}
+	if len(choix) != 30 {
+		t.Fatal(choix)
+	}
+	for _, cle := range []string{"defense_bataille", "defense_traqueurs", "defense_destructeurs", "defense_faucheurs"} {
+		if _, ok := choix[cle]; !ok {
+			t.Fatal(cle)
+		}
+	}
 	for cle := range choix {
 		if r.Entier("orion", cle) != 0 {
 			t.Fatal(cle)

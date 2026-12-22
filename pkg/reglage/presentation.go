@@ -82,12 +82,14 @@ func presentationPage() presentation {
 				},
 			},
 			"orion": {
-				Intro:        "Choisissez les missions par secteur. Les livraisons utilisent uniquement des transporteurs. En JcJ, seule « Livraison précieuse » est prise en charge.",
+				Intro:        "Choisissez les missions par secteur. Les livraisons utilisent uniquement des transporteurs. En JcJ, Bogam prend en charge Livraison précieuse et Embuscade de pirates.",
 				Consequences: "Pour les livraisons, Bogam prévoit un relais si une flotte manuelle repart trop tôt. Les gains sont récupérés après la dernière vague. Le jeu les livre ensuite sur la planète de départ. Le bot n’achète pas d’antimatière.",
 				Groupes: []groupe{
 					{Titre: "Départ", Cles: []string{"origine"}},
-					{Titre: "Types de missions autorisés", Note: "Les combats JcJ restent manuels. Les retraits déjà suivis continuent après décochage.", Cles: []string{"livraisons_jce", "livraisons_jcj", "combats_jce", "combats_jcj"}},
-					{Titre: "Flotte de Défense JcE", Note: "Avec Combats JcE coché, Bogam envoie ces quantités exactes, y compris sur une Défense déjà activée sans flotte. Tout à zéro désactive les combats. Aucune simulation de victoire. Vous pouvez perdre toute la flotte.", Cles: []string{"defense_bataille", "defense_traqueurs", "defense_destructeurs", "defense_faucheurs"}},
+					{Titre: "Types de missions autorisés", Note: "Chaque secteur utilise sa propre flotte de combat. Les retraits déjà suivis continuent après décochage.", Cles: []string{"livraisons_jce", "livraisons_jcj", "combats_jce", "combats_jcj"}},
+					{Titre: "Après le combat", Cles: []string{"recyclage"}, Note: "Le recyclage vise le champ visible à la position de l’anomalie, y compris les débris déjà présents."},
+					{Titre: "Flotte de Défense JcE", Note: "Défense JcE uniquement. Quantités maximales autorisées. Au moins un vaisseau de combat requis. Bogam essaie plusieurs compositions, exige 10 victoires locales sur 10 sur toutes les vagues et une victoire OGame par vague. Seuls les essais locaux conservent les dégâts de coque entre les vagues. Perte totale possible.", Cles: clesDefenseOrion(false)},
+					{Titre: "Flotte de combat JcJ", Note: "Embuscade de pirates JcJ uniquement. Quantités maximales autorisées. Au moins un vaisseau de combat requis. Bogam essaie plusieurs compositions, exige 10 victoires locales sur 10 sur toutes les vagues et une victoire OGame par vague. Seuls les essais locaux conservent les dégâts de coque entre les vagues. Perte totale possible.", Cles: clesDefenseOrion(true)},
 					{Titre: "Scanner", Note: "Avant chaque scan, Bogam vérifie le niveau maximum disponible et l’utilise si la réserve de lithium le permet.", Cles: []string{"portee_scan", "reserve_lithium"}},
 				},
 			},

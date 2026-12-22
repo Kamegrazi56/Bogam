@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -17,7 +18,7 @@ import (
 	"github.com/alaingilbert/ogame/pkg/taskRunner"
 )
 
-// OrionDelivery describes a scanner candidate. Defense distinguishes PvE combat from cargo.
+// OrionDelivery describes a scanner candidate. Defense distinguishes wave combat from cargo in either sector.
 type OrionDelivery struct {
 	Defense           bool
 	PvP               bool
@@ -56,7 +57,7 @@ func parseOrionCandidates(body []byte, includeDefense bool) ([]OrionDelivery, er
 		row := card.Find(".scannerResultRow").Not(".header")
 		kind := row.Find(".titleTypeIcon")
 		defense := kind.Is(".pvp")
-		if row.Length() != 1 || kind.Length() != 1 || kind.Is(".delivery") == defense || (defense && (!includeDefense || !sector.HasClass("pve"))) {
+		if row.Length() != 1 || kind.Length() != 1 || kind.Is(".delivery") == defense || (defense && !includeDefense) {
 			return
 		}
 		button := card.Find("button.discoverButton")
@@ -79,7 +80,7 @@ func parseOrionCandidates(body []byte, includeDefense bool) ([]OrionDelivery, er
 		}
 		cost, costErr := strconv.ParseInt(strings.NewReplacer(".", "", ",", "", " ", "", "\u00a0", "", "\u202f", "").Replace(costText), 10, 64)
 		name := strings.Join(strings.Fields(card.Find(".scannerResultName").Text()), " ")
-		if (defense && (name != OrionDefense || card.Find(".scannerResultName").Length() != 1)) || sector.HasClass("pvp") && name != orionPrecious {
+		if (defense && (name != OrionCombatName(sector.HasClass("pvp")) || card.Find(".scannerResultName").Length() != 1)) || !defense && sector.HasClass("pvp") && name != orionPrecious {
 			return
 		}
 		if idErr != nil || levelErr != nil || costErr != nil || id < 1 || level < 1 || name == "" {
@@ -300,9 +301,44 @@ func (b *OGame) SendOrionMission(origin ogame.CelestialID, m OrionMission, ships
 			return ogame.Fleet{}, err
 		}
 	}
-	plan, err := b.orionDeparture(origin, target, required, waves, ships)
+	plans, err := b.orionOptions(origin, target, required, waves, ships)
 	if err != nil {
 		return ogame.Fleet{}, err
+	}
+	plan := plans[0]
+	if m.Defense {
+		enemies, e := orionEnemies(body, m.ID)
+		if e != nil {
+			return ogame.Fleet{}, e
+		}
+		plan, err = b.chooseOrionCombat(enemies, m.ID, target, plans, func(candidate orionPlan) error {
+			if !allowed(missionName) {
+				return errors.New("autorisation Orion retirée")
+			}
+			return verifyOrionArrival(requestedAt, waves.first, candidate.duration)
+		})
+		if err != nil {
+			return ogame.Fleet{}, err
+		}
+		// The simulations may take several seconds. Check that the mission
+		// still exists, is uncovered and contains exactly the same forces.
+		refreshedAt := time.Now()
+		fresh, _, e := b.orionTab(origin, "missions", "fetchMissions")
+		if e != nil {
+			return ogame.Fleet{}, e
+		}
+		dest, schedule, e := orionMissionTarget(fresh, m.ID, pvp, true, allowed)
+		if e != nil {
+			return ogame.Fleet{}, e
+		}
+		latest, e := orionEnemies(fresh, m.ID)
+		if e != nil || dest != target || !slices.Equal(latest, enemies) || schedule.last-plan.duration >= plan.hours*3600 {
+			return ogame.Fleet{}, errors.New("mission Orion modifiée pendant la simulation, départ suspendu")
+		}
+		if e = verifyOrionArrival(requestedAt, waves.first, plan.duration); e != nil {
+			return ogame.Fleet{}, e
+		}
+		waves, requestedAt = schedule, refreshedAt
 	}
 	if err := verifyOrionArrival(requestedAt, waves.first, plan.duration); err != nil {
 		return ogame.Fleet{}, fmt.Errorf("%w : %v", ErrOrionDeparture, err)
@@ -392,8 +428,8 @@ func orionMissionTarget(body []byte, spaceObjectID int64, pvp, defense bool, all
 	}
 	mission := doc.Find(fmt.Sprintf(`.anomalyMission[data-space-object-id="%d"]`, spaceObjectID))
 	if defense {
-		if pvp || !orionDefenseCard(mission) || !allowed(OrionDefense) || mission.Find(".ownFleet,.fleetEventRow.own,.missionCompleted").Length() != 0 {
-			return ogame.Coordinate{}, orionWaves{}, errors.New("défense JcE indisponible")
+		if !orionCombatCard(mission, pvp) || !allowed(OrionCombatName(pvp)) || mission.Find(".ownFleet,.fleetEventRow.own,.missionCompleted").Length() != 0 {
+			return ogame.Coordinate{}, orionWaves{}, errors.New("combat Orion indisponible")
 		}
 	} else {
 		if !orionDeliveryCard(mission, pvp) {
@@ -531,9 +567,26 @@ func orionCargoFleet(required int64, available ogame.ShipsInfos, largeCapacity, 
 
 const OrionDefense = "Défense"
 
-func orionDefenseCard(row *goquery.Selection) bool {
+const OrionAmbush = "Embuscade de pirates"
+
+// Seules les combinaisons observées en jeu sont autorisées.
+func OrionCombatName(pvp bool) string {
+	if pvp {
+		return OrionAmbush
+	}
+	return OrionDefense
+}
+
+func orionCombatCard(row *goquery.Selection, pvp bool) bool {
 	title := row.Find(".missionDetailsTitle")
 	name := title.Find(".missionNameText")
-	return row.Length() == 1 && row.Is(".pve:not(.pvp)") && title.Length() == 1 && name.Length() == 1 && strings.TrimSpace(name.Text()) == OrionDefense &&
-		row.Find(".titleTypeIcon").Length() == 2 && title.Find(".titleTypeIcon.pve:not(.pvp,.delivery)").Length() == 1 && title.Find(".titleTypeIcon.pvp:not(.pve,.delivery)").Length() == 1
+	if row.Length() != 1 || row.Is(".pvp") != pvp || row.Is(".pve") == pvp || title.Length() != 1 || name.Length() != 1 || strings.TrimSpace(name.Text()) != OrionCombatName(pvp) || row.Find(".titleTypeIcon").Length() != 2 {
+		return false
+	}
+	// En JcJ les deux icônes (secteur et combat) portent la classe pvp.
+	sectors, combats := 1, 1
+	if pvp {
+		sectors, combats = 0, 2
+	}
+	return title.Find(".titleTypeIcon.pve:not(.pvp,.delivery)").Length() == sectors && title.Find(".titleTypeIcon.pvp:not(.pve,.delivery)").Length() == combats
 }

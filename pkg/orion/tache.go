@@ -23,6 +23,9 @@ type Parametres interface {
 }
 
 type Jeu interface {
+	GalaxyInfos(int64, int64, ...wrapper.Option) (ogame.SystemInfos, error)
+	GetShips(ogame.CelestialID, ...wrapper.Option) (ogame.ShipsInfos, error)
+	SendOrionRecyclers(ogame.CelestialID, ogame.Coordinate, int64, func() error) error
 	GetFleets(...wrapper.Option) ([]ogame.Fleet, ogame.Slots, error)
 	Distance(ogame.Coordinate, ogame.Coordinate) int64
 	CheckOrionMissionDeparture(ogame.CelestialID, wrapper.OrionDelivery, ogame.ShipsInfos) error
@@ -85,6 +88,15 @@ func (t *Tache) controlerPassage(force bool) error {
 	if err != nil {
 		return err
 	}
+	if suivi != nil && len(suivi.Vagues) > 0 {
+		attempted, err := t.recycler(jeu, suivi, time.Now())
+		if attempted {
+			return err
+		}
+		if err != nil {
+			log.Println("Orion : contrôle des débris", err)
+		}
+	}
 	if suivi != nil && suivi.Flotte == 0 {
 		return t.suivreVolManuel(jeu, *suivi, time.Now())
 	}
@@ -103,7 +115,7 @@ func (t *Tache) controlerPassage(force bool) error {
 	visibles := make([]wrapper.OrionMission, 0, len(missions))
 	for _, m := range missions {
 		if m.Defense {
-			if t.defenseActive() && !m.PvP && m.Name == wrapper.OrionDefense {
+			if t.combatActif(m.PvP) && m.Name == wrapper.OrionCombatName(m.PvP) {
 				visibles = append(visibles, m)
 			}
 			continue
@@ -167,13 +179,13 @@ func (t *Tache) controlerPassage(force bool) error {
 		t.departEnCours = 0
 		return nil
 	}
-	offres, err := jeu.GetOrionCandidates(id, t.defenseActive())
+	offres, err := jeu.GetOrionCandidates(id, t.combatActif(false) || t.combatActif(true))
 	if err != nil {
 		return err
 	}
 	for _, offre := range offres {
 		if t.peutAgir() && t.autorise(offre.PvP, offre.Defense) {
-			ships := t.flotte(offre.Defense)
+			ships := t.flotte(offre.Defense, offre.PvP)
 			err := t.avecDepart(jeu, offre.Target, func(depart ogame.CelestialID) error {
 				if err := jeu.CheckOrionMissionDeparture(depart, offre, ships); err != nil {
 					return err
@@ -238,18 +250,22 @@ type planete struct {
 
 func (t *Tache) autorisationDepart(jeu Jeu, id ogame.CelestialID, pvp, defense bool, ships ogame.ShipsInfos) func(string) bool {
 	return func(name string) bool {
-		if defense && (name != wrapper.OrionDefense || t.flotte(true) != ships) {
+		if defense && (name != wrapper.OrionCombatName(pvp) || t.flotte(true, pvp) != ships) {
 			return false
 		}
 		return t.param.Entier("slots", Section) > 0 && t.peutAgir() && t.autorise(pvp, defense) && choisirPlanete(jeu, t.param.Texte(Section, "origine"), id) == id
 	}
 }
 
-func (t *Tache) avecDepart(jeu Jeu, cible ogame.Coordinate, action func(ogame.CelestialID) error) error {
+func (t *Tache) departsProches(jeu Jeu, cible ogame.Coordinate) []planete {
 	choix := planetes(jeu, t.param.Texte(Section, "origine"))
 	sort.SliceStable(choix, func(i, j int) bool {
 		return jeu.Distance(choix[i].coord, cible) < jeu.Distance(choix[j].coord, cible)
 	})
+	return choix
+}
+func (t *Tache) avecDepart(jeu Jeu, cible ogame.Coordinate, action func(ogame.CelestialID) error) error {
+	choix := t.departsProches(jeu, cible)
 	var err error = wrapper.ErrOrionDeparture
 	for _, p := range choix {
 		err = action(p.id)
@@ -286,21 +302,28 @@ func planetes(jeu Jeu, origine string) []planete {
 	return ids
 }
 
-func (t *Tache) flotte(defense bool) ogame.ShipsInfos {
+func (t *Tache) flotte(defense, pvp bool) ogame.ShipsInfos {
 	if !defense {
 		return ogame.ShipsInfos{}
 	}
-	n := func(k string) int64 { return int64(t.param.Entier(Section, "defense_"+k)) }
-	return ogame.ShipsInfos{Battleship: n("bataille"), Battlecruiser: n("traqueurs"), Destroyer: n("destructeurs"), Reaper: n("faucheurs")}
+	var flotte ogame.ShipsInfos
+	for _, navire := range NaviresDefense(pvp) {
+		flotte.Set(navire.ID, int64(t.param.Entier(Section, navire.Cle)))
+	}
+	return flotte
 }
 
-func (t *Tache) defenseActive() bool {
-	return t.param.Booleen(Section, "combats_jce") && t.flotte(true).HasCombatShips()
+func (t *Tache) combatActif(pvp bool) bool {
+	cle := "combats_jce"
+	if pvp {
+		cle = "combats_jcj"
+	}
+	return t.param.Booleen(Section, cle) && t.flotte(true, pvp).HasCombatShips()
 }
 
 func (t *Tache) autorise(pvp, defense bool) bool {
 	if defense {
-		return !pvp && t.defenseActive()
+		return t.combatActif(pvp)
 	}
 	return t.secteurActif(pvp)
 }

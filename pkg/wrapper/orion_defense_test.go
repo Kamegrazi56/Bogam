@@ -9,6 +9,8 @@ import (
 
 const defenseTitle = `<div class="missionDetailsTitle"><span class="missionNameText">Défense</span><span class="titleTypeIcon pve"></span><span class="titleTypeIcon pvp"></span></div>`
 
+const ambushTitle = `<div class="missionDetailsTitle"><span class="missionNameText">Embuscade de pirates</span><span class="titleTypeIcon pvp">PvP</span><span class="titleTypeIcon pvp">Combat</span></div>`
+
 func TestOrionDefenseScanner(t *testing.T) {
 	const scan = `<div id="scanner"><div class="scannerResultCard"><div class="scannerResultTitle"><span class="scannerResultName">Défense</span><span class="scannerResultTypeIcon pve"></span></div>
  <div class="scannerResultRow"><span class="cell">691</span><span class="cell"><a>[2:98:8]</a></span><span class="titleTypeIcon pvp"></span><span title="6.908.993"><lithium-icon></lithium-icon></span></div>
@@ -18,6 +20,15 @@ func TestOrionDefenseScanner(t *testing.T) {
 	require.Len(t, offers, 1)
 	require.True(t, offers[0].Defense)
 	require.EqualValues(t, 6908993, offers[0].RewardLithiumCost)
+	ambush := strings.NewReplacer("Défense", OrionAmbush, "pve", "pvp").Replace(scan)
+	jcj, e := parseOrionCandidates([]byte(ambush), true)
+	require.NoError(t, e)
+	require.Len(t, jcj, 1)
+	require.True(t, jcj[0].PvP && jcj[0].Defense)
+	require.Equal(t, OrionAmbush, jcj[0].Name)
+	none, e := parseOrionCandidates([]byte(ambush), false)
+	require.NoError(t, e)
+	require.Empty(t, none)
 	old, err := parseOrionDeliveries([]byte(scan))
 	require.NoError(t, err)
 	require.Empty(t, old)
@@ -54,4 +65,19 @@ func TestOrionDefenseReward(t *testing.T) {
 	_, ready, err = trackedMissionReward(body, ogame.Coordinate{}, 123, false, false)
 	require.Error(t, err)
 	require.False(t, ready)
+}
+
+func TestOrionAmbushReward(t *testing.T) {
+	card := strings.NewReplacer("anomalyMission pve", "anomalyMission pvp", `<div class="missionCompleted">`, ambushTitle+`<div class="missionCompleted">`).Replace(completedCard)
+	body := []byte(`<div id="orionMission">` + card + `</div>`)
+	for _, mode := range [][2]bool{{true, true}, {true, false}, {false, true}} {
+		_, ready, err := trackedMissionReward(body, ogame.Coordinate{}, 123, mode[0], mode[1])
+		if mode[0] && mode[1] {
+			require.NoError(t, err)
+			require.True(t, ready)
+		} else {
+			require.Error(t, err)
+			require.False(t, ready)
+		}
+	}
 }

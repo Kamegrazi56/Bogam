@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/alaingilbert/ogame/pkg/ogame"
@@ -19,6 +20,7 @@ import (
 
 // OrionMission keeps the actual departure even when viewed from another planet.
 type OrionMission struct {
+	WaveTimes  []time.Time
 	Defense    bool
 	PvP        bool
 	Origin     ogame.Coordinate
@@ -31,7 +33,7 @@ type OrionMission struct {
 	LastWaveIn int64
 }
 
-// GetOrionMissions reads activated deliveries and PvE defenses shown on the departure planet.
+// GetOrionMissions reads activated deliveries and supported combat missions shown on the departure planet.
 func (b *OGame) GetOrionMissions(origin ogame.CelestialID) ([]OrionMission, error) {
 	p := b.withPriority(taskRunner.Normal)
 	p.begin("GetOrionMissions")
@@ -59,7 +61,7 @@ func parseOrionMissions(body []byte, origin ogame.Coordinate) ([]OrionMission, e
 	var missions []OrionMission
 	root.Find(".anomalyMission").Each(func(_ int, row *goquery.Selection) {
 		pvp := row.Is(".pvp")
-		defense := orionDefenseCard(row)
+		defense := orionCombatCard(row, pvp)
 		if !defense && !orionDeliveryCard(row, pvp) {
 			return
 		}
@@ -85,11 +87,15 @@ func parseOrionMissions(body []byte, origin ogame.Coordinate) ([]OrionMission, e
 			target, _, targetErr = orionMissionTarget(body, id, pvp, defense, func(string) bool { return true })
 			canSend = targetErr == nil
 		}
+		var times []time.Time
+		if defense && canSend {
+			times = orionWaveTimes(row)
+		}
 		name := orionMissionName(row)
 		if defense {
-			name = OrionDefense
+			name = OrionCombatName(pvp)
 		}
-		missions = append(missions, OrionMission{Defense: defense, PvP: pvp, Origin: got, Target: target, ID: id, Name: name, CanSend: canSend, HasFleet: fleet, LastWaveIn: waves.last, CanCollect: !defense && !pvp && belongsToOrigin && collect.Length() == 1 && !orionWavePending(row)})
+		missions = append(missions, OrionMission{WaveTimes: times, Defense: defense, PvP: pvp, Origin: got, Target: target, ID: id, Name: name, CanSend: canSend, HasFleet: fleet, LastWaveIn: waves.last, CanCollect: !defense && !pvp && belongsToOrigin && collect.Length() == 1 && !orionWavePending(row)})
 	})
 	return missions, nil
 }
@@ -203,7 +209,7 @@ func (b *OGame) CollectTrackedOrionDelivery(origin ogame.CelestialID, id int64, 
 	return b.CollectTrackedOrionMission(origin, id, pvp, false, reserve, beforeSubmit)
 }
 func (b *OGame) CollectTrackedOrionMission(origin ogame.CelestialID, id int64, pvp, defense bool, reserve func() int64, beforeSubmit func() error) (bool, error) {
-	if origin < 1 || id < 1 || beforeSubmit == nil || (pvp && defense) {
+	if origin < 1 || id < 1 || beforeSubmit == nil {
 		return false, errors.New("suivi de livraison Orion incomplet")
 	}
 	p := b.withPriority(taskRunner.Normal)
@@ -252,7 +258,7 @@ func trackedMissionReward(body []byte, origin ogame.Coordinate, id int64, pvp, d
 		return 0, false, nil
 	}
 	icons := row.Find(".titleTypeIcon")
-	if icons.Length() != 0 && ((defense && !orionDefenseCard(row)) || (!defense && !orionDeliveryCard(row, pvp))) {
+	if icons.Length() != 0 && ((defense && !orionCombatCard(row, pvp)) || (!defense && !orionDeliveryCard(row, pvp))) {
 		return 0, false, errors.New("type de livraison Orion incohérent")
 	}
 	coords := row.Find(".missionRouteLabels .nodeCoords")
