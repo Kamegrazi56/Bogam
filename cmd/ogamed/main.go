@@ -535,6 +535,13 @@ func start(ctx context.Context, c *cli.Command) error {
 	rapatriementTache.Coordonner(coordTransport) // ne prélève pas ce que Construire/Bâtiments/Recherches attendent (GRAZI-274)
 	rapatriementTache.Routes(e)
 	go rapatriementTache.Lancer(ctx.Done(), reglages.Brancher(reglage.Rapatriement))
+	marchand := tacheMarchand{reglages, compte.DossierDonnees(), auRepos, func() jeuMarchand {
+		if b := comptes.Bot(); b != nil && b.IsLoggedIn() {
+			return b
+		}
+		return nil
+	}}
+	go marchand.lancer(ctx.Done(), reglages.Brancher(sectionMarchand))
 	// Tâche Ferraillage automatique : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas
 	// allumé ; ne ferraille rien tant qu'aucune planète n'est choisie, ne touche jamais un type de
 	// vaisseau dont la case « à garder » est vide, ne fait rien pendant le sommeil.

@@ -14,6 +14,7 @@ import (
 // l'exécuter (une sous-tâche par tâche). Tant que Disponible est faux, l'interrupteur
 // s'enregistre mais le robot ne fait rien : la page le dit clairement.
 func Catalogue() []Section {
+	zero := 0
 	return []Section{
 		{Cle: "sommeil", Titre: "Sommeil", Description: "Heures où le robot est éveillé, jour par jour, sur une grille de la semaine ; le reste du temps il ne fait rien. Les heures sont celles du serveur de jeu.", Disponible: true, Champs: sommeil(), Verifier: verifierSommeil},
 		{Cle: "batiments", Titre: "Construction des bâtiments", Description: "Mines et bâtiments, montés un par un jusqu'aux niveaux maximum choisis. Dépense de vraies ressources. Mettre 0 pour ne pas construire un bâtiment.", Disponible: true, Champs: batiments()},
@@ -27,6 +28,9 @@ func Catalogue() []Section {
 		{Cle: "cargos", Titre: "Cargos et rapatriement", Description: "Construisez des transporteurs et regroupez vos ressources sur une planète ou une lune.", Disponible: true, Champs: cargos()},
 		{Cle: defenses.Section, Titre: "Construction des défenses", Description: "Objectifs communs à toutes vos planètes et objectifs distincts pour toutes vos lunes. Le robot construit ce qui manque, y compris après une attaque, en comptant les défenses déjà en production. Les objectifs sont conservés après redémarrage. 0 = aucune construction pour ce type, sans supprimer les défenses existantes. Dépense les ressources disponibles sur place. Respecte sommeil et pause. Les missiles sont réservés aux planètes et limités par le silo ; chaque bouclier est limité à un exemplaire.", Disponible: true, Champs: constructionDefenses()},
 		{Cle: "vaisseaux", Titre: "Vaisseaux par planète", Description: "Maintenez le nombre de vaisseaux souhaité sur vos planètes.", Disponible: true, Champs: vaisseaux()},
+		{Cle: "import_export", Titre: "Marchand · Import/Export", Description: "Échangez des ressources contre l’objet du jour.", Disponible: true, Champs: []Champ{
+			{Cle: "prix_max", Libelle: "Prix maximal", Type: Entier, Defaut: 0, Min: &zero, Aide: "En points de valeur du marchand. 0 accepte le prix du jour sans plafond."},
+		}},
 		{Cle: "ferraillage", Titre: "Ferraillage automatique", Description: "Recyclez les vaisseaux en excédent chez le Ferrailleur.", Disponible: true, Champs: ferraillage()},
 		{Cle: "debris", Titre: "Récolte des champs de débris", Description: "Récoltez les débris de vos planètes et ceux de l’espace profond.", Disponible: true, Champs: debris()},
 		{Cle: "farm", Titre: "Farm (attaques de ressources)", Description: "Espionnez les planètes inactives et pillez celles sans défense selon vos seuils.", Disponible: true, Champs: farm()},

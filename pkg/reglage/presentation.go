@@ -44,7 +44,7 @@ func presentationPage() presentation {
 		Familles: []famille{
 			{Titre: "Rythme", Cles: []string{"sommeil"}},
 			{Titre: "Développement", Cles: []string{"batiments", "centre_controle", "orion", "recherches", "formes_de_vie"}},
-			{Titre: "Flotte et ressources", Cles: []string{"slots", "expeditions", "cargos", "vaisseaux", "ferraillage", "debris", "farm"}},
+			{Titre: "Flotte et ressources", Cles: []string{"slots", "expeditions", "cargos", "vaisseaux", "ferraillage", "import_export", "debris", "farm"}},
 			{Titre: "Protection et exploration", Cles: []string{"banque", "defense", defenses.Section, "colonisation", "decouverte"}},
 		},
 		Rubriques: map[string]rubrique{
@@ -159,6 +159,12 @@ func presentationPage() presentation {
 					{Titre: "Rythme et exclusions", Cles: []string{"slots_libres", "exclure", "intervalle_min", "intervalle_max"}},
 				},
 			},
+			"import_export": {
+				Intro:        "Bogam achète l’offre du jour et récupère l’objet dans votre inventaire.",
+				Risque:       "Le paiement consomme du métal, du cristal ou du deutérium sur un ou plusieurs astres.",
+				Consequences: "Une tentative de paiement par jour du serveur, hors pause et sommeil. Aucun point d’honneur dépensé. En cas de doute après paiement, vérifiez le marchand et le journal avant toute intervention manuelle.",
+				Groupes:      []groupe{{Titre: "Budget quotidien", Cles: []string{"prix_max"}}},
+			},
 			"ferraillage": {
 				Intro:        "Indiquez combien de vaisseaux garder par type.",
 				Risque:       "Le ferraillage est définitif.",
@@ -264,6 +270,7 @@ var correspondanceIcones = map[string]string{
 	"expeditions":     "reg-expeditions",
 	"cargos":          "reg-cargos",
 	"vaisseaux":       "reg-vaisseaux",
+	"import_export":   "reg-banque",
 	"ferraillage":     "reg-ferraillage",
 	"debris":          "reg-debris",
 	"farm":            "reg-farm",

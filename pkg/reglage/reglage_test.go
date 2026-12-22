@@ -28,14 +28,14 @@ func catalogueTest() []Section {
 
 func TestToutesLesTachesDuCatalogueSontDesactiveesParDefaut(t *testing.T) {
 	r := New(t.TempDir())
-	if len(r.catalogue) != 18 {
+	if len(r.catalogue) != 19 {
 		t.Fatalf("%d sections", len(r.catalogue))
 	}
 	for _, s := range Catalogue() {
 		if r.Actif(s.Cle) {
 			t.Errorf("%s actif par défaut", s.Cle)
 		}
-		if s.Disponible && s.Cle != "sommeil" && s.Cle != "batiments" && s.Cle != "centre_controle" && s.Cle != "orion" && s.Cle != "recherches" && s.Cle != "formes_de_vie" && s.Cle != "decouverte" && s.Cle != "colonisation" && s.Cle != "farm" && s.Cle != "debris" && s.Cle != "cargos" && s.Cle != "vaisseaux" && s.Cle != "construction_defenses" && s.Cle != "ferraillage" && s.Cle != "expeditions" && s.Cle != "defense" && s.Cle != "banque" {
+		if s.Disponible && s.Cle != "sommeil" && s.Cle != "batiments" && s.Cle != "centre_controle" && s.Cle != "orion" && s.Cle != "recherches" && s.Cle != "formes_de_vie" && s.Cle != "decouverte" && s.Cle != "colonisation" && s.Cle != "farm" && s.Cle != "debris" && s.Cle != "cargos" && s.Cle != "vaisseaux" && s.Cle != "construction_defenses" && s.Cle != "import_export" && s.Cle != "ferraillage" && s.Cle != "expeditions" && s.Cle != "defense" && s.Cle != "banque" {
 			t.Errorf("%s annoncée disponible alors que rien n'est branché", s.Cle)
 		}
 	}

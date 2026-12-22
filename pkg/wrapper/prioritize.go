@@ -771,7 +771,7 @@ func (b *Prioritize) JumpGateDestinations(origin ogame.MoonID) ([]ogame.MoonID, 
 func (b *Prioritize) BuyOfferOfTheDay() error {
 	b.begin("BuyOfferOfTheDay")
 	defer b.done()
-	return b.bot.buyOfferOfTheDay()
+	return b.bot.buyOfferOfTheDay(nil)
 }
 
 // CreateUnion creates a union

@@ -2463,83 +2463,55 @@ func (b *OGame) doAuction(celestialID ogame.CelestialID, bid map[ogame.Celestial
 	return nil
 }
 
-func calcResources(price int64, planetResources ogame.PlanetResources, multiplier ogame.Multiplier) url.Values {
-	sortedCelestialIDs := make([]ogame.CelestialID, 0)
-	for celestialID := range planetResources {
-		sortedCelestialIDs = append(sortedCelestialIDs, celestialID)
+func calcResources(price int64, planets ogame.PlanetResources, rates ogame.Multiplier) (url.Values, error) {
+	if price <= 0 || rates.Metal <= 0 || rates.Crystal <= 0 || rates.Deuterium <= 0 {
+		return nil, errors.New("prix ou taux du marchand invalide")
 	}
-	sort.Slice(sortedCelestialIDs, func(i, j int) bool {
-		return int64(sortedCelestialIDs[i]) < int64(sortedCelestialIDs[j])
-	})
-
+	ids := make([]ogame.CelestialID, 0, len(planets))
+	for id := range planets {
+		ids = append(ids, id)
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
 	payload := url.Values{}
 	remaining := price
-	multMetal := multiplier.Metal
-	multCrystal := multiplier.Crystal
-	multDeuterium := multiplier.Deuterium
-	for celestialID, res := range planetResources {
-		metalNeeded := res.Input.Metal
-		if remaining < int64(float64(metalNeeded)*multMetal) {
-			metalNeeded = int64(math.Ceil(float64(remaining) / multMetal))
+	for _, id := range ids {
+		res := planets[id].Input
+		add := func(name string, stock int64, rate float64) {
+			n := min(max(stock, 0), int64(math.Ceil(float64(remaining)/rate)))
+			remaining = max(0, remaining-int64(float64(n)*rate))
+			payload.Set("bid[planets]["+utils.FI64(id)+"]["+name+"]", utils.FI64(n))
 		}
-		remaining -= int64(float64(metalNeeded) * multMetal)
-
-		crystalNeeded := res.Input.Crystal
-		if remaining < int64(float64(crystalNeeded)*multCrystal) {
-			crystalNeeded = int64(math.Ceil(float64(remaining) / multCrystal))
-		}
-		remaining -= int64(float64(crystalNeeded) * multCrystal)
-
-		deuteriumNeeded := res.Input.Deuterium
-		if remaining < int64(float64(deuteriumNeeded)*multDeuterium) {
-			deuteriumNeeded = int64(math.Ceil(float64(remaining) / multDeuterium))
-		}
-		remaining -= int64(float64(deuteriumNeeded) * multDeuterium)
-
-		payload.Add("bid[planets]["+utils.FI64(celestialID)+"][metal]", utils.FI64(metalNeeded))
-		payload.Add("bid[planets]["+utils.FI64(celestialID)+"][crystal]", utils.FI64(crystalNeeded))
-		payload.Add("bid[planets]["+utils.FI64(celestialID)+"][deuterium]", utils.FI64(deuteriumNeeded))
+		add("metal", res.Metal, rates.Metal)
+		add("crystal", res.Crystal, rates.Crystal)
+		add("deuterium", res.Deuterium, rates.Deuterium)
 	}
-	return payload
+	if remaining > 0 {
+		return nil, errors.New("ressources insuffisantes pour l’offre du jour")
+	}
+	return payload, nil
 }
 
-func (b *OGame) traderImportExportTrade(price int64, importToken string, planetResources ogame.PlanetResources, multiplier ogame.Multiplier) (string, error) {
-	payload := calcResources(price, planetResources, multiplier)
+func (b *OGame) traderImportExportTrade(payload url.Values, importToken string) (string, error) {
 	payload.Add("bid[honor]", "0")
 	payload.Add("token", importToken)
 	var pageHTML1 []byte
 	var err error
 	if isOgameV13(b) {
 		payload.Add("action", "importExportTrade")
-		pageHTML1, err = b.postPageContent(url.Values{"page": {"ingame"}, "component": {"trader"}, "asJson": {"1"}}, payload)
+		pageHTML1, err = b.postPageContent(url.Values{"page": {"ingame"}, "component": {"trader"}, "asJson": {"1"}}, payload, SkipRetry)
 	} else {
 		payload.Add("action", "trade")
 		payload.Add("ajax", "1")
-		pageHTML1, err = b.postPageContent(url.Values{"page": {"ajax"}, "component": {"traderimportexport"}, "ajax": {"1"}, "action": {"trade"}, "asJson": {"1"}}, payload)
+		pageHTML1, err = b.postPageContent(url.Values{"page": {"ajax"}, "component": {"traderimportexport"}, "ajax": {"1"}, "action": {"trade"}, "asJson": {"1"}}, payload, SkipRetry)
 	}
 	if err != nil {
 		return "", err
 	}
-	// v12: {"message":"You have bought a container.","error":false,"item":{...},"newToken":"..."}
-	// v13: {"message":"...","success":true,"item":{...},"newAjaxToken":"..."} or {"message":"...","success":false,"errors":[{"message":"..."}]}
-	var result struct {
-		Message      string
-		Error        json.RawMessage
-		Errors       []struct {
-			Message string
-		}
-		NewAjaxToken string
+	token, err := offerResponse(pageHTML1)
+	if err == nil && token == "" {
+		return "", errors.New("jeton de récupération absent")
 	}
-	if err := json.Unmarshal(pageHTML1, &result); err != nil {
-		return "", err
-	}
-	if len(result.Error) > 0 && string(result.Error) != "false" && string(result.Error) != "null" {
-		return "", errors.New(result.Message)
-	}
-	if len(result.Errors) > 0 {
-		return "", errors.New(result.Errors[0].Message)
-	}
-	return result.NewAjaxToken, nil
+	return token, err
 }
 
 func (b *OGame) traderImportExportTakeItem(token string) error {
@@ -2548,40 +2520,56 @@ func (b *OGame) traderImportExportTakeItem(token string) error {
 	if isOgameV13(b) {
 		pageHTML, err = b.postPageContent(
 			url.Values{"page": {"ingame"}, "component": {"trader"}, "asJson": {"1"}},
-			url.Values{"action": {"importExportTakeItem"}, "token": {token}},
+			url.Values{"action": {"importExportTakeItem"}, "token": {token}}, SkipRetry,
 		)
 	} else {
 		pageHTML, err = b.postPageContent(
 			url.Values{"page": {"ajax"}, "component": {"traderimportexport"}, "ajax": {"1"}, "action": {"takeItem"}, "asJson": {"1"}},
-			url.Values{"action": {"takeItem"}, "token": {token}, "ajax": {"1"}},
+			url.Values{"action": {"takeItem"}, "token": {token}, "ajax": {"1"}}, SkipRetry,
 		)
 	}
 	if err != nil {
 		return err
 	}
+	_, err = offerResponse(pageHTML)
+	return err
+}
+
+// v12 confirms with error:false, v13 with success:true.
+func offerResponse(data []byte) (string, error) {
 	var result struct {
 		Message      string
 		Error        json.RawMessage
-		Errors       []struct {
-			Message string
-		}
+		Success      *bool
+		Errors       []struct{ Message string }
 		NewAjaxToken string
+		NewToken     string
 	}
-	if err := json.Unmarshal(pageHTML, &result); err != nil {
-		return err
-	}
-	if len(result.Error) > 0 && string(result.Error) != "false" && string(result.Error) != "null" {
-		return errors.New(result.Message)
+	if err := json.Unmarshal(data, &result); err != nil {
+		return "", err
 	}
 	if len(result.Errors) > 0 {
-		return errors.New(result.Errors[0].Message)
+		return "", errors.New(result.Errors[0].Message)
 	}
-	// v12: {"error":false,"message":"You have accepted the offer and put the item in your inventory.","item":{...},"newToken":"..."}
-	// v13: {"message":"...","success":true,"item":{...},"newAjaxToken":"..."}
-	return nil
+	legacyOK := string(result.Error) == "false"
+	if (result.Success == nil && !legacyOK) || (result.Success != nil && !*result.Success) ||
+		(len(result.Error) > 0 && !legacyOK && string(result.Error) != "null") {
+		return "", fmt.Errorf("échange non confirmé par le marchand (%s)", result.Message)
+	}
+	if result.NewAjaxToken != "" {
+		return result.NewAjaxToken, nil
+	}
+	return result.NewToken, nil
 }
 
-func (b *OGame) buyOfferOfTheDay() error {
+// BuyOfferIf calls authorize once, after preparing the payment and before sending it.
+func (b *OGame) BuyOfferIf(authorize func(int64) error) error {
+	tx := b.BeginNamed("Import/Export")
+	defer tx.Done()
+	return b.buyOfferOfTheDay(authorize)
+}
+
+func (b *OGame) buyOfferOfTheDay(authorize func(int64) error) error {
 	var pageHTML []byte
 	var err error
 	v13ImportToken := ""
@@ -2630,7 +2618,19 @@ func (b *OGame) buyOfferOfTheDay() error {
 	if isOgameV13(b) && v13ImportToken != "" {
 		importToken = v13ImportToken
 	}
-	newAjaxToken, err := b.traderImportExportTrade(price, importToken, planetResources, multiplier)
+	if importToken == "" {
+		return errors.New("jeton du marchand absent")
+	}
+	payload, err := calcResources(price, planetResources, multiplier)
+	if err != nil {
+		return err
+	}
+	if authorize != nil {
+		if err := authorize(price); err != nil {
+			return err
+		}
+	}
+	newAjaxToken, err := b.traderImportExportTrade(payload, importToken)
 	if err != nil {
 		return err
 	}
