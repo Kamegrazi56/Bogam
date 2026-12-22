@@ -518,8 +518,14 @@ func constructionDefenses() []Champ {
 
 func orion() []Champ {
 	champs := []Champ{
-		{Cle: "livraisons_jce", Libelle: "Livraisons JcE", Type: Booleen, Defaut: true, Aide: "Autoriser toutes les livraisons JcE. Décocher suspend les nouveaux départs JcE."},
-		{Cle: "livraisons_jcj", Libelle: "Livraisons JcJ", Type: Booleen, Defaut: false, Aide: "Autoriser « Livraison précieuse » en secteur JcJ. Les transporteurs sont exposés aux attaques des autres joueurs."},
+		{Cle: "livraisons_jce", Libelle: "Livraison JCE", Type: Booleen, Defaut: true, Aide: "Toutes les ressources annoncées doivent être cochées. Décocher suspend les nouveaux départs JcE."},
+		{Cle: "livraisons_jce_metal", Libelle: "Métal", Type: Booleen, Defaut: true},
+		{Cle: "livraisons_jce_cristal", Libelle: "Cristal", Type: Booleen, Defaut: true},
+		{Cle: "livraisons_jce_deuterium", Libelle: "Deutérium", Type: Booleen, Defaut: true},
+		{Cle: "livraisons_jcj", Libelle: "Livraison PVP", Type: Booleen, Defaut: false, Aide: "Autoriser « Livraison précieuse » en secteur JcJ. Les transporteurs sont exposés aux attaques des autres joueurs."},
+		{Cle: "livraisons_jcj_metal", Libelle: "Métal", Type: Booleen, Defaut: true},
+		{Cle: "livraisons_jcj_cristal", Libelle: "Cristal", Type: Booleen, Defaut: true},
+		{Cle: "livraisons_jcj_deuterium", Libelle: "Deutérium", Type: Booleen, Defaut: true},
 		{Cle: "recyclage", Libelle: "Recycler après les vagues", Type: Booleen, Defaut: true, Aide: "Après chaque vague d’un combat envoyé par Bogam, vérifier la position et envoyer les recycleurs disponibles depuis les planètes cochées si un champ existe. Les places réservées aux récoltes sont respectées."},
 		{Cle: "combats_jce", Libelle: "Combats JcE", Type: Booleen, Defaut: false, Aide: "Autoriser uniquement la mission Défense JcE avec la flotte définie ci-dessous. Risque de perte totale."},
 		{Cle: "combats_jcj", Libelle: "Combats JcJ", Type: Booleen, Defaut: false, Aide: "Autoriser uniquement Embuscade de pirates en JcJ. Les autres joueurs peuvent attaquer votre flotte."},

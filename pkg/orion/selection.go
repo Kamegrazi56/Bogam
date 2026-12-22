@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/alaingilbert/ogame/pkg/wrapper"
 	"github.com/labstack/echo/v4"
 )
 
@@ -15,10 +16,28 @@ func (t *Tache) selectionActive() bool {
 }
 
 func (t *Tache) secteurActif(pvp bool) bool {
+	return t.ressourcesAutorisees(pvp) != 0
+}
+
+func (t *Tache) ressourcesAutorisees(pvp bool) wrapper.OrionResources {
+	cle := "livraisons_jce"
 	if pvp {
-		return t.param.Booleen(Section, "livraisons_jcj")
+		cle = "livraisons_jcj"
 	}
-	return t.param.Booleen(Section, "livraisons_jce")
+	if !t.param.Booleen(Section, cle) {
+		return 0
+	}
+	var choix wrapper.OrionResources
+	if t.param.Booleen(Section, cle+"_metal") {
+		choix |= wrapper.OrionMetal
+	}
+	if t.param.Booleen(Section, cle+"_cristal") {
+		choix |= wrapper.OrionCrystal
+	}
+	if t.param.Booleen(Section, cle+"_deuterium") {
+		choix |= wrapper.OrionDeuterium
+	}
+	return choix
 }
 
 // Routes only reads already discovered deliveries. Never spend lithium for a preview.

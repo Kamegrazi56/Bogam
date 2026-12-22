@@ -99,6 +99,10 @@ func TestOrionHorairesFixes(t *testing.T) {
 // Structure réduite de la fiche JcJ observée sur Galileo le 22 décembre.
 func TestOrionLivraisonPrecieuseJcJ(t *testing.T) {
 	const card = `<div id="orionMission"><div class="anomalyMission pvp" data-space-object-id="123">
+ <div class="possibleRewardsList">
+ <div class="rewardLine"><resource-icon class="metal tooltip"></resource-icon></div>
+ <div class="rewardLine"><resource-icon class="crystal tooltip"></resource-icon></div>
+ <div class="rewardLine"><resource-icon class="deuterium tooltip"></resource-icon></div></div>
  <div class="missionDetailsTitle"><span class="missionNameText">Livraison précieuse</span>
  <div class="missionDetailsSubtitle">Niveau 552 <span class="titleTypeIcon pvp">PvP</span>
  <span class="titleTypeIcon delivery">Livraison</span></div></div>
@@ -118,6 +122,9 @@ func TestOrionLivraisonPrecieuseJcJ(t *testing.T) {
 	require.Zero(t, m.Origin)
 	require.EqualValues(t, 6964, m.LastWaveIn)
 	require.Equal(t, "Livraison précieuse", m.Name)
+	require.Equal(t, OrionAllResources, m.Resources)
+	_, err = orionCargoForResources([]byte(card), 123, OrionMetal)
+	require.ErrorContains(t, err, "ressources de la livraison Orion modifiées")
 	allow := func(string) bool { return true }
 	_, _, err = orionDeliveryTarget([]byte(card), 123, false, allow)
 	require.Error(t, err)

@@ -49,7 +49,7 @@ func (t *Tache) suivreVolManuel(jeu Jeu, s suiviRetour, now time.Time) error {
 }
 
 func (t *Tache) relayer(jeu Jeu, s suiviRetour, m wrapper.OrionMission) error {
-	if m.Defense || s.Defense || !m.CanSend || m.LastWaveIn <= 0 || s.RelaisIncertain || t.param.Entier("slots", Section) <= 0 || !t.peutAgir() || !t.secteurActif(m.PvP) {
+	if m.Defense || s.Defense || !m.CanSend || m.LastWaveIn <= 0 || s.RelaisIncertain || t.param.Entier("slots", Section) <= 0 || !t.peutAgir() || !t.autorise(m.PvP, false, m.Resources) {
 		return nil
 	}
 	s.FinVagues = finVagues(m)
@@ -59,7 +59,7 @@ func (t *Tache) relayer(jeu Jeu, s suiviRetour, m wrapper.OrionMission) error {
 func (t *Tache) envoyer(jeu Jeu, m wrapper.OrionMission, s suiviRetour) error {
 	return t.avecDepart(jeu, m.Target, func(depart ogame.CelestialID) error {
 		ships := t.flotte(m.Defense, m.PvP)
-		flotte, err := jeu.SendOrionMission(depart, m, ships, t.autorisationDepart(jeu, depart, m.PvP, m.Defense, ships))
+		flotte, err := jeu.SendOrionMission(depart, m, ships, t.autorisationDepart(jeu, depart, m.PvP, m.Defense, m.Resources, ships))
 		if err != nil {
 			if (s.Depart != 0 || m.Defense) && errors.Is(err, wrapper.ErrOrionDispatchUnconfirmed) {
 				if m.Defense {

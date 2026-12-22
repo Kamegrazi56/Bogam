@@ -109,6 +109,10 @@ const page = `<!doctype html>
  .champs{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:var(--sp-4) var(--sp-6)}
  .champ label{display:block;font-weight:600;margin-bottom:var(--sp-2)}
  .champ.bool{display:grid;grid-column:1/-1;grid-template-columns:auto minmax(0,1fr);gap:2px var(--sp-3);align-items:center;align-self:start;padding:var(--sp-1) var(--sp-4) var(--sp-2) var(--sp-3);border:1px solid var(--bord);border-radius:var(--rayon-s);background:var(--creux);box-shadow:var(--ombre-creux);transition:border-color .15s ease-out}
+ .orion-livraison{grid-column:1/-1;display:flex;align-items:center;flex-wrap:wrap;gap:0 var(--sp-4);padding:var(--sp-1) var(--sp-3);border:1px solid var(--bord);border-radius:var(--rayon-s);background:var(--creux)}
+ .orion-livraison .champ.bool{grid-column:auto;padding:0;border:0;box-shadow:none;background:transparent;column-gap:var(--sp-2)}
+ .orion-livraison .champ.bool:first-child{min-width:170px;margin-right:auto}
+ .orion-livraison .champ.bool:not(:first-child) label{font-weight:400}
  .champ.bool:hover{border-color:var(--bord-fort)}
  .champ.bool input{width:20px;height:20px;margin:0}
  .champ.bool>.lab-ligne{min-height:44px;justify-content:flex-start;flex-wrap:nowrap;gap:var(--sp-1)}
@@ -203,6 +207,10 @@ const page = `<!doctype html>
   .barre-in{padding:var(--sp-3) var(--sp-5)}
  }
  @media(max-width:639px){
+  .orion-livraison{display:grid;grid-template-columns:1fr 1fr auto;column-gap:var(--sp-1)}
+  .orion-livraison .champ.bool:first-child{grid-column:1/-1}
+  .orion-livraison .champ.bool:not(:first-child){display:flex;flex-direction:column;gap:0}
+  .orion-livraison .champ.bool:not(:first-child) :is(.lab-ligne,label){min-height:32px;font-size:var(--t-meta)}
   .page{padding:var(--sp-4) var(--sp-4) 172px}
   .tete .ico{width:44px;height:44px}
   .champs{grid-template-columns:minmax(0,1fr)}
@@ -1174,7 +1182,11 @@ function resumeGroupe(s, G){
   const champs = G.cles.map(k => s.champs.find(c => c.cle === k)).filter(Boolean);
   const val = c => valeurDe(s, c), plein = c => { const v = String(val(c) === null ? '' : val(c)).trim(); return v !== ''; };
   if (s.cle === 'orion' && G.cles.includes('livraisons_jce')) {
-    return champs.filter(c => val(c)).map(c => c.libelle).join(', ') || 'Aucun type autorisé';
+    return champs.filter(c => {
+      if (!val(c)) return false;
+      if (c.cle.startsWith('combats_')) return true;
+      return champs.some(r => r.cle.startsWith(c.cle + '_') && val(r));
+    }).map(c => c.libelle).join(', ') || 'Aucun type autorisé';
   }
   const sem = champs.find(c => c.position === 'grille_semaine');
   if (sem) {
@@ -1514,7 +1526,16 @@ function panneau(s, d, fam){
     const z = el('div', 'champs'), faits = [];
     G.cles.forEach(k => { const c = s.champs.find(x => x.cle === k); const w = champ(s, c, d.valeurs[s.cle][k], flotte); groupeDe[s.cle + '/' + k] = dg; faits.push({c: c, w: w}); });
     if (faits.length && faits.every(f => f.c.cle.indexOf('vaisseau_') === 0 && f.c.type !== 'booleen')) corps.append(selecteurVaisseaux(s, G, faits, dg));
-    faits.forEach(f => z.append(f.w));
+    if (s.cle === 'orion' && G.cles.includes('livraisons_jce')) {
+      for (const cle of ['livraisons_jce','livraisons_jcj']) {
+        const ligne = el('div', 'orion-livraison');
+        ligne.setAttribute('role','group');
+        ligne.setAttribute('aria-label', faits.find(f => f.c.cle === cle).c.libelle);
+        faits.filter(f => f.c.cle === cle || f.c.cle.startsWith(cle + '_')).forEach(f => ligne.append(f.w));
+        z.append(ligne);
+      }
+    }
+    faits.forEach(f => { if (!f.w.parentNode) z.append(f.w); });
     corps.append(z); dg.append(corps); p.append(dg);
   });
   return p;

@@ -136,7 +136,7 @@ func TestOrionCargoExactMargin(t *testing.T) {
 	  <div class="fleetTooltip"><div class="fleetTooltipRow">
 	    <span class="fleetTooltipName">Grand transporteur</span><span class="fleetTooltipCount">3</span>
 	  </div></div></div>`)
-	required, err := orionCargoRequired(body, 1)
+	required, err := orionCargoForResources(body, 1, 0)
 	require.NoError(t, err)
 	require.EqualValues(t, 110_000, required)
 	available := ogame.ShipsInfos{LargeCargo: 4, SmallCargo: 2}
@@ -154,7 +154,7 @@ func TestOrionCargoFromLargestWave(t *testing.T) {
 	    <div class="fleetTooltipRow"><span class="fleetTooltipName">Grand transporteur</span><span class="fleetTooltipCount">236</span></div>
 	    <div class="fleetTooltipRow"><span class="fleetTooltipName">Sonde d'espionnage</span><span class="fleetTooltipCount">4.253</span></div></div>
 	</div>`)
-	required, err := orionCargoRequired(body, 33727706)
+	required, err := orionCargoForResources(body, 33727706, 0)
 	require.NoError(t, err)
 	require.EqualValues(t, 14_608_000, required)
 	ships, err := orionCargoFleet(required, ogame.ShipsInfos{LargeCargo: 600}, 25000, 5000)
@@ -205,6 +205,7 @@ func TestOrionLivraisonCristal(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, offers, 1)
 	offer := offers[0]
+	require.Equal(t, OrionCrystal, offer.Resources)
 	require.EqualValues(t, 2780276, offer.EstimatedCargo)
 	require.EqualValues(t, 708358, offer.RewardLithiumCost)
 	require.Equal(t, ogame.Coordinate{Galaxy: 5, System: 45, Position: 5, Type: ogame.AnomalyType}, offer.Target)

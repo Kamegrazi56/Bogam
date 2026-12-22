@@ -20,6 +20,7 @@ import (
 
 // OrionDelivery describes a scanner candidate. Defense distinguishes wave combat from cargo in either sector.
 type OrionDelivery struct {
+	Resources         OrionResources
 	Defense           bool
 	PvP               bool
 	Target            ogame.Coordinate
@@ -93,7 +94,7 @@ func parseOrionCandidates(body []byte, includeDefense bool) ([]OrionDelivery, er
 		if defense && err != nil {
 			return
 		}
-		deliveries = append(deliveries, OrionDelivery{Defense: defense, PvP: sector.HasClass("pvp"), Target: target, EstimatedCargo: orionEstimate(card), ID: id, Name: name, Level: level, RewardLithiumCost: cost})
+		deliveries = append(deliveries, OrionDelivery{Resources: orionResources(card), Defense: defense, PvP: sector.HasClass("pvp"), Target: target, EstimatedCargo: orionEstimate(card), ID: id, Name: name, Level: level, RewardLithiumCost: cost})
 	})
 	return deliveries, nil
 }
@@ -240,6 +241,9 @@ func (b *OGame) ActivateOrionMission(celestialID ogame.CelestialID, offer OrionD
 		return err
 	}
 	for _, delivery := range deliveries {
+		if offer.Resources != 0 && !offer.Defense && delivery.Resources != offer.Resources {
+			continue
+		}
 		if delivery.ID != offer.ID || delivery.PvP != offer.PvP || delivery.Defense != offer.Defense || (offer.Defense && delivery.Target != offer.Target) || delivery.RewardLithiumCost > offer.RewardLithiumCost || !allowed(delivery.Name) {
 			continue
 		}
@@ -296,7 +300,7 @@ func (b *OGame) SendOrionMission(origin ogame.CelestialID, m OrionMission, ships
 			return ogame.Fleet{}, errors.New("cible Défense modifiée")
 		}
 	} else {
-		required, err = orionCargoRequired(body, spaceObjectID)
+		required, err = orionCargoForResources(body, spaceObjectID, m.Resources)
 		if err != nil {
 			return ogame.Fleet{}, err
 		}
@@ -497,7 +501,7 @@ func (b *OGame) orionAction(celestialID ogame.CelestialID, action string, payloa
 }
 
 // Delivery fleets need 10% more than the largest wave's base cargo capacity.
-func orionCargoRequired(body []byte, id int64) (int64, error) {
+func orionCargoForResources(body []byte, id int64, expected OrionResources) (int64, error) {
 	doc, err := goquery.NewDocumentFromReader(bytes.NewReader(body))
 	if err != nil {
 		return 0, err
@@ -505,6 +509,9 @@ func orionCargoRequired(body []byte, id int64) (int64, error) {
 	var largest int64
 	var invalid bool
 	mission := doc.Find(fmt.Sprintf(`.anomalyMission[data-space-object-id="%d"]`, id))
+	if expected != 0 && orionResources(mission) != expected {
+		return 0, errors.New("ressources de la livraison Orion modifiées")
+	}
 	mission.Find(".fleetTooltip").FilterFunction(func(_ int, tip *goquery.Selection) bool {
 		return tip.Closest(".fleetEventRow.own,.ownFleet").Length() == 0
 	}).Each(func(_ int, tooltip *goquery.Selection) {

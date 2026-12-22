@@ -164,7 +164,7 @@ func (t *Tache) controlerPassage(force bool) error {
 		}
 	}
 	for _, mission := range missions {
-		if mission.CanSend && t.peutAgir() && t.autorise(mission.PvP, mission.Defense) {
+		if mission.CanSend && t.peutAgir() && t.autorise(mission.PvP, mission.Defense, mission.Resources) {
 			return t.envoyer(jeu, mission, suiviRetour{Defense: mission.Defense, PvP: mission.PvP, Mission: mission.ID, FinVagues: finVagues(mission)})
 		}
 	}
@@ -184,13 +184,13 @@ func (t *Tache) controlerPassage(force bool) error {
 		return err
 	}
 	for _, offre := range offres {
-		if t.peutAgir() && t.autorise(offre.PvP, offre.Defense) {
+		if t.peutAgir() && t.autorise(offre.PvP, offre.Defense, offre.Resources) {
 			ships := t.flotte(offre.Defense, offre.PvP)
 			err := t.avecDepart(jeu, offre.Target, func(depart ogame.CelestialID) error {
 				if err := jeu.CheckOrionMissionDeparture(depart, offre, ships); err != nil {
 					return err
 				}
-				return jeu.ActivateOrionMission(depart, offre, t.autorisationDepart(jeu, depart, offre.PvP, offre.Defense, ships), t.reserveLithium)
+				return jeu.ActivateOrionMission(depart, offre, t.autorisationDepart(jeu, depart, offre.PvP, offre.Defense, offre.Resources, ships), t.reserveLithium)
 			})
 			if !errors.Is(err, wrapper.ErrOrionReserve) {
 				return err
@@ -248,12 +248,12 @@ type planete struct {
 	coord ogame.Coordinate
 }
 
-func (t *Tache) autorisationDepart(jeu Jeu, id ogame.CelestialID, pvp, defense bool, ships ogame.ShipsInfos) func(string) bool {
+func (t *Tache) autorisationDepart(jeu Jeu, id ogame.CelestialID, pvp, defense bool, ressources wrapper.OrionResources, ships ogame.ShipsInfos) func(string) bool {
 	return func(name string) bool {
 		if defense && (name != wrapper.OrionCombatName(pvp) || t.flotte(true, pvp) != ships) {
 			return false
 		}
-		return t.param.Entier("slots", Section) > 0 && t.peutAgir() && t.autorise(pvp, defense) && choisirPlanete(jeu, t.param.Texte(Section, "origine"), id) == id
+		return t.param.Entier("slots", Section) > 0 && t.peutAgir() && t.autorise(pvp, defense, ressources) && choisirPlanete(jeu, t.param.Texte(Section, "origine"), id) == id
 	}
 }
 
@@ -321,9 +321,13 @@ func (t *Tache) combatActif(pvp bool) bool {
 	return t.param.Booleen(Section, cle) && t.flotte(true, pvp).HasCombatShips()
 }
 
-func (t *Tache) autorise(pvp, defense bool) bool {
+func (t *Tache) autorise(pvp, defense bool, ressources wrapper.OrionResources) bool {
 	if defense {
 		return t.combatActif(pvp)
 	}
-	return t.secteurActif(pvp)
+	// Une fiche illisible ne convient que si aucun filtre ne limite le secteur.
+	if ressources == 0 {
+		ressources = wrapper.OrionAllResources
+	}
+	return t.ressourcesAutorisees(pvp)&ressources == ressources
 }

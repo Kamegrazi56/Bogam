@@ -20,6 +20,7 @@ import (
 
 // OrionMission keeps the actual departure even when viewed from another planet.
 type OrionMission struct {
+	Resources  OrionResources
 	WaveTimes  []time.Time
 	Defense    bool
 	PvP        bool
@@ -95,7 +96,7 @@ func parseOrionMissions(body []byte, origin ogame.Coordinate) ([]OrionMission, e
 		if defense {
 			name = OrionCombatName(pvp)
 		}
-		missions = append(missions, OrionMission{WaveTimes: times, Defense: defense, PvP: pvp, Origin: got, Target: target, ID: id, Name: name, CanSend: canSend, HasFleet: fleet, LastWaveIn: waves.last, CanCollect: !defense && !pvp && belongsToOrigin && collect.Length() == 1 && !orionWavePending(row)})
+		missions = append(missions, OrionMission{Resources: orionResources(row), WaveTimes: times, Defense: defense, PvP: pvp, Origin: got, Target: target, ID: id, Name: name, CanSend: canSend, HasFleet: fleet, LastWaveIn: waves.last, CanCollect: !defense && !pvp && belongsToOrigin && collect.Length() == 1 && !orionWavePending(row)})
 	})
 	return missions, nil
 }

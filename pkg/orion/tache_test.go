@@ -2,6 +2,7 @@ package orion
 
 import (
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,9 +14,11 @@ import (
 
 type testParam struct{ actif bool }
 
-func (p testParam) Actif(string) bool        { return p.actif }
-func (testParam) Texte(_, _ string) string   { return "6:440:14" }
-func (testParam) Booleen(_, cle string) bool { return cle == "livraisons_jce" }
+func (p testParam) Actif(string) bool      { return p.actif }
+func (testParam) Texte(_, _ string) string { return "6:440:14" }
+func (testParam) Booleen(_, cle string) bool {
+	return cle == "livraisons_jce" || strings.HasPrefix(cle, "livraisons_jce_")
+}
 func (testParam) Entier(_, cle string) int {
 	if cle == "portee_scan" {
 		return 150
@@ -151,7 +154,13 @@ type autorisationsTest struct {
 	choix map[string]bool
 }
 
-func (p autorisationsTest) Booleen(_, cle string) bool { return p.choix[cle] }
+func (p autorisationsTest) Booleen(_, cle string) bool {
+	v, ok := p.choix[cle]
+	if !ok && (strings.HasPrefix(cle, "livraisons_jce_") || strings.HasPrefix(cle, "livraisons_jcj_")) {
+		return true
+	}
+	return v
+}
 
 func TestOrionAutorisations(t *testing.T) {
 	p := autorisationsTest{testParam{true}, map[string]bool{"combats_jce": true, "combats_jcj": true, "livraisons_jcj": false}}
@@ -248,7 +257,7 @@ func TestOrionRetraitPlaneteAvantDepart(t *testing.T) {
 	j := &testSelectionJeu{}
 	param := testSelection{testParam{true}, "1:2:3;1:4:3"}
 	task := New(t.TempDir(), &param, func() Jeu { return j }, func() bool { return false })
-	autorise := task.autorisationDepart(j, 4, false, false, ogame.ShipsInfos{})
+	autorise := task.autorisationDepart(j, 4, false, false, 0, ogame.ShipsInfos{})
 	require.True(t, autorise("Cristal"))
 	param.texte = "1:2:3"
 	require.False(t, autorise("Cristal"))
@@ -295,7 +304,7 @@ func TestOrionChoixJcJEtReprise(t *testing.T) {
 	require.NoError(t, task.controler())
 	require.EqualValues(t, 2, j.activated)
 	j.missions = []wrapper.OrionMission{{ID: 3, PvP: true, CanSend: true, LastWaveIn: 6964}}
-	check := task.autorisationDepart(j, 1, true, false, ogame.ShipsInfos{})
+	check := task.autorisationDepart(j, 1, true, false, 0, ogame.ShipsInfos{})
 	p.choix["livraisons_jcj"] = false
 	require.False(t, check("Livraison précieuse"))
 	require.NoError(t, task.controler())
@@ -342,7 +351,7 @@ func TestOrionDefenseCycle(t *testing.T) {
 		require.NoError(t, task.controler())
 		require.EqualValues(t, 184733, j.activated)
 		j.missions = []wrapper.OrionMission{{Defense: true, ID: 33746180, Name: wrapper.OrionDefense, CanSend: true, LastWaveIn: 5084}}
-		check := task.autorisationDepart(j, 1, false, true, ogame.ShipsInfos{Battlecruiser: 75})
+		check := task.autorisationDepart(j, 1, false, true, 0, ogame.ShipsInfos{Battlecruiser: 75})
 		require.True(t, check(wrapper.OrionDefense))
 		require.False(t, check("Sauvetage"))
 		p.nombre = 74
@@ -419,7 +428,7 @@ func TestOrionEmbuscade(t *testing.T) {
 	require.EqualValues(t, 188150, j.activated)
 	ships := task.flotte(true, true)
 	require.Equal(t, ogame.ShipsInfos{Cruiser: 23}, ships)
-	check := task.autorisationDepart(j, 1, true, true, ships)
+	check := task.autorisationDepart(j, 1, true, true, 0, ships)
 	require.True(t, check(wrapper.OrionAmbush))
 	require.False(t, check(wrapper.OrionDefense))
 	j.missions = []wrapper.OrionMission{{Defense: true, PvP: true, Name: wrapper.OrionAmbush, ID: 33746382, LastWaveIn: 5388, CanSend: true}}
@@ -431,4 +440,36 @@ func TestOrionEmbuscade(t *testing.T) {
 	require.Equal(t, []string{"activation", "envoi"}, j.actions)
 	p.actifJcJ = false
 	require.False(t, check(wrapper.OrionAmbush))
+}
+
+func TestOrionFiltreRessources(t *testing.T) {
+	p := autorisationsTest{testParam{true}, map[string]bool{
+		"livraisons_jce": true, "livraisons_jcj": true,
+		"livraisons_jce_metal": false, "livraisons_jcj_cristal": false,
+	}}
+	j := &testJeu{livraisons: []wrapper.OrionDelivery{
+		{ID: 1, Resources: wrapper.OrionAllResources, PvP: true},
+		{ID: 2, Resources: wrapper.OrionMetal},
+		{ID: 3},
+		{ID: 4, Resources: wrapper.OrionCrystal | wrapper.OrionDeuterium},
+	}}
+	task := New(t.TempDir(), p, func() Jeu { return j }, func() bool { return false })
+	require.NoError(t, task.controler())
+	require.EqualValues(t, 4, j.activated)
+	require.True(t, task.autorise(true, false, wrapper.OrionMetal))
+	require.False(t, task.autorise(true, false, wrapper.OrionCrystal))
+	check := task.autorisationDepart(j, 1, false, false, j.livraisons[3].Resources, ogame.ShipsInfos{})
+	require.True(t, check("Livraison"))
+	p.choix["livraisons_jce_cristal"] = false
+	require.False(t, check("Livraison"))
+	m := wrapper.OrionMission{ID: 5, CanSend: true, LastWaveIn: 500, Resources: wrapper.OrionCrystal}
+	j.missions = []wrapper.OrionMission{m}
+	require.NoError(t, task.controler())
+	require.NoError(t, task.relayer(j, suiviRetour{}, m))
+	require.Equal(t, []string{"activation"}, j.actions)
+	p.choix["livraisons_jce_deuterium"] = false
+	p.choix["livraisons_jcj"] = false
+	j.missions = nil
+	require.NoError(t, task.controlerPassage(true))
+	require.Equal(t, []string{"activation"}, j.actions)
 }

@@ -842,3 +842,36 @@ func TestOrionDefenseFlotte(t *testing.T) {
 		}
 	}
 }
+
+func TestOrionRessourcesEnregistrees(t *testing.T) {
+	dir := t.TempDir()
+	r := New(dir)
+	if err := os.WriteFile(r.path, []byte(`{"orion":{"livraisons_jce":true,"livraisons_jcj":false}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Charger(); err != nil {
+		t.Fatal(err)
+	}
+	choix := map[string]any{}
+	for _, secteur := range []string{"jce", "jcj"} {
+		for _, ressource := range []string{"metal", "cristal", "deuterium"} {
+			k := "livraisons_" + secteur + "_" + ressource
+			if !r.Booleen("orion", k) {
+				t.Fatal(k)
+			}
+			choix[k] = (secteur == "jce") == (ressource == "metal")
+		}
+	}
+	if err := r.Enregistrer(Valeurs{"orion": choix}); err != nil {
+		t.Fatal(err)
+	}
+	r = New(dir)
+	if _, err := r.Charger(); err != nil {
+		t.Fatal(err)
+	}
+	for k, v := range choix {
+		if r.Booleen("orion", k) != v {
+			t.Fatal(k)
+		}
+	}
+}
