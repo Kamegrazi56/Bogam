@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"log"
 	"math"
 	"net/url"
 	"regexp"
@@ -13,6 +14,7 @@ import (
 	"github.com/PuerkitoBio/goquery"
 	"github.com/alaingilbert/ogame/pkg/ogame"
 	"github.com/alaingilbert/ogame/pkg/taskRunner"
+	"github.com/dustin/go-humanize"
 )
 
 // OrionMission keeps the actual departure even when viewed from another planet.
@@ -172,7 +174,13 @@ func (b *OGame) collectOrionReward(origin ogame.CelestialID, id, maxLithium int6
 			return err
 		}
 	}
-	return b.orionAction(origin, "collectRewards", url.Values{"spaceObjectId": {idText}, "token": {token}})
+	err = b.orionAction(origin, "collectRewards", url.Values{"spaceObjectId": {idText}, "token": {token}})
+	if err != nil {
+		return fmt.Errorf("mission %d, retrait non confirmé (devis de %s lithium) : %w", id, orionQuantity(cost), err)
+	}
+	log.Printf("Orion : mission %d, retrait accepté, %s lithium dépensé, livraison attendue : %s.",
+		id, orionQuantity(cost), orionRewardSummary(overview, id))
+	return nil
 }
 
 // CollectTrackedOrionDelivery checks the completed card and quote in one operation.
@@ -265,4 +273,57 @@ func orionBalance(body []byte) (float64, error) {
 		return 0, errors.New("solde de lithium Orion inconnu")
 	}
 	return balance, nil
+}
+
+func orionQuantity(n int64) string {
+	return strings.ReplaceAll(humanize.Comma(n), ",", " ")
+}
+
+var orionResourceLine = regexp.MustCompile(`(?i)(m[eé]tal|cristal|crystal|deut[eé]rium) *:? *([0-9][0-9., ]*(?:[kmbt]\b)?)`)
+
+// Only read earned rewards, never the estimate in the mission briefing.
+// Missing details must not interrupt a withdrawal or cause a second request.
+func orionRewardSummary(overview []byte, id int64) string {
+	const unknown = "ressources non précisées"
+	doc, err := goquery.NewDocumentFromReader(bytes.NewReader(overview))
+	if err != nil {
+		return unknown
+	}
+	row := doc.Find(fmt.Sprintf(`#orionMission .anomalyMission[data-space-object-id="%d"]`, id))
+	if row.Length() != 1 {
+		return unknown
+	}
+	block := row.Find(".missionCompletedRewards")
+	if block.Length() > 1 {
+		return unknown
+	}
+	if block.Length() == 0 {
+		block = row
+	}
+	for _, resource := range []string{"metal", "crystal", "deuterium"} {
+		block.Find("resource-icon." + resource).SetText(" " + resource + " ")
+	}
+	text := strings.Join(strings.Fields(block.Text()), " ")
+	if block.Is(".anomalyMission") {
+		_, text, _ = strings.Cut(text, "Récompenses de mission")
+		text, _, _ = strings.Cut(text, "Flottes")
+	}
+	labels := strings.NewReplacer("metal", "métal", "crystal", "cristal", "deuterium", "deutérium")
+	var parts []string
+	for _, match := range orionResourceLine.FindAllStringSubmatch(text, -1) {
+		raw := strings.TrimSpace(match[2])
+		if !orionLithiumAmount.MatchString(raw) {
+			return unknown
+		}
+		n, err := strconv.ParseInt(strings.NewReplacer(".", "", ",", "", " ", "").Replace(raw), 10, 64)
+		if err != nil {
+			return unknown
+		}
+		label := labels.Replace(strings.ToLower(match[1]))
+		parts = append(parts, orionQuantity(n)+" de "+label)
+	}
+	if len(parts) == 0 {
+		return unknown
+	}
+	return strings.Join(parts, ", ")
 }

@@ -1,8 +1,10 @@
 package wrapper
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -47,12 +49,18 @@ func TestOrionTrackedRewardHTTP(t *testing.T) {
 		ok                              bool
 	}{
 		{"exact", "1", "5:50:14", "708.358", true},
+		{"lower quote", "1", "5:50:14", "708.357", true},
+		{"refused", "1", "5:50:14", "708.358", false},
 		{"reserve", "1", "5:50:14", "708.358", false},
 		{"wrong page", "2", "5:50:14", "708.358", false},
 		{"wrong destination", "1", "5:50:13", "708.358", false},
 		{"higher cost", "1", "5:50:14", "708.359", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			var output bytes.Buffer
+			previous := log.Writer()
+			log.SetOutput(&output)
+			t.Cleanup(func() { log.SetOutput(previous) })
 			var posts atomic.Int32
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Query().Get("action") {
@@ -62,6 +70,10 @@ func TestOrionTrackedRewardHTTP(t *testing.T) {
 					fmt.Fprintf(w, `<div class="orionCollectRewards" data-space-object-id="123"><a class="planetCoods">[%s]</a><span class="collectTotal">Cout total&nbsp;: %s</span><button class="orionCollectConfirm">Accepter</button></div>`, tc.destination, tc.cost)
 				case "collectRewards":
 					posts.Add(1)
+					if tc.name == "refused" {
+						fmt.Fprint(w, `{"status":"error"}`)
+						return
+					}
 					if r.Method != "POST" || r.FormValue("spaceObjectId") != "123" || r.FormValue("cp") != "1" {
 						t.Error("wrong reward request")
 					}
@@ -82,9 +94,17 @@ func TestOrionTrackedRewardHTTP(t *testing.T) {
 			if tc.ok {
 				require.NoError(t, err)
 				require.Equal(t, 1, attempts)
+				require.Equal(t, 1, strings.Count(output.String(), "retrait accepté"))
+				require.Contains(t, output.String(), "mission 123, retrait accepté, "+strings.ReplaceAll(tc.cost, ".", " ")+" lithium dépensé, livraison attendue : 2 780 276 de cristal")
 			} else {
 				require.Error(t, err)
-				require.Zero(t, attempts)
+				require.NotContains(t, output.String(), "retrait accepté")
+				if tc.name == "refused" {
+					require.Equal(t, 1, attempts)
+					require.ErrorContains(t, err, "retrait non confirmé")
+				} else {
+					require.Zero(t, attempts)
+				}
 			}
 			require.Equal(t, tc.ok, ok)
 			require.EqualValues(t, attempts, posts.Load())
@@ -129,4 +149,16 @@ func TestOrionScanReserveHTTP(t *testing.T) {
 		}
 	}
 	require.EqualValues(t, 1, scans.Load())
+}
+
+func TestOrionRewardSummary(t *testing.T) {
+	summary := func(content string) string {
+		return orionRewardSummary([]byte(`<div id="orionMission">`+completedCard+`<div class="anomalyMission pve" data-space-object-id="456">`+content+`</div></div>`), 456)
+	}
+	require.Equal(t, "10 280 387 de métal, 31 937 734 de cristal, 8 506 324 de deutérium", summary(
+		`<div class="missionCompletedRewards"><span>Métal</span><b>10.280.387</b><resource-icon class="crystal"></resource-icon>31&nbsp;937&nbsp;734<span>Deutérium 8 506 324</span></div>`))
+	require.Equal(t, "8 007 436 de cristal", summary(`Récompenses possibles Cristal ≈24.022.308<div>Récompenses de mission</div>Cristal 8.007.436<div>Flottes</div>Métal 123`))
+	for _, content := range []string{"", "Récompenses possibles Cristal 123", "Récompenses de mission Cristal ≈123", "Récompenses de mission Cristal 1.2M", "Récompenses de mission Cristal 123K"} {
+		require.Equal(t, "ressources non précisées", summary(content))
+	}
 }
