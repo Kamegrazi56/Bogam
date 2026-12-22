@@ -389,3 +389,18 @@ func TestClesDuCatalogue(t *testing.T) {
 		t.Errorf("%d champs dans le catalogue, %d clés lues par la tâche", len(champs), len(cles))
 	}
 }
+
+func TestHorairesSommeil(t *testing.T) {
+	fin := make(chan struct{})
+	g := New(&param{actif: true, semaine: semDefaut}, func() Jeu {
+		close(fin) // Sortir de la boucle après ce premier contrôle.
+		return &jeuFaux{heure: h(12, 0)}
+	})
+	debut := time.Now()
+	g.Lancer(fin, nil)
+	h := g.Suivi.Horaires()
+	if h.EnCours || h.Dernier == nil || h.Prochain == nil || h.Dernier.Before(debut) ||
+		h.Prochain.Before(debut.Add(intervalle)) || h.Prochain.After(time.Now().Add(intervalle)) {
+		t.Fatalf("horaires du premier contrôle du sommeil : %+v", h)
+	}
+}

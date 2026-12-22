@@ -82,6 +82,7 @@ type Gardien struct {
 	jeu   func() Jeu // nil tant que le jeu n'est pas connecté
 	local func() time.Time
 
+	Suivi   passage.Suivi
 	endormi atomic.Bool
 
 	mu           sync.Mutex
@@ -104,11 +105,17 @@ func (g *Gardien) Dort() bool { return g.endormi.Load() }
 
 // Lancer surveille l'heure jusqu'à l'arrêt de done.
 func (g *Gardien) Lancer(done, manuel <-chan struct{}) {
-	passage.Boucle(done, manuel, nil, intervalle, g.controlerPassage)
+	// Un contrôle manuel ne décale pas le rythme du minuteur.
+	origine := time.Now()
+	passage.Boucle(done, manuel, nil, intervalle, func(force bool) {
+		g.controlerPassage(force)
+		prochaine := origine.Add(time.Since(origine).Truncate(intervalle) + intervalle)
+		g.Suivi.Fin(&prochaine)
+	})
 }
 
 // Controler fait un tour de surveillance.
-func (g *Gardien) Controler() { g.controlerPassage(false) }
+func (g *Gardien) Controler() { defer g.Suivi.Fin(nil); g.controlerPassage(false) }
 
 func (g *Gardien) controlerPassage(force bool) {
 	g.mu.Lock()
@@ -129,6 +136,7 @@ func (g *Gardien) controlerPassage(force bool) {
 		g.message = "En attente de la connexion au jeu."
 		return
 	}
+	g.Suivi.Debut()
 	now, ok := g.heureServeur(jeu)
 	if !ok {
 		return

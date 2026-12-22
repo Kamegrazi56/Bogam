@@ -3,6 +3,7 @@ package reglage
 import (
 	"net/http"
 
+	"github.com/alaingilbert/ogame/pkg/passage"
 	"github.com/labstack/echo/v4"
 )
 
@@ -52,5 +53,31 @@ func (r *Reglages) RoutesPassages(e *echo.Echo, refus func(string) string) {
 		default:
 			return erreur(http.StatusConflict, "Tâche déjà occupée. Réessayez dans quelques instants.")
 		}
+	})
+}
+
+// RouteHoraires lit les horaires sans solliciter le jeu.
+func (r *Reglages) RouteHoraires(e *echo.Echo, refus func(string) string, suivis map[string]*passage.Suivi) {
+	e.GET("/reglage/horaires", func(c echo.Context) error {
+		c.Response().Header().Set("Cache-Control", "no-store")
+		result := make(map[string]passage.Horaires)
+		for cle, suivi := range suivis {
+			section := cle
+			if cle == Rapatriement {
+				section = "banque"
+				if !r.Booleen(section, "rapat_actif") {
+					continue
+				}
+			}
+			if !r.Actif(section) {
+				continue
+			}
+			h := suivi.Horaires()
+			if refus(section) != "" {
+				h.Prochain = nil
+			}
+			result[cle] = h
+		}
+		return c.JSON(http.StatusOK, result)
 	})
 }

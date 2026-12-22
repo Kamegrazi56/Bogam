@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alaingilbert/ogame/pkg/passage"
 	"github.com/alaingilbert/ogame/pkg/reglage"
 )
 
@@ -37,7 +38,7 @@ func TestMarchandQuotidien(t *testing.T) {
 	m := tacheMarchand{reglage.New(dir), dir, func() bool { return repos }, func() jeuMarchand { return j }}
 	verifier := func(achats int, echec bool) {
 		t.Helper()
-		_, err := m.passage()
+		_, err := m.passage(new(passage.Suivi))
 		if (err != nil) != echec || j.paiements != achats {
 			t.Fatalf("%d achats, erreur %v", j.paiements, err)
 		}
@@ -77,4 +78,28 @@ func TestMarchandQuotidien(t *testing.T) {
 	j.date = j.date.AddDate(0, 0, 1)
 	m.dossier = dir + "/reglage.json"
 	verifier(3, true)
+}
+
+func TestHorairesMarchand(t *testing.T) {
+	dir := t.TempDir()
+	r := reglage.New(dir)
+	if err := r.Enregistrer(reglage.Valeurs{sectionMarchand: {"actif": true}}); err != nil {
+		t.Fatal(err)
+	}
+	fin := make(chan struct{})
+	j := &marchandSimule{
+		date:   time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC),
+		compte: "univers/1", prix: 500, avant: func() { close(fin) },
+	}
+	m := tacheMarchand{r, dir, func() bool { return false }, func() jeuMarchand { return j }}
+	var suivi passage.Suivi
+	debut := time.Now()
+	m.lancer(fin, nil, &suivi)
+	h := suivi.Horaires()
+	// À 10 h serveur, il reste 14 h 01 avant l'offre du lendemain.
+	delai := 14*time.Hour + time.Minute
+	if h.EnCours || h.Dernier == nil || h.Prochain == nil || h.Dernier.Before(debut) ||
+		h.Prochain.Before(debut.Add(delai)) || h.Prochain.After(time.Now().Add(delai)) {
+		t.Fatalf("horaires du marchand : %+v", h)
+	}
 }

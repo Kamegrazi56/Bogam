@@ -1279,6 +1279,42 @@ function selecteurVaisseaux(s, G, items, dg){
   return boite;
 }
 
+let horaires = {}, lectureHoraires = false;
+function textePassage(h, maintenant){
+  const deux = n => String(n).padStart(2, '0');
+  function date(iso){
+    const d = new Date(iso);
+    return deux(d.getDate()) + '/' + deux(d.getMonth()+1) + ' à ' + deux(d.getHours()) + ':' + deux(d.getMinutes());
+  }
+  const dernier = h.dernier ? date(h.dernier) : '—';
+  let prochain = h.enCours ? 'après le passage en cours' : 'en attente';
+  const minutes = Math.ceil((Date.parse(h.prochain) - maintenant) / 60000);
+  if (minutes > 0) prochain = date(h.prochain) + ' (dans ' + deux(Math.floor(minutes/60)) + 'h et ' + deux(minutes%60) + 'min)';
+  return 'Dernier passage : ' + dernier + ' | Prochain passage : ' + prochain;
+}
+function afficherHoraires(){
+  const zone = $('horaires_' + courante);
+  if (!zone) return;
+  const actif = $('rub_' + courante).querySelector('.interrupteur input').checked;
+  if (!actif) { zone.textContent = "Le robot n'exécute pas cette tâche."; return; }
+  if (!horaires) { zone.textContent = 'Horaires indisponibles'; return; }
+  const maintenant = Date.now();
+  zone.textContent = textePassage(horaires[courante] || {}, maintenant);
+  if (courante === 'banque' && horaires.rapatriement) {
+    zone.append(el('br'), 'Rapatriement · ' + textePassage(horaires.rapatriement, maintenant));
+  }
+}
+async function actualiserHoraires(){
+  if (document.hidden || lectureHoraires) return;
+  lectureHoraires = true;
+  try {
+    const rep = await fetch('/reglage/horaires', {signal: AbortSignal.timeout(8000)});
+    horaires = rep.ok ? await rep.json() : null;
+  } catch (_) { horaires = null; }
+  lectureHoraires = false;
+  afficherHoraires();
+}
+
 function commandesPassage(s){
   const zone = el('div', 'passages'), statut = el('span');
   zone.id = 'passages_' + s.cle;
@@ -1455,13 +1491,13 @@ function panneau(s, d, fam){
   // activation : l'état est écrit en toutes lettres, distinct de l'enregistrement
   const carteAct = el('div', 'carte activation' + (on ? ' allumee' : '')), g = el('div');
   const tt = el('b', '', on ? 'Tâche activée' : 'Tâche désactivée'); tt.id = 'sw_' + s.cle;
-  const st = el('span', 'sous', on ? 'Le robot exécute cette tâche avec les réglages ci-dessous.' : "Le robot n'exécute pas cette tâche.");
+  const st = el('span', 'sous'); st.id = 'horaires_' + s.cle;
   g.append(tt, st);
   const lab = el('label', 'interrupteur'), sw = el('input'); sw.type = 'checkbox'; sw.id = idc(s, {cle: 'actif'}); sw.checked = on; sw.setAttribute('role', 'switch'); sw.setAttribute('aria-label', 'Activer la tâche ' + s.titre);
   sw.addEventListener('change', () => {
     carteAct.classList.toggle('allumee', sw.checked);
     tt.textContent = sw.checked ? 'Tâche activée' : 'Tâche désactivée';
-    st.textContent = sw.checked ? 'Le robot exécute cette tâche avec les réglages ci-dessous.' : "Le robot n'exécute pas cette tâche.";
+    afficherHoraires();
     majEtats();
   });
   lab.append(sw);
@@ -1527,6 +1563,7 @@ function dessiner(d){
   const dep = decodeURIComponent((location.hash || '').slice(1));
   if (!courante || !sections.some(s => s.cle === courante)) courante = sections.some(s => s.cle === dep) ? dep : (sections[0] ? sections[0].cle : '');
   majEtats(); appliquer(); aller(courante, false);
+  actualiserHoraires();
 }
 
 // ---------- états, modifications ----------
@@ -1581,6 +1618,7 @@ function aller(cle, focus){
     const l = $('lien_' + s.cle); if (s.cle === cle) l.setAttribute('aria-current', 'page'); else l.removeAttribute('aria-current');
   });
   $('choix').value = cle;
+  afficherHoraires();
   try { history.replaceState(null, '', '#' + cle); } catch (_) {}
   if (focus) { const h = $('titre_' + cle); window.scrollTo(0, 0); h.focus({preventScroll: true}); }
 }
@@ -1697,6 +1735,8 @@ $('contenu').addEventListener('input', () => { effacerErreurs(); majEtats(); });
 $('contenu').addEventListener('change', () => { majEtats(); });
 $('go').addEventListener('click', enregistrer);
 window.addEventListener('beforeunload', e => { if (sections.length && modifs().total) { e.preventDefault(); e.returnValue = ''; } });
+document.addEventListener('visibilitychange', actualiserHoraires);
+setInterval(actualiserHoraires, 10000);
 charger();
 </script>
 </body>

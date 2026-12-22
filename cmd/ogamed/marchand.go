@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/alaingilbert/ogame/pkg/passage"
 	"github.com/alaingilbert/ogame/pkg/reglage"
 )
 
@@ -27,7 +28,7 @@ type tacheMarchand struct {
 	jeu      func() jeuMarchand
 }
 
-func (m tacheMarchand) lancer(fin, manuel <-chan struct{}) {
+func (m tacheMarchand) lancer(fin, manuel <-chan struct{}, suivi *passage.Suivi) {
 	timer := time.NewTimer(0)
 	defer timer.Stop()
 	for {
@@ -37,15 +38,17 @@ func (m tacheMarchand) lancer(fin, manuel <-chan struct{}) {
 		case <-manuel:
 		case <-timer.C:
 		}
-		delai, err := m.passage()
+		delai, err := m.passage(suivi)
 		if err != nil {
 			log.Printf("Import/Export — %v", err)
 		}
 		timer.Reset(delai)
+		prochain := time.Now().Add(delai)
+		suivi.Fin(&prochain)
 	}
 }
 
-func (m tacheMarchand) passage() (time.Duration, error) {
+func (m tacheMarchand) passage(suivi *passage.Suivi) (time.Duration, error) {
 	const reprise = 30 * time.Minute
 	if !m.reglages.Actif(sectionMarchand) || m.repos() {
 		return time.Minute, nil
@@ -54,6 +57,7 @@ func (m tacheMarchand) passage() (time.Duration, error) {
 	if jeu == nil {
 		return time.Minute, nil
 	}
+	suivi.Debut()
 	debut := time.Now()
 	maintenant, err := jeu.ServerTime()
 	if err != nil {

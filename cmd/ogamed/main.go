@@ -41,6 +41,7 @@ import (
 	"github.com/labstack/echo/v4/middleware"
 	"github.com/urfave/cli/v3"
 	"log"
+	"maps"
 	"os"
 	"strconv"
 	"time"
@@ -541,7 +542,8 @@ func start(ctx context.Context, c *cli.Command) error {
 		}
 		return nil
 	}}
-	go marchand.lancer(ctx.Done(), reglages.Brancher(sectionMarchand))
+	var suiviMarchand passage.Suivi
+	go marchand.lancer(ctx.Done(), reglages.Brancher(sectionMarchand), &suiviMarchand)
 	// Tâche Ferraillage automatique : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas
 	// allumé ; ne ferraille rien tant qu'aucune planète n'est choisie, ne touche jamais un type de
 	// vaisseau dont la case « à garder » est vide, ne fait rien pendant le sommeil.
@@ -622,7 +624,7 @@ func start(ctx context.Context, c *cli.Command) error {
 		return ""
 	}
 	reglages.RoutesPassages(e, refusPassage)
-	tableau(e, reglages, jrn, gardien, pauseRobot, refusPassage, map[string]*passage.Suivi{
+	suivis := map[string]*passage.Suivi{
 		batiments.Section:      &constructeur.Suivi,
 		centrecontrole.Section: &centre.Suivi,
 		orion.Section:          &livraisons.Suivi,
@@ -640,7 +642,11 @@ func start(ctx context.Context, c *cli.Command) error {
 		defenses.Section:       &defensesTache.Suivi,
 		defense.Section:        &defenseTache.Suivi,
 		recherches.Section:     &chercheur.Suivi,
-	})
+	}
+	tableau(e, reglages, jrn, gardien, pauseRobot, refusPassage, maps.Clone(suivis))
+	suivis[sommeil.Section] = &gardien.Suivi
+	suivis[sectionMarchand] = &suiviMarchand
+	reglages.RouteHoraires(e, refusPassage, suivis)
 	e.GET("/", wrapper.HomeHandler)
 	e.GET("/tasks", wrapper.TasksHandler)
 
