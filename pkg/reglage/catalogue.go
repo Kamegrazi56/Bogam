@@ -517,6 +517,7 @@ func constructionDefenses() []Champ {
 }
 
 func orion() []Champ {
+	maxHeures := 24
 	champs := []Champ{
 		{Cle: "livraisons_jce", Libelle: "Livraison JCE", Type: Booleen, Defaut: true, Aide: "Toutes les ressources annoncées doivent être cochées. Décocher suspend les nouveaux départs JcE."},
 		{Cle: "livraisons_jce_metal", Libelle: "Métal", Type: Booleen, Defaut: true},
@@ -530,6 +531,7 @@ func orion() []Champ {
 		{Cle: "combats_jce", Libelle: "Combats JcE", Type: Booleen, Defaut: false, Aide: "Autoriser uniquement la mission Défense JcE avec la flotte définie ci-dessous. Risque de perte totale."},
 		{Cle: "combats_jcj", Libelle: "Combats JcJ", Type: Booleen, Defaut: false, Aide: "Autoriser uniquement Embuscade de pirates en JcJ. Les autres joueurs peuvent attaquer votre flotte."},
 		{Cle: "origine", Libelle: "Planètes de départ", Aide: "Bogam choisit la planète cochée la plus proche de la cible qui peut assurer la mission.", Type: Texte, Defaut: "", LongMax: 1000, Position: PosCasesPlanetes},
+		{Cle: "heures_avant_sommeil", Libelle: "Délai avant le sommeil (heures)", Type: Entier, Defaut: 0, Min: &zero, Max: &maxHeures, Aide: "Bloque les scans et les nouvelles missions avant le coucher prévu. Avec 2 h et un coucher à 23 h, Orion s’arrête de lancer des missions dès 21 h. Le suivi et les relais continuent jusqu’au sommeil. 0 désactive cette protection."},
 		{Cle: "portee_scan", Libelle: "Portée du scan (systèmes)", Type: Entier, Defaut: 10, Choix: []int{10, 50, 150}, Aide: "Une portée plus grande peut allonger les trajets."},
 		{Cle: "reserve_lithium", Libelle: "Réserve minimale de lithium", Aide: "Quantité à conserver après chaque scan ou retrait. 0 autorise à utiliser tout le solde. Les vols en cours restent suivis.", Type: Entier, Defaut: 0, Min: &zero},
 	}

@@ -85,7 +85,7 @@ func presentationPage() presentation {
 				Intro:        "Choisissez les missions par secteur. Les livraisons utilisent uniquement des transporteurs. En JcJ, Bogam prend en charge Livraison précieuse et Embuscade de pirates.",
 				Consequences: "Pour les livraisons, Bogam prévoit un relais si une flotte manuelle repart trop tôt. Les gains sont récupérés après la dernière vague. Le jeu les livre ensuite sur la planète de départ. Le bot n’achète pas d’antimatière.",
 				Groupes: []groupe{
-					{Titre: "Départ", Cles: []string{"origine"}},
+					{Titre: "Départ", Cles: []string{"origine", "heures_avant_sommeil"}},
 					{Titre: "Types de missions autorisés", Note: "Cochez toutes les ressources proposées par une livraison pour l’autoriser. Sans ressource cochée, aucun départ de livraison dans ce secteur. Chaque secteur utilise sa propre flotte de combat. Les retraits déjà suivis continuent après décochage.", Cles: []string{"livraisons_jce", "livraisons_jce_metal", "livraisons_jce_cristal", "livraisons_jce_deuterium", "livraisons_jcj", "livraisons_jcj_metal", "livraisons_jcj_cristal", "livraisons_jcj_deuterium", "combats_jce", "combats_jcj"}},
 					{Titre: "Après le combat", Cles: []string{"recyclage"}, Note: "Le recyclage vise le champ visible à la position de l’anomalie, y compris les débris déjà présents."},
 					{Titre: "Flotte de Défense JcE", Note: "Défense JcE uniquement. Quantités maximales autorisées. Au moins un vaisseau de combat requis. Bogam essaie plusieurs compositions, exige 10 victoires locales sur 10 sur toutes les vagues et une victoire OGame par vague. Seuls les essais locaux conservent les dégâts de coque entre les vagues. Perte totale possible.", Cles: clesDefenseOrion(false)},

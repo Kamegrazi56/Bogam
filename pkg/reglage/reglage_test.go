@@ -875,3 +875,22 @@ func TestOrionRessourcesEnregistrees(t *testing.T) {
 		}
 	}
 }
+
+func TestOrionDelaiSommeil(t *testing.T) {
+	dir := t.TempDir()
+	r := New(dir)
+	const cle = "heures_avant_sommeil"
+	if _, err := r.Charger(); err != nil || r.Entier("orion", cle) != 0 {
+		t.Fatal("défaut", err)
+	}
+	for _, v := range []int{-1, 25, 0, 24, 2} {
+		err := r.Enregistrer(Valeurs{"orion": {cle: v}})
+		if (err == nil) != (v >= 0 && v <= 24) {
+			t.Fatal(v, err)
+		}
+	}
+	lu := New(dir)
+	if _, err := lu.Charger(); err != nil || lu.Entier("orion", cle) != 2 {
+		t.Fatal("relecture", err)
+	}
+}

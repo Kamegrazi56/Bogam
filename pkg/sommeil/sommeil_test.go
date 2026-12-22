@@ -404,3 +404,33 @@ func TestHorairesSommeil(t *testing.T) {
 		t.Fatalf("horaires du premier contrôle du sommeil : %+v", h)
 	}
 }
+
+func TestSommeilPrevuOrion(t *testing.T) {
+	local := h(13, 0)
+	p := &param{actif: true, semaine: semaineJSON("17:00", "01:00")}
+	j := &jeuFaux{heure: h(22, 59)}
+	g := nouveau(p, j, &local)
+	if !g.SommeilPrevu(2 * time.Hour) {
+		t.Fatal("heure inconnue")
+	}
+	g.Controler()
+	if g.SommeilPrevu(2 * time.Hour) {
+		t.Fatal("trop tôt")
+	}
+	local = local.Add(time.Minute)
+	if !g.SommeilPrevu(2 * time.Hour) {
+		t.Fatal("seuil à 23 h serveur")
+	}
+	p.semaine = `{"mar":[{"start":"17:00","end":"00:00"}],"mer":[{"start":"00:00","end":"02:00"}]}`
+	if g.SommeilPrevu(2 * time.Hour) {
+		t.Fatal("éveil continu à minuit")
+	}
+	local = local.Add(3 * time.Hour)
+	if !g.SommeilPrevu(time.Hour) {
+		t.Fatal("coucher déjà prévu")
+	}
+	p.actif = false
+	if g.SommeilPrevu(time.Hour) || j.appelsHeure != 1 {
+		t.Fatal("sommeil éteint ou lecture supplémentaire")
+	}
+}

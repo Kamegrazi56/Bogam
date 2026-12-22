@@ -473,3 +473,66 @@ func TestOrionFiltreRessources(t *testing.T) {
 	require.NoError(t, task.controlerPassage(true))
 	require.Equal(t, []string{"activation"}, j.actions)
 }
+
+type paramSommeil struct{ testParam }
+
+func (p paramSommeil) Entier(section, cle string) int {
+	if cle == "heures_avant_sommeil" {
+		return 2
+	}
+	return p.testParam.Entier(section, cle)
+}
+
+func TestOrionAvantSommeil(t *testing.T) {
+	j := &testJeu{}
+	task := New(t.TempDir(), paramSommeil{testParam{true}}, func() Jeu { return j }, func() bool { return false })
+	proche := true
+	task.SommeilPrevu = func(d time.Duration) bool { require.Equal(t, 2*time.Hour, d); return proche }
+	require.NoError(t, task.controlerPassage(true))
+	j.livraisons = []wrapper.OrionDelivery{{ID: 1, Level: 5}}
+	require.NoError(t, task.controler())
+	j.missions = []wrapper.OrionMission{{ID: 2, CanSend: true}}
+	require.NoError(t, task.controler())
+	require.Empty(t, j.actions)
+	j.missions = []wrapper.OrionMission{{ID: 2, CanCollect: true}}
+	require.NoError(t, task.controler())
+	require.Equal(t, []string{"retrait"}, j.actions)
+	j.missions = nil
+	j.livraisons = nil
+	proche = false
+	require.NoError(t, task.controler())
+	require.Equal(t, []string{"retrait", "scan"}, j.actions)
+	check := task.nouveauDepart(func(string) bool { return true })
+	require.True(t, check(""))
+	proche = true
+	require.False(t, check(""))
+}
+
+type jeuSeuil struct {
+	*testJeu
+	proche bool
+}
+
+func (j *jeuSeuil) ScanOrion(id ogame.CelestialID, portee int, reserve func() int64) error {
+	j.proche = true
+	return j.testJeu.ScanOrion(id, portee, reserve)
+}
+
+func (j *jeuSeuil) SendOrionMission(id ogame.CelestialID, m wrapper.OrionMission, ships ogame.ShipsInfos, autorise func(string) bool) (ogame.Fleet, error) {
+	if !autorise(m.Name) {
+		return ogame.Fleet{}, wrapper.ErrOrionReserve
+	}
+	return j.testJeu.SendOrionMission(id, m, ships, autorise)
+}
+
+func TestOrionSeuilPendantScanEtRelais(t *testing.T) {
+	j := &jeuSeuil{testJeu: &testJeu{}}
+	task := New(t.TempDir(), paramSommeil{testParam{true}}, func() Jeu { return j }, func() bool { return false })
+	task.SommeilPrevu = func(time.Duration) bool { return j.proche }
+	require.NoError(t, task.controler())
+	require.True(t, j.proche)
+	require.Empty(t, j.actions)
+	j.missions = []wrapper.OrionMission{{ID: 12345, HasFleet: true, Origin: ogame.NewPlanetCoordinate(6, 440, 14), LastWaveIn: 3600, CanSend: true}}
+	require.NoError(t, task.controler())
+	require.Equal(t, []string{"envoi"}, j.actions)
+}

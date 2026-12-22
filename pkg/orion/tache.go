@@ -43,6 +43,7 @@ type Jeu interface {
 
 type Tache struct {
 	Suivi          passage.Suivi
+	SommeilPrevu   func(time.Duration) bool
 	param          Parametres
 	jeu            func() Jeu
 	auRepos        func() bool
@@ -148,7 +149,7 @@ func (t *Tache) controlerPassage(force bool) error {
 			return jeu.CollectOrionDelivery(id, mission.ID, t.reserveLithium)
 		}
 	}
-	if t.param.Entier("slots", Section) == 0 {
+	if t.param.Entier("slots", Section) == 0 || t.coucherProche() {
 		return nil
 	}
 	// After a restart the first selected planet may differ from the actual origin.
@@ -190,20 +191,20 @@ func (t *Tache) controlerPassage(force bool) error {
 				if err := jeu.CheckOrionMissionDeparture(depart, offre, ships); err != nil {
 					return err
 				}
-				return jeu.ActivateOrionMission(depart, offre, t.autorisationDepart(jeu, depart, offre.PvP, offre.Defense, offre.Resources, ships), t.reserveLithium)
+				return jeu.ActivateOrionMission(depart, offre, t.nouveauDepart(t.autorisationDepart(jeu, depart, offre.PvP, offre.Defense, offre.Resources, ships)), t.reserveLithium)
 			})
 			if !errors.Is(err, wrapper.ErrOrionReserve) {
 				return err
 			}
 		}
 	}
-	if (!force && time.Now().Before(t.prochainScan)) || !t.peutAgir() {
+	if (!force && time.Now().Before(t.prochainScan)) || !t.peutAgir() || t.coucherProche() {
 		return nil
 	}
 	t.prochainScan = time.Now().Add(15 * time.Minute)
 	portee := t.param.Entier(Section, "portee_scan")
 	return jeu.ScanOrion(id, portee, func() int64 {
-		if t.param.Entier(Section, "portee_scan") != portee || !t.selectionActive() || t.param.Entier("slots", Section) <= 0 {
+		if t.coucherProche() || t.param.Entier(Section, "portee_scan") != portee || !t.selectionActive() || t.param.Entier("slots", Section) <= 0 {
 			return -1
 		}
 		return t.reserveLithium()
@@ -216,6 +217,16 @@ func (t *Tache) reserveLithium() int64 {
 		return -1
 	}
 	return int64(t.param.Entier(Section, "reserve_lithium"))
+}
+
+func (t *Tache) coucherProche() bool {
+	heures := t.param.Entier(Section, "heures_avant_sommeil")
+	return heures > 0 && (t.SommeilPrevu == nil || t.SommeilPrevu(time.Duration(heures)*time.Hour))
+}
+
+// Revérifier après les simulations, juste avant l’activation ou le premier envoi.
+func (t *Tache) nouveauDepart(autorise func(string) bool) func(string) bool {
+	return func(nom string) bool { return !t.coucherProche() && autorise(nom) }
 }
 
 func (t *Tache) peutAgir() bool {

@@ -76,6 +76,11 @@ const (
 	decalageFlots = 5 * time.Second  // marge après le retour d'une flotte
 )
 
+type horlogeServeur struct {
+	decalage time.Duration
+	lieu     *time.Location
+}
+
 // Gardien décide si le robot dort. Il se lance avec Lancer.
 type Gardien struct {
 	param Parametres
@@ -86,8 +91,7 @@ type Gardien struct {
 	endormi atomic.Bool
 
 	mu           sync.Mutex
-	decalage     time.Duration // heure serveur - heure locale
-	lieu         *time.Location
+	horloge      atomic.Pointer[horlogeServeur]
 	synchroLe    time.Time
 	flottesApres time.Time // pas de lecture des flottes avant cette heure
 	retarde      bool
@@ -206,22 +210,38 @@ func (g *Gardien) reveiller(msgLog, msg string) {
 // heureServeur donne l'heure du serveur, relue de temps en temps (une lecture = une page du jeu).
 func (g *Gardien) heureServeur(jeu Jeu) (time.Time, bool) {
 	loc := g.local()
-	if g.lieu == nil || loc.Sub(g.synchroLe) > resynchro {
+	horloge := g.horloge.Load()
+	if horloge == nil || loc.Sub(g.synchroLe) > resynchro {
 		t, err := jeu.HeureServeur()
 		if err != nil {
 			g.erreur("heure", "Sommeil : heure du serveur illisible ("+err.Error()+").")
 			g.message = "Heure du serveur illisible."
-			if g.lieu == nil {
+			if horloge == nil {
 				return time.Time{}, false
 			}
 			g.synchroLe = loc.Add(-resynchro + attenteMin) // nouvel essai dans une minute
 		} else {
-			g.decalage = t.Sub(loc)
-			g.lieu = t.Location()
+			horloge = &horlogeServeur{t.Sub(loc), t.Location()}
+			g.horloge.Store(horloge)
 			g.synchroLe = loc
 		}
 	}
-	return loc.Add(g.decalage).In(g.lieu), true
+	return loc.Add(horloge.decalage).In(horloge.lieu), true
+}
+
+// SommeilPrevu utilise l'heure déjà synchronisée, sans attendre le verrou
+// du gardien depuis une opération du jeu. Sans heure fiable, différer le départ.
+func (g *Gardien) SommeilPrevu(delai time.Duration) bool {
+	if delai <= 0 || !g.param.Actif(Section) {
+		return false
+	}
+	horloge := g.horloge.Load()
+	h, err := LireHoraire(g.param)
+	if horloge == nil || err != nil {
+		return true
+	}
+	now := g.local().Add(horloge.decalage).In(horloge.lieu)
+	return h.sommeilDans(now, delai)
 }
 
 func (g *Gardien) erreur(cle, msg string) {

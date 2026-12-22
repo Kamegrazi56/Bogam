@@ -410,6 +410,7 @@ func start(ctx context.Context, c *cli.Command) error {
 		}
 		return nil
 	}, auRepos)
+	livraisons.SommeilPrevu = gardien.SommeilPrevu
 	livraisons.Routes(e)
 	go livraisons.Lancer(ctx.Done(), reglages.Brancher(orion.Section))
 	// Page Construire : classe les améliorations par temps d'amortissement ; le calcul ne démarre que sur

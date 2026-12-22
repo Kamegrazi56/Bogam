@@ -59,7 +59,11 @@ func (t *Tache) relayer(jeu Jeu, s suiviRetour, m wrapper.OrionMission) error {
 func (t *Tache) envoyer(jeu Jeu, m wrapper.OrionMission, s suiviRetour) error {
 	return t.avecDepart(jeu, m.Target, func(depart ogame.CelestialID) error {
 		ships := t.flotte(m.Defense, m.PvP)
-		flotte, err := jeu.SendOrionMission(depart, m, ships, t.autorisationDepart(jeu, depart, m.PvP, m.Defense, m.Resources, ships))
+		autorise := t.autorisationDepart(jeu, depart, m.PvP, m.Defense, m.Resources, ships)
+		if s.Depart == 0 { // Un relais a déjà une planète de départ enregistrée.
+			autorise = t.nouveauDepart(autorise)
+		}
+		flotte, err := jeu.SendOrionMission(depart, m, ships, autorise)
 		if err != nil {
 			if (s.Depart != 0 || m.Defense) && errors.Is(err, wrapper.ErrOrionDispatchUnconfirmed) {
 				if m.Defense {

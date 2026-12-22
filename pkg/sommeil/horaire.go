@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"math/rand"
+	"sort"
 	"time"
 
 	"github.com/alaingilbert/ogame/pkg/semaine"
@@ -99,6 +100,27 @@ func (h Horaire) fenetres(t time.Time, jours int) []fenetre {
 func (h Horaire) Dort(t time.Time) bool {
 	for _, f := range h.fenetres(t, 1) {
 		if !t.Before(f.debut) && t.Before(f.fin) {
+			return false
+		}
+	}
+	return true
+}
+
+// Repérer la première interruption d’éveil, même brève, en réunissant
+// les plages contiguës ou décalées par les variations du planning.
+func (h Horaire) sommeilDans(now time.Time, delai time.Duration) bool {
+	plages := h.fenetres(now, int(delai/(24*time.Hour))+2)
+	sort.Slice(plages, func(i, j int) bool { return plages[i].debut.Before(plages[j].debut) })
+	fin := now
+	limite := now.Add(delai)
+	for _, p := range plages {
+		if p.debut.After(fin) {
+			break
+		}
+		if p.fin.After(fin) {
+			fin = p.fin
+		}
+		if fin.After(limite) {
 			return false
 		}
 	}
