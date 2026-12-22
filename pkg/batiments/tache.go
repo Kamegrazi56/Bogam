@@ -140,9 +140,9 @@ func (t *Tache) Controler() { t.controlerPassage(false) }
 
 func (t *Tache) controlerPassage(force bool) {
 	var prochaine time.Time
-	defer t.Suivi.Fin(&prochaine)
 	t.tourMu.Lock()
 	defer t.tourMu.Unlock()
+	defer t.Suivi.Fin(&prochaine)
 	if !t.param.Actif(Section) {
 		t.dire("Tâche éteinte.")
 		t.etaitActif = false
@@ -184,6 +184,20 @@ func (t *Tache) controlerPassage(force bool) {
 	t.dire("Active.")
 	maxP := LireMaxima(t.param.Entier, false)
 	maxL := LireMaxima(t.param.Entier, true)
+	// Les deux modes peuvent modifier plusieurs échéances pendant le tour.
+	// Une livraison remplace le contrôle local jusqu'à son arrivée.
+	defer func() {
+		for _, c := range cibles {
+			if exclus[c.cle()] {
+				continue
+			}
+			date := t.prochaine[c.ID]
+			if liv := t.livraisons[c.ID]; liv != nil {
+				date = liv.Arrivee.Add(margeArrivee)
+			}
+			passage.Retenir(&prochaine, date)
+		}
+	}()
 	if t.param.Booleen(Section, CleEchangeRessources) {
 		t.controlerAvecEchange(force, jeu, cibles, exclus, maxP, maxL)
 		return
@@ -217,7 +231,6 @@ func (t *Tache) controlerPassage(force bool) {
 			continue
 		}
 		if now := t.local(); !force && now.Before(t.prochaine[c.ID]) {
-			passage.Retenir(&prochaine, t.prochaine[c.ID])
 			continue
 		}
 		if t.dort() || !t.param.Actif(Section) {
@@ -235,7 +248,6 @@ func (t *Tache) controlerPassage(force bool) {
 		attente, msg := t.passe(jeu, c, max)
 		t.direCible(c, msg)
 		t.prochaine[c.ID] = t.local().Add(attente)
-		passage.Retenir(&prochaine, t.prochaine[c.ID])
 	}
 }
 

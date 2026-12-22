@@ -559,3 +559,57 @@ func TestEscaleBatiments(t *testing.T) {
 		}
 	}
 }
+
+func TestHorairesConstruction(t *testing.T) {
+	for _, echange := range []bool{false, true} {
+		_, _, _, tache, now := setupDeuxPlanetes(echange)
+		*now = time.Now()
+		tache.Controler()
+		h := tache.Suivi.Horaires()
+		if h.EnCours || h.Dernier == nil || h.Prochain == nil || !h.Prochain.Equal(tache.prochaine[1]) {
+			t.Fatalf("échange=%v : horaires après contrôle %+v", echange, h)
+		}
+		tache.Controler()
+		suivant := tache.Suivi.Horaires()
+		if suivant.Dernier == nil || !suivant.Dernier.Equal(*h.Dernier) || suivant.Prochain == nil || !suivant.Prochain.Equal(*h.Prochain) {
+			t.Fatalf("échange=%v : horaires modifiés sans contrôle %+v", echange, suivant)
+		}
+	}
+}
+
+func TestHorairesConstructionLivraison(t *testing.T) {
+	_, j, _, tache, now := setupDeuxPlanetes(true)
+	*now = time.Now()
+	tache.Controler()
+	liv := tache.livraisons[2]
+	if liv == nil {
+		t.Fatal("livraison attendue")
+	}
+	tache.prochaine[1] = now.Add(2 * time.Hour)
+	tache.Controler()
+	h := tache.Suivi.Horaires()
+	if h.Prochain == nil || !h.Prochain.Equal(liv.Arrivee.Add(margeArrivee)) {
+		t.Fatalf("contrôle à l’arrivée attendu, obtenu %+v", h)
+	}
+
+	j.livrer()
+	*now = *h.Prochain
+	debut := time.Now()
+	tache.Controler()
+	apres := tache.Suivi.Horaires()
+	if apres.Dernier == nil || apres.Dernier.Before(debut) || apres.Prochain == nil || !apres.Prochain.Equal(tache.prochaine[2]) {
+		t.Fatalf("horaires après livraison %+v", apres)
+	}
+}
+
+func TestHorairesConstructionLune(t *testing.T) {
+	_, j, _, tache, now := setupDeuxPlanetes(true)
+	*now = time.Now()
+	j.cibles = []Cible{luneCible(3, 1, "Lune")}
+	j.etats[3] = Etat{Niveaux: map[ogame.ID]int64{}}
+	tache.Controler()
+	h := tache.Suivi.Horaires()
+	if h.Dernier == nil || h.Prochain == nil || !h.Prochain.Equal(tache.prochaine[3]) {
+		t.Fatalf("horaires de la lune %+v", h)
+	}
+}

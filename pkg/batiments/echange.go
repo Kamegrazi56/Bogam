@@ -124,6 +124,7 @@ func (t *Tache) controlerAvecEchange(force bool, jeu Jeu, cibles []Cible, exclus
 				t.pause(pauseCibles)
 			}
 			premier = false
+			t.Suivi.Debut()
 			attente, msg := t.passe(jeu, c, maxL)
 			t.direCible(c, msg)
 			t.prochaine[c.ID] = t.local().Add(attente)
@@ -147,6 +148,7 @@ func (t *Tache) controlerAvecEchange(force bool, jeu Jeu, cibles []Cible, exclus
 				t.pause(pauseCibles)
 			}
 			premier = false
+			t.Suivi.Debut()
 			attente, msg := t.passe(jeu, p, maxP)
 			t.direCible(p, msg)
 			t.prochaine[p.ID] = t.local().Add(attente)
@@ -178,6 +180,7 @@ func (t *Tache) controlerAvecEchange(force bool, jeu Jeu, cibles []Cible, exclus
 			t.pause(pauseCibles)
 		}
 		premier = false
+		t.Suivi.Debut()
 		e, err := jeu.Etat(p)
 		if err != nil {
 			t.erreur("etat"+p.String(), fmt.Sprintf("Bâtiments : %s illisible (%v).", p, err))
@@ -574,6 +577,7 @@ func (t *Tache) traiterLivraisons(jeu Jeu, jt JeuTransport, planeteParID map[oga
 		if t.dort() || !t.param.Actif(Section) {
 			return
 		}
+		t.Suivi.Debut()
 		nAtt, err := jt.Attaques()
 		if err != nil {
 			t.erreur("attaques", "Bâtiments : liste des événements illisible ("+err.Error()+").")
