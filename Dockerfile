@@ -11,6 +11,7 @@ RUN CGO_ENABLED=0 go build -o /out/ogamed ./cmd/ogamed \
 # Étape 2 : image légère avec seulement le programme, les certificats, Chromium et les pilotes de dessin Mesa (carte Intel).
 FROM public.ecr.aws/docker/library/debian:bookworm-slim
 LABEL org.opencontainers.image.source="https://github.com/Kamegrazi56/Bogam"
+LABEL grazi.icon="/logo.png"
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates chromium fonts-liberation \
         libegl1 libegl-mesa0 libgl1-mesa-dri mesa-vulkan-drivers libvulkan1 \

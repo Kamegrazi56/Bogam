@@ -1,6 +1,7 @@
 # <img src="./bogam.png" width="48" height="48" alt=""> Bogam
 
 Le [logo Escadre](./bogam.png) est fourni dans l’image Docker sous `/usr/local/share/bogam/bogam.png` (PNG transparent, 512 × 512 pixels).
+Le logo est accessible sans connexion sur `/logo.png` (port interne `1020`), chemin indiqué par le label Docker `grazi.icon`.
 
 Bogam est le service d'automatisation OGame du projet. Il est basé sur
 [ogame.mod](https://github.com/ronnie32/ogame.mod) (version `v13-fix.4`, commit

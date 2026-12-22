@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	bogam "github.com/alaingilbert/ogame"
 	"github.com/alaingilbert/ogame/pkg/compte"
 	"github.com/alaingilbert/ogame/pkg/device"
 	"github.com/alaingilbert/ogame/pkg/wrapper"
@@ -352,6 +353,7 @@ func start(ctx context.Context, c *cli.Command) error {
 	}
 	var manualModeTimeout map[string]*time.Timer = map[string]*time.Timer{}
 	var botMap map[string]wrapper.Prioritizable = map[string]wrapper.Prioritizable{}
+	e.Use(bogam.LogoPublic)
 	e.Use(comptes.Middleware())
 	e.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(ctx echo.Context) error {

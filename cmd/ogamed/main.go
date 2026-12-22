@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/subtle"
+	bogam "github.com/alaingilbert/ogame"
 	"github.com/alaingilbert/ogame/pkg/banque"
 	"github.com/alaingilbert/ogame/pkg/batiments"
 	"github.com/alaingilbert/ogame/pkg/cargos"
@@ -302,6 +303,7 @@ func start(ctx context.Context, c *cli.Command) error {
 	if corsEnabled {
 		e.Use(middleware.CORS())
 	}
+	e.Use(bogam.LogoPublic)
 	e.Use(comptes.Middleware())
 	e.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(ctx echo.Context) error {
