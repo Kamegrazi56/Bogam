@@ -26,10 +26,10 @@ func TestPresentationCouvreTout(t *testing.T) {
 			continue
 		}
 		if r.Consequences == "" {
-			t.Errorf("tâche %q : encart « à savoir » vide", s.Cle)
+			t.Errorf("tâche %q : détails absents", s.Cle)
 		}
-		if r.Intro == "" || r.Risque == "" {
-			t.Errorf("tâche %q : phrase d'introduction ou risque visible vide", s.Cle)
+		if r.Intro == "" {
+			t.Errorf("tâche %q : introduction absente", s.Cle)
 		}
 		rangé := map[string]int{}
 		for _, g := range r.Groupes {
@@ -107,6 +107,25 @@ func TestPageContientPresentation(t *testing.T) {
 	for cle := range correspondanceIcones {
 		if !strings.Contains(icones[cle], `width="24" height="24"`) {
 			t.Errorf("icône %q manquante ou mauvaise taille : %q", cle, icones[cle])
+		}
+	}
+}
+
+func TestAvertissementsReglages(t *testing.T) {
+	for cle, r := range presentationPage().Rubriques {
+		switch cle {
+		case "slots", "sommeil", "ferraillage":
+			if r.Risque == "" {
+				t.Errorf("%s : avertissement absent", cle)
+			}
+		case "expeditions":
+			if r.Risque != "Pertes de vaisseaux possibles." {
+				t.Errorf("expéditions : avertissement inattendu %q", r.Risque)
+			}
+		default:
+			if r.Risque != "" {
+				t.Errorf("%s : encadré inattendu %q", cle, r.Risque)
+			}
 		}
 	}
 }

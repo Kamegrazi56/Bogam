@@ -27,7 +27,7 @@ type groupe struct {
 
 type rubrique struct {
 	Intro        string   `json:"intro"`        // une phrase qui dit à quoi sert la tâche
-	Risque       string   `json:"risque"`       // risque essentiel, toujours visible
+	Risque       string   `json:"risque"`       // avertissement visible, facultatif
 	Consequences string   `json:"consequences"` // détail des risques et conditions (ouvert à la demande)
 	Groupes      []groupe `json:"groupes"`
 }
@@ -66,7 +66,6 @@ func presentationPage() presentation {
 			},
 			"batiments": {
 				Intro:        "Choisissez jusqu'à quel niveau construire chaque bâtiment.",
-				Risque:       "Dépense de vraies ressources.",
 				Consequences: "Dépense de vraies ressources. Un bâtiment réglé à 0 n'est pas construit. Si l'échange de ressources entre planètes est allumé, des grands transporteurs livrent ce qui manque entre planètes (carburant consommé, jamais les lunes).",
 				Groupes: []groupe{
 					{Titre: "Échange de ressources entre planètes", Note: "Éteint par défaut : chaque planète attend ses propres ressources. Allumé : des grands transporteurs complètent ce qui manque depuis vos autres planètes (jamais les lunes), en coordination avec l'onglet Construire et la tâche Recherches.", Cles: []string{"echange_ressources"}},
@@ -79,7 +78,6 @@ func presentationPage() presentation {
 			},
 			"centre_controle": {
 				Intro:        "Choisissez le niveau maximum de chaque bâtiment du centre.",
-				Risque:       "Dépense de vraies ressources.",
 				Consequences: "Dépense de vraies ressources. Un bâtiment réglé à 0 n'est pas développé. Chaque planète développe ses propres bâtiments.",
 				Groupes: []groupe{
 					{Titre: "Niveaux maximum", Cles: []string{"collecte", "lithium", "recyclage_metal", "cristaux", "analyse", "reservoir_deuterium", "catalyseur"}},
@@ -88,7 +86,6 @@ func presentationPage() presentation {
 			},
 			"orion": {
 				Intro:        "Choisissez les missions par secteur. Seules les livraisons JcE peuvent partir automatiquement. Les autres choix sont enregistrés sans envoi de flotte.",
-				Risque:       "Dépense du lithium et du carburant.",
 				Consequences: "Bogam prévoit un relais si une flotte manuelle repart trop tôt. Les gains sont récupérés après la dernière vague. Le jeu les livre ensuite sur la planète de départ. Le bot n’achète pas d’antimatière.",
 				Groupes: []groupe{
 					{Titre: "Départ", Cles: []string{"origine"}},
@@ -98,7 +95,6 @@ func presentationPage() presentation {
 			},
 			"recherches": {
 				Intro:        "Choisissez jusqu'à quel niveau lancer chaque recherche.",
-				Risque:       "Dépense de vraies ressources.",
 				Consequences: "Dépense de vraies ressources. Une recherche réglée à 0 n'est pas lancée. Si l'échange de ressources entre planètes est allumé, des grands transporteurs livrent ce qui manque depuis vos autres planètes (carburant consommé, jamais les lunes).",
 				Groupes: []groupe{
 					{Titre: "Échange de ressources entre planètes", Note: "Éteint par défaut : la planète de recherche attend ses propres ressources. Allumé : des grands transporteurs complètent ce qui manque depuis vos autres planètes (jamais les lunes), en coordination avec l'onglet Construire et la tâche Bâtiments.", Cles: []string{"echange_ressources"}},
@@ -112,7 +108,6 @@ func presentationPage() presentation {
 			},
 			"formes_de_vie": {
 				Intro:        "Les vignettes montrent les quatre variantes de chaque emplacement. Pour les recherches, le niveau s'applique à la technologie choisie dans le jeu sur chaque planète.",
-				Risque:       "Dépense de vraies ressources.",
 				Consequences: "Dépense de vraies ressources. Un niveau réglé à 0 ne lance ni bâtiment ni recherche.",
 				Groupes: []groupe{
 					{Titre: "Bâtiments 1 à 5", Cles: []string{"base_population", "base_nourriture", "base_techno", "batiment_t2", "batiment_t3"}},
@@ -125,7 +120,7 @@ func presentationPage() presentation {
 			},
 			"expeditions": {
 				Intro:        "Choisissez les départs et la composition des flottes.",
-				Risque:       "Carburant consommé · pertes de vaisseaux possibles.",
+				Risque:       "Pertes de vaisseaux possibles.",
 				Consequences: "Choisissez au moins un départ. Les envois suivent les heures d’éveil et, si activé, le planning des expéditions.",
 				Groupes: []groupe{
 					{Titre: "Départs", Note: "Destination par défaut : position 16 du système de départ.", Cles: []string{"origines", "ordre_aleatoire"}},
@@ -137,7 +132,6 @@ func presentationPage() presentation {
 			},
 			"cargos": {
 				Intro:        "Fixez un objectif de construction et une destination.",
-				Risque:       "Construction et vols consomment des ressources.",
 				Consequences: "Objectif à 0 = aucune construction. Choisissez une cible fixe ou le suivi de la banque pour envoyer des ressources. Respecte le sommeil.",
 				Groupes: []groupe{
 					{Titre: "Construction des cargos", Cles: []string{"grands_cargos", "cargos_a_garder", "cargos_par_passage", "limiter_capacite", "sans_lunes_construction"}},
@@ -150,7 +144,6 @@ func presentationPage() presentation {
 			},
 			"vaisseaux": {
 				Intro:        "Réglez un objectif par type de vaisseau.",
-				Risque:       "Les transferts et constructions consomment des ressources.",
 				Consequences: "Le total inclut les vaisseaux à quai, en vol et en construction. Selon vos options, le robot transfère les surplus puis construit les manquants. Case vide = type ignoré. 0 = surplus transférable. Planètes uniquement.",
 				Groupes: []groupe{
 					{Titre: "Objectifs communs", Note: "Activez « Toutes les planètes » pour appliquer ces objectifs aux planètes incluses.", Cles: []string{"toutes_planetes", "cible_202", "cible_203", "cible_208", "cible_209", "cible_210", "cible_212", "cible_217", "cible_219", "cible_204", "cible_205", "cible_206", "cible_207", "cible_211", "cible_213", "cible_214", "cible_215", "cible_218"}},
@@ -161,7 +154,6 @@ func presentationPage() presentation {
 			},
 			"import_export": {
 				Intro:        "Bogam achète l’offre du jour et récupère l’objet dans votre inventaire.",
-				Risque:       "Le paiement consomme du métal, du cristal ou du deutérium sur un ou plusieurs astres.",
 				Consequences: "Une tentative de paiement par jour du serveur, hors pause et sommeil. Aucun point d’honneur dépensé. En cas de doute après paiement, vérifiez le marchand et le journal avant toute intervention manuelle.",
 				Groupes:      []groupe{{Titre: "Budget quotidien", Cles: []string{"prix_max"}}},
 			},
@@ -177,7 +169,6 @@ func presentationPage() presentation {
 			},
 			"debris": {
 				Intro:        "Choisissez les champs à récolter et les seuils.",
-				Risque:       "Carburant consommé pour chaque vol.",
 				Consequences: "Recycleurs pour les débris de planète, éclaireurs pour l’espace profond. Utilise les vaisseaux disponibles. Respecte le sommeil.",
 				Groupes: []groupe{
 					{Titre: "Champs à récolter", Cles: []string{"champs_propres", "espace_profond"}},
@@ -187,7 +178,6 @@ func presentationPage() presentation {
 			},
 			"farm": {
 				Intro:        "Réglez la portée et la flotte à envoyer.",
-				Risque:       "Vaisseaux et carburant engagés.",
 				Consequences: "Choisissez un départ et une portée. Le robot utilise les sondes et les cargos disponibles sur la planète de départ.",
 				Groupes: []groupe{
 					{Titre: "Départ et portée", Cles: []string{"origine", "portee", "exclure"}},
@@ -199,7 +189,6 @@ func presentationPage() presentation {
 			},
 			"banque": {
 				Intro:        "Choisissez les lunes du trajet, les vaisseaux de la banque et les heures où elle peut être à quai.",
-				Risque:       "Vrais vaisseaux et ressources envoyés, carburant consommé.",
 				Consequences: "La flotte cochée est envoyée en mission Stationner d'une lune à une autre, avec toutes les ressources de la lune, à chaque fois qu'elle se pose sur une lune du trajet (elle attend d'abord les rapatriements de cargos en route vers cette lune). Le vol est choisi pour arriver dans une heure autorisée du planning. Cela consomme du carburant. Rien ne part tant que deux lunes, un type de vaisseau et une heure du planning ne sont pas choisis. Les types non cochés ne bougent jamais. La commande /pause arrête la banque ; le sommeil l'arrête seulement si « Continuer pendant le sommeil » est éteint. Le rapatriement (éteint par défaut) envoie, depuis les planètes qui dépassent un des seuils, des grands transporteurs chargés de ressources vers la planète liée à la lune d'arrivée de la banque, puis de cette planète vers la lune juste avant la pose : dépense du carburant et engage de vrais vaisseaux ; la banque attend déjà les transports en route vers sa lune.",
 				Groupes: []groupe{
 					{Titre: "Reconnaissance des vols manuels", Note: "Une fois l’empreinte enregistrée, Bogam recherche automatiquement votre banque. Pendant la recherche, il programme un contrôle après 30 à 90 secondes et vérifie toutes les 15 secondes si ce délai est écoulé. Comptez environ deux minutes pour repérer un départ manuel. Une fois la banque repérée, le prochain contrôle est prévu quelques secondes après son arrivée, avec une attente maximale de 15 minutes. Pour consulter la liste immédiatement, cliquez sur « Lister les flottes en vol ».", Cles: []string{"vol_designe", "empreinte_vaisseau", "empreinte_quantite", "empreinte_minimum"}},
@@ -213,13 +202,11 @@ func presentationPage() presentation {
 			},
 			defenses.Section: {
 				Intro:        "Choisissez les défenses à maintenir sur chaque planète et sur chaque lune.",
-				Risque:       "Dépense les ressources disponibles sur place.",
 				Consequences: "Les objectifs restent enregistrés après redémarrage. Le robot reconstruit les pertes, compte la file de production, respecte les prérequis, le sommeil et la pause. 0 = aucune construction pour ce type. Les boucliers sont limités à un exemplaire ; les missiles sont réservés aux planètes et à la capacité du silo.",
 				Groupes:      groupesDefenses(),
 			},
 			"defense": {
 				Intro:        "Choisissez la surveillance des attaques et le repli de la flotte.",
-				Risque:       "Un repli dépense du carburant.",
 				Consequences: "Surveille les attaques et écrit une alerte dans le journal. Si un repli est choisi, la flotte y part : dépense du carburant. Rien ne part tant que la destination de repli n'est pas choisie.",
 				Groupes: []groupe{
 					{Titre: "Surveillance et alerte", Cles: []string{"ignorer_sondes", "liste_blanche", "alarme"}},
@@ -229,7 +216,6 @@ func presentationPage() presentation {
 			},
 			"colonisation": {
 				Intro:        "Choisissez le départ et les zones à coloniser.",
-				Risque:       "Vaisseaux de colonisation engagés.",
 				Consequences: "Dépense de vrais vaisseaux. Rien ne part tant que la planète de départ et les zones ne sont pas choisies.",
 				Groupes: []groupe{
 					{Titre: "Départ et zones", Cles: []string{"origine", "cibles", "position_aleatoire"}},
@@ -240,7 +226,6 @@ func presentationPage() presentation {
 			},
 			"decouverte": {
 				Intro:        "Choisissez la planète de départ des découvertes.",
-				Risque:       "Vraies ressources dépensées.",
 				Consequences: "Dépense de vraies ressources. Rien ne part tant que la planète de départ n'est pas choisie.",
 				Groupes: []groupe{
 					{Titre: "Départ", Cles: []string{"origine"}},

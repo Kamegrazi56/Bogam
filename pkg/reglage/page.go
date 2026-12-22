@@ -1442,7 +1442,7 @@ function panneau(s, d, fam){
   teteTxt.append(el('p', 'ariane', 'Réglages / ' + fam));
   const h = el('h1', '', s.titre); h.id = 'titre_' + s.cle; h.tabIndex = -1;
   const titre = el('div', 'titre-info'); titre.append(h);
-  const explications = [info.intro, s.description].filter(Boolean).join('\n\n');
+  const explications = [info.intro, s.description, info.risque ? '' : info.consequences].filter(Boolean).join('\n\n');
   if (explications) titre.append(infobulle(explications, 'explication_' + s.cle, s.titre));
   teteTxt.append(titre);
   const teteTitre = el('div', 'tete-titre');
@@ -1467,13 +1467,12 @@ function panneau(s, d, fam){
   lab.append(sw);
   carteAct.append(g, lab); p.append(carteAct);
   if (!s.disponible) p.append(el('div', 'carte bientot', "Pas encore disponible : l'interrupteur est enregistré, mais le robot n'exécute pas encore cette tâche."));
-  // risque essentiel toujours visible ; détails à la demande
   const gr = groupesDe(s);
-  if (info.risque || info.consequences) {
+  if (info.risque) {
     const a = el('div', 'avertir'), l = el('div', 'avertir-ligne'); a.setAttribute('role', 'note');
     const t = el('span', 'avertir-tete');
     if (ICONES._alerte) { const ic = el('span'); ic.innerHTML = ICONES._alerte; t.append(ic.firstChild); }
-    t.append(document.createTextNode(info.risque || info.consequences));
+    t.append(document.createTextNode(info.risque));
     l.append(t);
     if (info.consequences) {
       l.append(infobulle(info.consequences, 'risque_' + s.cle, s.titre)); a.append(l);
