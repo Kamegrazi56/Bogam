@@ -59,16 +59,10 @@ const page = `<!doctype html>
  .interrupteur input::after{content:"";position:absolute;top:2px;left:2px;width:22px;height:22px;border-radius:50%;background:var(--texte);transition:left .18s ease-out,background-color .18s ease-out;box-shadow:0 1px 3px rgba(0,0,0,.4)}
  .interrupteur input:checked{background:var(--vert);border-color:var(--vert)}
  .interrupteur input:checked::after{left:26px;background:var(--fond)}
- .avertir{background:var(--ambre-fond);border:1px solid var(--ambre-bord);border-radius:var(--rayon);padding:var(--sp-2) var(--sp-5);margin-bottom:var(--sp-4);color:var(--ambre)}
- .avertir-ligne{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2) var(--sp-4);flex-wrap:wrap}
- .avertir-tete{display:inline-flex;align-items:center;gap:var(--sp-2);padding:var(--sp-2) 0;font-size:var(--t-corps);font-weight:500;max-width:65ch}
- .avertir-tete svg{width:20px;height:20px;flex:none;color:var(--ambre)}
- .avertir p{margin:0 0 var(--sp-3);color:var(--texte);font-size:var(--t-corps);max-width:65ch;text-wrap:pretty}
  button.lien{min-height:44px;padding:var(--sp-2) var(--sp-1);border:0;background:none;color:var(--clair);font-family:var(--police);font-size:var(--t-meta);font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:var(--sp-2);text-align:left}
  button.lien:hover{text-decoration:underline;background:none;border-color:transparent}
  button.lien::after{content:"";width:7px;height:7px;margin-top:-3px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);transition:transform .2s ease-out}
  button.lien[aria-expanded=true]::after{transform:rotate(-135deg);margin-top:3px}
- .avertir button.lien{color:var(--ambre)}
  .lab-ligne{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-1) var(--sp-3);flex-wrap:wrap}
  .champ>.lab-ligne label,.champ>.lab-ligne .lab-titre{margin:0}
  .champ-illustre,.champ-compact{display:grid;grid-template-columns:minmax(0,1fr) 4.5rem;align-items:center;gap:var(--sp-1) var(--sp-2);padding:var(--sp-2);border:1px solid var(--bord);border-radius:var(--rayon-s);background:var(--creux)}
@@ -1445,7 +1439,6 @@ function valeursAPI(v){
 function panneauSlots(p, s, valeurs, info){
   p.append(el('p','note','Le plafond limite les vols simultanés, retours compris. La réserve indique combien de places cette fonction laisse libres sur le compte.'));
   p.append(el('p','note','Les attaques et découvertes exigent au moins 1 place. Pour Orion, 0 suspend les départs. Ailleurs, 0 retire le plafond.'));
-  p.append(el('div','avertir',info.risque));
   const table = el('div','carte'), tete = el('div','slots-ligne slots-entete');
   tete.append(el('span','','Fonction'),el('span','','Plafond'),el('span','','À laisser libres'));
   table.append(tete);
@@ -1478,7 +1471,7 @@ function panneau(s, d, fam){
   teteTxt.append(el('p', 'ariane', 'Réglages / ' + fam));
   const h = el('h1', '', s.titre); h.id = 'titre_' + s.cle; h.tabIndex = -1;
   const titre = el('div', 'titre-info'); titre.append(h);
-  const explications = [info.intro, s.description, info.risque ? '' : info.consequences].filter(Boolean).join('\n\n');
+  const explications = [info.intro, s.description, s.cle === 'slots' ? '' : info.consequences].filter(Boolean).join('\n\n');
   if (explications) titre.append(infobulle(explications, 'explication_' + s.cle, s.titre));
   teteTxt.append(titre);
   const teteTitre = el('div', 'tete-titre');
@@ -1504,17 +1497,6 @@ function panneau(s, d, fam){
   carteAct.append(g, lab); p.append(carteAct);
   if (!s.disponible) p.append(el('div', 'carte bientot', "Pas encore disponible : l'interrupteur est enregistré, mais le robot n'exécute pas encore cette tâche."));
   const gr = groupesDe(s);
-  if (info.risque) {
-    const a = el('div', 'avertir'), l = el('div', 'avertir-ligne'); a.setAttribute('role', 'note');
-    const t = el('span', 'avertir-tete');
-    if (ICONES._alerte) { const ic = el('span'); ic.innerHTML = ICONES._alerte; t.append(ic.firstChild); }
-    t.append(document.createTextNode(info.risque));
-    l.append(t);
-    if (info.consequences) {
-      l.append(infobulle(info.consequences, 'risque_' + s.cle, s.titre)); a.append(l);
-    } else a.append(l);
-    p.append(a);
-  }
   // le scan des planètes se place ici quand la rubrique choisit des planètes (voir placerScan)
   if (s.champs.some(c => c.position && c.position !== 'grille_semaine')) { const z = el('div'); z.id = 'scanp_' + s.cle; p.append(z); }
   gr.groupes.forEach((G, n) => {

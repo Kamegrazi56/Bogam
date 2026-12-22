@@ -27,7 +27,6 @@ type groupe struct {
 
 type rubrique struct {
 	Intro        string   `json:"intro"`        // une phrase qui dit à quoi sert la tâche
-	Risque       string   `json:"risque"`       // avertissement visible, facultatif
 	Consequences string   `json:"consequences"` // détail des risques et conditions (ouvert à la demande)
 	Groupes      []groupe `json:"groupes"`
 }
@@ -50,13 +49,11 @@ func presentationPage() presentation {
 		Rubriques: map[string]rubrique{
 			"slots": {
 				Intro:        "Chaque ligne limite les départs d’une fonction.",
-				Risque:       "Une limite de repli peut laisser une flotte à quai en cas d’attaque.",
 				Consequences: "Les vols en cours continuent. Pour les transports et les replis, seuls les vols lancés par Bogam après la mise à jour sont identifiables.",
 				Groupes:      []groupe{{Titre: "Vols simultanés", Cles: []string{"expeditions", "espionnage", "debris", "colonisation", "cargos", "vaisseaux", "banque", "rapatriement", "defense", "construire", "batiments", "recherches", "orion"}}},
 			},
 			"sommeil": {
 				Intro:        "Choisissez les heures où le robot est éveillé.",
-				Risque:       "Hors des heures d'éveil, le robot ne fait rien.",
 				Consequences: "Le robot n'agit que pendant les heures d'éveil de la grille de la semaine (heure du serveur de jeu) ; le reste du temps, il ne fait rien. Un jour sans plage : il dort toute la journée.",
 				Groupes: []groupe{
 					{Titre: "Heures d'éveil de la semaine", Note: "Les cases allumées sont les heures d'éveil ; le robot dort le reste du temps.", Cles: []string{"semaine"}},
@@ -120,7 +117,6 @@ func presentationPage() presentation {
 			},
 			"expeditions": {
 				Intro:        "Choisissez les départs et la composition des flottes.",
-				Risque:       "Pertes de vaisseaux possibles.",
 				Consequences: "Choisissez au moins un départ. Les envois suivent les heures d’éveil et, si activé, le planning des expéditions.",
 				Groupes: []groupe{
 					{Titre: "Départs", Note: "Destination par défaut : position 16 du système de départ.", Cles: []string{"origines", "ordre_aleatoire"}},
@@ -159,7 +155,6 @@ func presentationPage() presentation {
 			},
 			"ferraillage": {
 				Intro:        "Indiquez combien de vaisseaux garder par type.",
-				Risque:       "Le ferraillage est définitif.",
 				Consequences: "Le ferraillage rend une partie du coût. Choisissez les planètes et les quantités à garder. Case vide = type ignoré. 0 = ferrailler tout ce type. Les lunes et les défenses sont exclues.",
 				Groupes: []groupe{
 					{Titre: "Objectifs communs", Note: "Activez « Toutes les planètes » pour garder les mêmes quantités partout.", Cles: []string{"toutes_planetes", "garder_202", "garder_203", "garder_208", "garder_209", "garder_210", "garder_212", "garder_217", "garder_219", "garder_204", "garder_205", "garder_206", "garder_207", "garder_211", "garder_213", "garder_214", "garder_215", "garder_218"}},
@@ -264,7 +259,6 @@ var correspondanceIcones = map[string]string{
 	defenses.Section:  "reg-defense",
 	"colonisation":    "reg-colonisation",
 	"decouverte":      "reg-decouverte",
-	"_alerte":         "ui-alerte",
 }
 
 func construirePage() []byte {

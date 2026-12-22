@@ -111,21 +111,16 @@ func TestPageContientPresentation(t *testing.T) {
 	}
 }
 
-func TestAvertissementsReglages(t *testing.T) {
-	for cle, r := range presentationPage().Rubriques {
-		switch cle {
-		case "slots", "sommeil", "ferraillage":
-			if r.Risque == "" {
-				t.Errorf("%s : avertissement absent", cle)
-			}
-		case "expeditions":
-			if r.Risque != "Pertes de vaisseaux possibles." {
-				t.Errorf("expéditions : avertissement inattendu %q", r.Risque)
-			}
-		default:
-			if r.Risque != "" {
-				t.Errorf("%s : encadré inattendu %q", cle, r.Risque)
-			}
+func TestReglagesSansBandeauxJaunes(t *testing.T) {
+	for _, texte := range []string{
+		"Hors des heures d'éveil, le robot ne fait rien.",
+		"Une limite de repli peut laisser une flotte à quai en cas d’attaque.",
+		"Pertes de vaisseaux possibles.",
+		"Le ferraillage est définitif.",
+		".avertir",
+	} {
+		if strings.Contains(string(pageHTML), texte) {
+			t.Errorf("bandeau encore présent dans la page : %q", texte)
 		}
 	}
 }
