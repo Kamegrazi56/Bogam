@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -45,8 +46,9 @@ type Champ struct {
 	Aide    string `json:"aide,omitempty"`
 	Type    Type   `json:"type"`
 	Defaut  any    `json:"defaut"`
-	Min     *int   `json:"min,omitempty"`     // entier : valeur minimale
-	Max     *int   `json:"max,omitempty"`     // entier : valeur maximale
+	Min     *int   `json:"min,omitempty"` // entier : valeur minimale
+	Max     *int   `json:"max,omitempty"` // entier : valeur maximale
+	Choix   []int  `json:"choix,omitempty"`
 	LongMax int    `json:"longMax,omitempty"` // texte : longueur maximale (500 par défaut)
 	// Position : le champ texte attend une position de planète (ou de lune). La page propose alors
 	// de choisir dans le résultat du scan des planètes (voir pkg/scanplanetes) ; la saisie à la main
@@ -191,6 +193,9 @@ func (c *Champ) convertir(v any) (any, error) {
 			return nil, fmt.Errorf("« %s » : nombre entier attendu", c.Libelle)
 		}
 		n := int(f)
+		if len(c.Choix) > 0 && !slices.Contains(c.Choix, n) {
+			return nil, fmt.Errorf("« %s » : choix possibles %v", c.Libelle, c.Choix)
+		}
 		if c.Min != nil && n < *c.Min {
 			if c.Duree != "" {
 				return nil, fmt.Errorf("« %s » : au moins %s", c.Libelle, formaterDuree(*c.Min, c.Duree))

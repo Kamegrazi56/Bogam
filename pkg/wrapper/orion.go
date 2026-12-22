@@ -154,8 +154,8 @@ func (q orionScanQuote) verify(limit int64) error {
 	return nil
 }
 
-// ScanOrion uses the game’s default scanner parameters and checks the live lithium balance.
-func (b *OGame) ScanOrion(celestialID ogame.CelestialID, reserve func() int64) error {
+// ScanOrion reads the current maximum level for each scan and checks the live lithium balance.
+func (b *OGame) ScanOrion(celestialID ogame.CelestialID, scanRange int, reserve func() int64) error {
 	p := b.withPriority(taskRunner.Normal)
 	p.begin("ScanOrion")
 	defer p.done()
@@ -163,7 +163,7 @@ func (b *OGame) ScanOrion(celestialID ogame.CelestialID, reserve func() int64) e
 	if err != nil {
 		return err
 	}
-	levelText, rangeText, err := orionScanDefaults(body)
+	levelText, rangeText, err := orionScanParams(body, scanRange)
 	if err != nil {
 		return err
 	}
@@ -188,20 +188,20 @@ func (b *OGame) ScanOrion(celestialID ogame.CelestialID, reserve func() int64) e
 	})
 }
 
-func orionScanDefaults(body []byte) (string, string, error) {
+func orionScanParams(body []byte, scanRange int) (string, string, error) {
 	doc, err := goquery.NewDocumentFromReader(bytes.NewReader(body))
 	if err != nil {
 		return "", "", err
 	}
-	scanner := doc.Find("#scanner")
-	level := scanner.Find("#anomalyLevelInput").AttrOr("value", "")
-	scanRange := scanner.Find(".scannerRangeSelected").AttrOr("data-value", "")
-	r, rangeErr := strconv.ParseInt(scanRange, 10, 64)
-	n, err := strconv.ParseInt(level, 10, 64)
-	if err != nil || n <= 0 || rangeErr != nil || r < 1 {
-		return "", "", errors.New("niveau ou portée du scanner Orion introuvable")
+	if scanRange != 10 && scanRange != 50 && scanRange != 150 {
+		return "", "", errors.New("portée du scanner Orion invalide")
 	}
-	return level, scanRange, nil
+	input := doc.Find("#scanner #anomalyLevelInput")
+	maxLevel, err := strconv.ParseInt(input.AttrOr("data-max", ""), 10, 64)
+	if err != nil || maxLevel <= 0 || input.Length() != 1 {
+		return "", "", errors.New("niveau maximum du scanner Orion introuvable")
+	}
+	return strconv.FormatInt(maxLevel, 10), strconv.Itoa(scanRange), nil
 }
 
 // ActivateOrionDelivery checks that the result still identifies a PvE delivery before activating it.

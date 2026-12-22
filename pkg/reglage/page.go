@@ -618,7 +618,7 @@ function champ(s, c, v, flotte){
   if (c.position === 'cases_lunes' && c.type === 'texte') return lunes(s, c, v);
   const id = idc(s, c), w = el('div', 'champ' + (c.type === 'booleen' ? ' bool' : ''));
   w.id = 'w_' + id;
-  const i = el('input'); i.id = id;
+  const i = el(c.choix ? 'select' : 'input'); i.id = id;
   const lab = el('label', '', c.libelle); lab.htmlFor = id;
   const quantite = flotte || s.cle === 'vaisseaux' || s.cle === 'ferraillage' || s.cle === 'construction_defenses';
   const image = s.cle === 'vaisseaux' ? IMAGES_VAISSEAUX[c.cle.slice('cible_'.length)]
@@ -639,7 +639,8 @@ function champ(s, c, v, flotte){
   i.setAttribute('aria-describedby', (c.aide ? id + '_aide ' : '') + id + '_err');
   if (c.type === 'booleen') { i.type = 'checkbox'; i.checked = !!v; w.append(i, E.ligne); }
   else {
-    if (c.type === 'entier') { i.type = 'number'; i.step = 1; i.inputMode = 'numeric'; if (c.min !== undefined) i.min = c.min; if (c.max !== undefined) i.max = c.max; }
+    if (c.choix) c.choix.forEach(x => i.add(new Option(String(x), String(x))));
+    else if (c.type === 'entier') { i.type = 'number'; i.step = 1; i.inputMode = 'numeric'; if (c.min !== undefined) i.min = c.min; if (c.max !== undefined) i.max = c.max; }
     else if (c.type === 'heure') { i.type = 'time'; i.required = true; }
     else { i.type = 'text'; i.maxLength = c.longMax || 500; if (image && quantite) i.inputMode = 'numeric'; }
     i.value = v; w.append(E.ligne, i);

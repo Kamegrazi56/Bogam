@@ -17,6 +17,9 @@ func (p testParam) Actif(string) bool        { return p.actif }
 func (testParam) Texte(_, _ string) string   { return "6:440:14" }
 func (testParam) Booleen(_, cle string) bool { return cle == "livraisons_jce" }
 func (testParam) Entier(_, cle string) int {
+	if cle == "portee_scan" {
+		return 150
+	}
 	if cle == "orion" {
 		return 1
 	}
@@ -28,6 +31,7 @@ type testPlanete struct{ wrapper.Celestial }
 func (testPlanete) GetID() ogame.CelestialID { return 1 }
 
 type testJeu struct {
+	portee        int
 	erreurEnvoi   error
 	erreurRetrait error
 	retraitID     int64
@@ -53,7 +57,8 @@ func (j *testJeu) GetOrionDeliveries(ogame.CelestialID) ([]wrapper.OrionDelivery
 	return j.livraisons, nil
 }
 
-func (j *testJeu) ScanOrion(_ ogame.CelestialID, reserve func() int64) error {
+func (j *testJeu) ScanOrion(_ ogame.CelestialID, portee int, reserve func() int64) error {
+	j.portee = portee
 	if reserve() < 0 {
 		return nil
 	}
@@ -99,6 +104,7 @@ func TestOrionCycle(t *testing.T) {
 	require.NoError(t, tache.controler())
 	j.missions[0].CanCollect = true
 	require.NoError(t, tache.controler())
+	require.Equal(t, 150, j.portee)
 	require.Equal(t, []string{"scan", "activation", "envoi", "retrait"}, j.actions)
 }
 

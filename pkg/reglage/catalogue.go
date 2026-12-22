@@ -522,6 +522,7 @@ func orion() []Champ {
 		{Cle: "combats_jce", Libelle: "Combats JcE", Type: Booleen, Defaut: false, Aide: "Autorisation mémorisée. Les combats JcE ne sont pas automatisés."},
 		{Cle: "combats_jcj", Libelle: "Combats JcJ", Type: Booleen, Defaut: false, Aide: "Autorisation mémorisée. Les combats JcJ ne sont pas automatisés."},
 		{Cle: "origine", Libelle: "Planètes de départ", Aide: "Bogam choisit la planète cochée la plus proche de la cible qui peut assurer la livraison.", Type: Texte, Defaut: "", LongMax: 1000, Position: PosCasesPlanetes},
+		{Cle: "portee_scan", Libelle: "Portée du scan (systèmes)", Type: Entier, Defaut: 10, Choix: []int{10, 50, 150}, Aide: "Une portée plus grande peut allonger les trajets."},
 		{Cle: "reserve_lithium", Libelle: "Réserve minimale de lithium", Aide: "Quantité à conserver après chaque scan ou retrait. 0 autorise à utiliser tout le solde. Les vols en cours restent suivis.", Type: Entier, Defaut: 0, Min: &zero},
 	}
 }

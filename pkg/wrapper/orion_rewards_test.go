@@ -113,21 +113,27 @@ func TestOrionTrackedRewardHTTP(t *testing.T) {
 }
 
 func TestOrionScanReserveHTTP(t *testing.T) {
-	var scans, activations atomic.Int32
+	var scans, activations, maxLevel atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Query().Get("action") {
 		case "fetchScanner":
-			json.NewEncoder(w).Encode(map[string]any{"content": map[string]string{"orion": `<div id="scanner"><input id="anomalyLevelInput" value="660"><span class="scannerRangeSelected" data-value="10"></span>
+			json.NewEncoder(w).Encode(map[string]any{"content": map[string]string{"orion": fmt.Sprintf(`<div id="scanner"><input id="anomalyLevelInput" value="660" data-max="%d"><span class="scannerRangeSelected" data-value="10"></span>
             <span id="lithiumAmount" data-value="3200.5"></span>
             <div class="scannerResultCard"><div class="scannerResultTitle"><span class="scannerResultName">Cristal</span><span class="scannerResultTypeIcon pve"></span></div>
             <div class="scannerResultRow"><span class="cell">660</span><span class="titleTypeIcon delivery"></span><span title="1.772"><lithium-icon></lithium-icon></span></div>
-            <button class="discoverButton" onclick="scanner.discoverAnomaly(this, 123)"></button></div></div>`}, "newAjaxToken": "2"})
+            <button class="discoverButton" onclick="scanner.discoverAnomaly(this, 123)"></button></div></div>`, maxLevel.Load())}, "newAjaxToken": "2"})
 		case "fetchScanCost":
+			if r.FormValue("anomalyQuantity") != fmt.Sprint(maxLevel.Load()) || r.FormValue("scannerRange") != "50" {
+				t.Error("wrong scan quote parameters")
+			}
 			fmt.Fprint(w, `{"scanCost":1772,"currentLithium":3200.5,"newAjaxToken":"3"}`)
 		case "activateMission":
 			activations.Add(1)
 			fmt.Fprint(w, `{"status":"success"}`)
 		case "performScan":
+			if r.FormValue("anomalyQuantity") != fmt.Sprint(maxLevel.Load()) || r.FormValue("range") != "50" {
+				t.Error("wrong scan parameters")
+			}
 			scans.Add(1)
 			fmt.Fprint(w, `{"status":"success"}`)
 		default:
@@ -136,8 +142,9 @@ func TestOrionScanReserveHTTP(t *testing.T) {
 	}))
 	defer srv.Close()
 	bot := newTestBotForHTTP(t, srv.URL)
+	maxLevel.Store(710)
 	for _, floor := range []int64{1429, -1, 1428} {
-		require.NoError(t, bot.ScanOrion(1, func() int64 { return floor }))
+		require.NoError(t, bot.ScanOrion(1, 50, func() int64 { return floor }))
 		err := bot.ActivateOrionDelivery(1, 123, 1772, func(string) bool { return true }, func() int64 { return floor })
 		if floor != 1428 {
 			require.ErrorIs(t, err, ErrOrionReserve)
@@ -149,6 +156,15 @@ func TestOrionScanReserveHTTP(t *testing.T) {
 		}
 	}
 	require.EqualValues(t, 1, scans.Load())
+
+	// The displayed value stays at 660 while the maximum changes between scans.
+	maxLevel.Store(711)
+	require.NoError(t, bot.ScanOrion(1, 50, func() int64 { return 1428 }))
+	require.EqualValues(t, 2, scans.Load())
+
+	maxLevel.Store(0)
+	require.Error(t, bot.ScanOrion(1, 50, func() int64 { return 1428 }))
+	require.EqualValues(t, 2, scans.Load())
 }
 
 func TestOrionRewardSummary(t *testing.T) {

@@ -112,14 +112,16 @@ func TestOrionRewardCost(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestOrionScanDefaults(t *testing.T) {
-	body := []byte(`<div id="scanner"><input id="anomalyLevelInput" value="535" />
+func TestOrionScanParams(t *testing.T) {
+	body := []byte(`<div id="scanner"><input id="anomalyLevelInput" value="535" data-max="596" />
 	<span class="scannerRangeSelected" data-value="10">10 systèmes</span></div>`)
-	level, scanRange, err := orionScanDefaults(body)
+	level, scanRange, err := orionScanParams(body, 150)
 	require.NoError(t, err)
-	require.Equal(t, "535", level)
-	require.Equal(t, "10", scanRange)
-	_, _, err = orionScanDefaults([]byte(`<div id="scanner"></div>`))
+	require.Equal(t, "596", level)
+	require.Equal(t, "150", scanRange)
+	_, _, err = orionScanParams(body, 20)
+	require.Error(t, err)
+	_, _, err = orionScanParams([]byte(`<div id="scanner"><input id="anomalyLevelInput" value="535"></div>`), 10)
 	require.Error(t, err)
 }
 

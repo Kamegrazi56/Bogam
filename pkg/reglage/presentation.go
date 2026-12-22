@@ -93,7 +93,7 @@ func presentationPage() presentation {
 				Groupes: []groupe{
 					{Titre: "Départ", Cles: []string{"origine"}},
 					{Titre: "Types de missions autorisés", Note: "Seules les livraisons JcE sont automatisées. Les trois autres choix sont mémorisés sans départ de flotte.", Cles: []string{"livraisons_jce", "livraisons_jcj", "combats_jce", "combats_jcj"}},
-					{Titre: "Lithium", Cles: []string{"reserve_lithium"}},
+					{Titre: "Scanner", Note: "Avant chaque scan, Bogam vérifie le niveau maximum disponible et l’utilise si la réserve de lithium le permet.", Cles: []string{"portee_scan", "reserve_lithium"}},
 				},
 			},
 			"recherches": {

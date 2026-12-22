@@ -780,3 +780,25 @@ func TestOrionReserveLithium(t *testing.T) {
 		t.Fatal("réserve non enregistrée", err)
 	}
 }
+
+func TestOrionPorteeScan(t *testing.T) {
+	dir := t.TempDir()
+	r := New(dir)
+	if _, err := r.Charger(); err != nil || r.Entier("orion", "portee_scan") != 10 {
+		t.Fatal("portée par défaut", err)
+	}
+	for _, v := range []int{50, 150, 10, 20, 0, -1} {
+		err := r.Enregistrer(Valeurs{"orion": {"portee_scan": v}})
+		if v == 50 || v == 150 || v == 10 {
+			if err != nil {
+				t.Fatal(err)
+			}
+			lu := New(dir)
+			if _, err := lu.Charger(); err != nil || lu.Entier("orion", "portee_scan") != v {
+				t.Fatal(v, err)
+			}
+		} else if err == nil {
+			t.Fatal(v)
+		}
+	}
+}

@@ -30,7 +30,7 @@ type Jeu interface {
 	GetOrionMissions(ogame.CelestialID) ([]wrapper.OrionMission, error)
 	GetOrionOffers(ogame.CelestialID) ([]wrapper.OrionOffer, error)
 	GetOrionDeliveries(ogame.CelestialID) ([]wrapper.OrionDelivery, error)
-	ScanOrion(ogame.CelestialID, func() int64) error
+	ScanOrion(ogame.CelestialID, int, func() int64) error
 	ActivateOrionDelivery(ogame.CelestialID, int64, int64, func(string) bool, func() int64) error
 	SendOrionDelivery(ogame.CelestialID, int64, func(string) bool) (ogame.Fleet, error)
 	CollectTrackedOrionDelivery(ogame.CelestialID, int64, func() int64, func() error) (bool, error)
@@ -173,8 +173,9 @@ func (t *Tache) controlerPassage(force bool) error {
 		return nil
 	}
 	t.prochainScan = time.Now().Add(15 * time.Minute)
-	return jeu.ScanOrion(id, func() int64 {
-		if !t.selectionActive() || t.param.Entier("slots", Section) <= 0 {
+	portee := t.param.Entier(Section, "portee_scan")
+	return jeu.ScanOrion(id, portee, func() int64 {
+		if t.param.Entier(Section, "portee_scan") != portee || !t.selectionActive() || t.param.Entier("slots", Section) <= 0 {
 			return -1
 		}
 		return t.reserveLithium()
