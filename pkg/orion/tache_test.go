@@ -65,12 +65,12 @@ func (j *testJeu) ScanOrion(_ ogame.CelestialID, portee int, reserve func() int6
 	j.actions = append(j.actions, "scan")
 	return nil
 }
-func (j *testJeu) ActivateOrionDelivery(_ ogame.CelestialID, id int64, _ int64, _ func(string) bool, _ func() int64) error {
+func (j *testJeu) ActivateOrionDelivery(_ ogame.CelestialID, id int64, _ int64, _ bool, _ func(string) bool, _ func() int64) error {
 	j.activated = id
 	j.actions = append(j.actions, "activation")
 	return nil
 }
-func (j *testJeu) SendOrionDelivery(ogame.CelestialID, int64, func(string) bool) (ogame.Fleet, error) {
+func (j *testJeu) SendOrionDelivery(ogame.CelestialID, int64, bool, func(string) bool) (ogame.Fleet, error) {
 	j.actions = append(j.actions, "envoi")
 	if j.erreurEnvoi != nil {
 		return ogame.Fleet{}, j.erreurEnvoi
@@ -154,7 +154,7 @@ type autorisationsTest struct {
 func (p autorisationsTest) Booleen(_, cle string) bool { return p.choix[cle] }
 
 func TestOrionAutorisations(t *testing.T) {
-	p := autorisationsTest{testParam{true}, map[string]bool{"combats_jce": true, "combats_jcj": true, "livraisons_jcj": true}}
+	p := autorisationsTest{testParam{true}, map[string]bool{"combats_jce": true, "combats_jcj": true, "livraisons_jcj": false}}
 	j := &testJeu{}
 	task := New(t.TempDir(), p, func() Jeu { return j }, func() bool { return false })
 	passage := func() { t.Helper(); require.NoError(t, task.controler()) }
@@ -246,15 +246,15 @@ func TestOrionRetraitPlaneteAvantDepart(t *testing.T) {
 	j := &testSelectionJeu{}
 	param := testSelection{testParam{true}, "1:2:3;1:4:3"}
 	task := New(t.TempDir(), &param, func() Jeu { return j }, func() bool { return false })
-	autorise := task.autorisationDepart(j, 4)
+	autorise := task.autorisationDepart(j, 4, false)
 	require.True(t, autorise("Cristal"))
 	param.texte = "1:2:3"
 	require.False(t, autorise("Cristal"))
 }
 
-func (j *testJeu) CollectTrackedOrionDelivery(origin ogame.CelestialID, id int64, reserve func() int64, before func() error) (bool, error) {
+func (j *testJeu) CollectTrackedOrionDelivery(origin ogame.CelestialID, id int64, pvp bool, reserve func() int64, before func() error) (bool, error) {
 	for _, m := range j.missions {
-		if m.ID == id && m.CanCollect {
+		if m.ID == id && m.PvP == pvp && m.CanCollect {
 			if err := before(); err != nil {
 				return false, err
 			}
@@ -279,4 +279,34 @@ func TestSlotsOrion(t *testing.T) {
 	tache := New(t.TempDir(), zeroSlots{testParam{true}}, func() Jeu { return j }, func() bool { return false })
 	require.NoError(t, tache.controler())
 	require.Empty(t, j.actions)
+}
+
+func TestOrionChoixJcJEtReprise(t *testing.T) {
+	p := autorisationsTest{testParam{true}, map[string]bool{"livraisons_jcj": true}}
+	j := &testJeu{livraisons: []wrapper.OrionDelivery{
+		{ID: 1, Name: "Livraison précieuse"},
+		{ID: 2, Name: "Livraison précieuse", PvP: true, Level: 552},
+	}}
+	dir := t.TempDir()
+	nouveau := func() *Tache { return New(dir, p, func() Jeu { return j }, func() bool { return false }) }
+	task := nouveau()
+	require.NoError(t, task.controler())
+	require.EqualValues(t, 2, j.activated)
+	j.missions = []wrapper.OrionMission{{ID: 3, PvP: true, CanSend: true, LastWaveIn: 6964}}
+	check := task.autorisationDepart(j, 1, true)
+	p.choix["livraisons_jcj"] = false
+	require.False(t, check("Livraison précieuse"))
+	require.NoError(t, task.controler())
+	require.Equal(t, []string{"activation"}, j.actions)
+	p.choix["livraisons_jcj"] = true
+	require.NoError(t, task.controler())
+	require.Equal(t, []string{"activation", "envoi"}, j.actions)
+	task = nouveau()
+	s, err := task.lireRetour()
+	require.NoError(t, err)
+	require.NotNil(t, s)
+	require.True(t, s.PvP)
+	j.missions[0].CanCollect = true
+	require.NoError(t, task.controlerRetour(j, *s, s.FinVagues.Add(time.Second)))
+	require.EqualValues(t, 3, j.retraitID)
 }

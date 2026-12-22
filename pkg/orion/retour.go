@@ -14,6 +14,7 @@ import (
 
 // Le retrait fait disparaître la mission Orion avant la fin du vol.
 type suiviRetour struct {
+	PvP             bool
 	Depart          ogame.CelestialID
 	Mission         int64
 	Flotte          ogame.FleetID
@@ -68,7 +69,7 @@ func (t *Tache) lireRetour() (*suiviRetour, error) {
 func (t *Tache) controlerRetour(jeu Jeu, s suiviRetour, now time.Time) error {
 	t.departEnCours = s.Depart
 	if !s.Retire && !s.RetraitTente && !now.Before(s.FinVagues) && !s.expire(now) && choisirPlanete(jeu, t.param.Texte(Section, "origine"), s.Depart) == s.Depart {
-		retire, err := jeu.CollectTrackedOrionDelivery(s.Depart, s.Mission, t.reserveLithium, func() error {
+		retire, err := jeu.CollectTrackedOrionDelivery(s.Depart, s.Mission, s.PvP, t.reserveLithium, func() error {
 			if !t.peutAgir() || choisirPlanete(jeu, t.param.Texte(Section, "origine"), s.Depart) != s.Depart {
 				return errors.New("départ Orion désactivé avant retrait")
 			}

@@ -32,11 +32,11 @@ func TestOrionVaguesLivraison(t *testing.T) {
  <div class="fleetEventRow own returning"><span class="missionCountdown" data-seconds="6444"></span></div>`
 	allow := func(string) bool { return true }
 	origin := ogame.NewPlanetCoordinate(1, 20, 3)
-	_, w, err := orionDeliveryTarget(orionFiveWaves(""), 12345, allow)
+	_, w, err := orionDeliveryTarget(orionFiveWaves(""), 12345, false, allow)
 	require.NoError(t, err)
 	require.Equal(t, orionWaves{684, 8153}, w)
 	body := orionFiveWaves(fleet)
-	target, w, err := orionDeliveryTarget(body, 12345, allow)
+	target, w, err := orionDeliveryTarget(body, 12345, false, allow)
 	require.NoError(t, err)
 	require.Equal(t, orionWaves{5699, 8153}, w)
 	require.Equal(t, ogame.AnomalyType, target.Type)
@@ -45,7 +45,7 @@ func TestOrionVaguesLivraison(t *testing.T) {
 	require.Len(t, missions, 1)
 	require.True(t, missions[0].HasFleet && missions[0].CanSend)
 	require.False(t, missions[0].CanCollect)
-	_, ready, err := trackedOrionReward(body, origin, 12345)
+	_, ready, err := trackedOrionReward(body, origin, 12345, false)
 	require.NoError(t, err)
 	require.False(t, ready)
 	for _, changed := range []string{
@@ -53,11 +53,11 @@ func TestOrionVaguesLivraison(t *testing.T) {
 		strings.Replace(fleet, "4785", "?", 1),
 		fleet + fleet,
 	} {
-		_, _, err = orionDeliveryTarget(orionFiveWaves(changed), 12345, allow)
+		_, _, err = orionDeliveryTarget(orionFiveWaves(changed), 12345, false, allow)
 		require.Error(t, err)
 	}
 	for _, bad := range []string{strings.Replace(string(body), "8153", "", 1), strings.Replace(string(body), "pve", "pvp", 1), strings.Replace(string(body), "<button class=\"primaryAction", "<button disabled class=\"primaryAction", 1)} {
-		_, _, err = orionDeliveryTarget([]byte(bad), 12345, allow)
+		_, _, err = orionDeliveryTarget([]byte(bad), 12345, false, allow)
 		require.Error(t, err)
 	}
 }
@@ -86,7 +86,7 @@ func TestOrionHorairesFixes(t *testing.T) {
 	} {
 		page := strings.Replace(string(orionFiveWaves("")), `class="fleetEventRow npc">`, `class="fleetEventRow npc"><span class="feClock">`+tc.start+`</span>`, 1)
 		page = strings.Replace(page, `<span class="missionCountdown" data-seconds="8153"></span>`, `<span>`+tc.end+`</span>`, 1)
-		_, waves, err := orionDeliveryTarget([]byte(page), 12345, func(string) bool { return true })
+		_, waves, err := orionDeliveryTarget([]byte(page), 12345, false, func(string) bool { return true })
 		if tc.last == 0 {
 			require.Error(t, err)
 			continue
@@ -94,4 +94,75 @@ func TestOrionHorairesFixes(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, orionWaves{684, tc.last}, waves)
 	}
+}
+
+// Structure réduite de la fiche JcJ observée sur Galileo le 22 décembre.
+func TestOrionLivraisonPrecieuseJcJ(t *testing.T) {
+	const card = `<div id="orionMission"><div class="anomalyMission pvp" data-space-object-id="123">
+ <div class="missionDetailsTitle"><span class="missionNameText">Livraison précieuse</span>
+ <div class="missionDetailsSubtitle">Niveau 552 <span class="titleTypeIcon pvp">PvP</span>
+ <span class="titleTypeIcon delivery">Livraison</span></div></div>
+ <div class="missionRouteLabels"><span class="nodeCoords">1:20:12</span></div>
+ <div class="fleetEventRow npc"><span class="missionCountdown" data-seconds="2115"></span></div>
+ <div class="missionDetailsRow"><span class="missionCountdown" data-seconds="3805"></span></div>
+ <div class="missionDetailsRow"><span class="missionCountdown" data-seconds="5391"></span></div>
+ <div class="missionDetailsRow"><span class="missionCountdown" data-seconds="6964"></span></div>
+ <button class="primaryAction" onclick="window.location='?component=fleetdispatch&amp;galaxy=1&amp;system=20&amp;position=12&amp;type=4&amp;mission=14'">Envoyer</button>
+ </div></div>`
+	origin := ogame.NewPlanetCoordinate(1, 29, 15)
+	missions, err := parseOrionMissions([]byte(card), origin)
+	require.NoError(t, err)
+	require.Len(t, missions, 1)
+	m := missions[0]
+	require.True(t, m.PvP && m.CanSend && !m.CanCollect)
+	require.Zero(t, m.Origin)
+	require.EqualValues(t, 6964, m.LastWaveIn)
+	require.Equal(t, "Livraison précieuse", m.Name)
+	allow := func(string) bool { return true }
+	_, _, err = orionDeliveryTarget([]byte(card), 123, false, allow)
+	require.Error(t, err)
+	for _, bad := range []string{
+		strings.Replace(card, "delivery", "pvp", 1),
+		strings.Replace(card, "précieuse", "inconnue", 1),
+		strings.Replace(card, "pvp", "pvp pve", 1),
+		strings.Replace(card, "mission=14", "mission=1", 1),
+		card + card,
+	} {
+		_, _, err = orionDeliveryTarget([]byte(bad), 123, true, allow)
+		require.Error(t, err)
+	}
+	done := []byte(`<div id="orionMission">` + strings.Replace(completedCard, "pve", "pvp", 1) + `</div>`)
+	_, ok, err := trackedOrionReward(done, origin, 123, true)
+	require.NoError(t, err)
+	require.True(t, ok)
+	_, ok, err = trackedOrionReward(done, origin, 123, false)
+	require.Error(t, err)
+	require.False(t, ok)
+}
+
+func TestOrionScannerJcJ552(t *testing.T) {
+	const card = `<div class="scannerResultCard">
+ <div class="scannerResultTitle"><span class="scannerResultName">Livraison précieuse</span><span class="scannerResultTypeIcon pvp">PvP</span></div>
+ <div class="scannerResultRow"><span class="cell">552</span><span class="cell"><a>[1:20:12]</a></span>
+ <span class="titleTypeIcon delivery">Livraison</span><span title="3.153.828"><lithium-icon></lithium-icon></span></div>
+ <button class="discoverButton" onclick="scanner.discoverAnomaly(this, 123)"></button></div>`
+	body := `<div id="scanner">` + card +
+		strings.Replace(card, "delivery", "pvp", 1) +
+		strings.Replace(card, "pvp", "pvp pve", 1) +
+		strings.Replace(card, "précieuse", "inconnue", 1) + `</div>`
+	offers, err := parseOrionDeliveries([]byte(body))
+	require.NoError(t, err)
+	require.Len(t, offers, 1)
+	o := offers[0]
+	require.True(t, o.PvP)
+	require.EqualValues(t, 552, o.Level)
+	require.EqualValues(t, 3153828, o.RewardLithiumCost)
+	require.Equal(t, ogame.Coordinate{Galaxy: 1, System: 20, Position: 12, Type: ogame.AnomalyType}, o.Target)
+	page := parseFleetDispatchPage([]byte(`<script>var currentPlanet={"galaxy":1,"system":29,"position":15,"type":1};
+ var shipsData={"203":{"id":203,"baseCargoCapacity":111211,"fuelConsumption":25,"speed":44989}};</script>`))
+	page.Resources.Deuterium = 100000
+	plan, err := planOrionFleet(page, ogame.ShipsInfos{LargeCargo: 10100}, o.Target, 37097500, orionWaves{2115, 6966}, ServerData{Galaxies: 9, Systems: 499, SpeedFleetWar: 3, SpeedFleetPeaceful: 1})
+	require.NoError(t, err)
+	require.Equal(t, ogame.ShipsInfos{LargeCargo: 334}, plan.ships)
+	require.EqualValues(t, 2, plan.hours)
 }

@@ -27,13 +27,13 @@ func TestOrionDeliveryTarget(t *testing.T) {
 			<button class="primaryAction" onclick="window.location='https://game.example/game/index.php?page=ingame&amp;component=fleetdispatch&amp;galaxy=2&amp;system=255&amp;position=11&amp;type=4&amp;mission=14'">Envoyer</button>
 		</div>`, mode, fleet))
 	}
-	target, secondsUntilWave, err := orionDeliveryTarget(html("pve", ""), 123, func(string) bool { return true })
+	target, secondsUntilWave, err := orionDeliveryTarget(html("pve", ""), 123, false, func(string) bool { return true })
 	require.NoError(t, err)
 	require.Equal(t, ogame.Coordinate{Galaxy: 2, System: 255, Position: 11, Type: ogame.AnomalyType}, target)
 	require.EqualValues(t, 4476, secondsUntilWave.first)
-	_, _, err = orionDeliveryTarget(html("pvp", ""), 123, func(string) bool { return true })
+	_, _, err = orionDeliveryTarget(html("pvp", ""), 123, false, func(string) bool { return true })
 	require.Error(t, err)
-	_, _, err = orionDeliveryTarget(html("pve", `<span class="ownFleet"></span>`), 123, func(string) bool { return true })
+	_, _, err = orionDeliveryTarget(html("pve", `<span class="ownFleet"></span>`), 123, false, func(string) bool { return true })
 	require.Error(t, err)
 }
 
@@ -178,9 +178,9 @@ func TestOrionNomAvantEnvoi(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, missions, 1)
 	require.Equal(t, "Livraison cristal", missions[0].Name)
-	_, _, err = orionDeliveryTarget(body, 123, func(n string) bool { return n == "Métal" })
+	_, _, err = orionDeliveryTarget(body, 123, false, func(n string) bool { return n == "Métal" })
 	require.Error(t, err)
-	_, _, err = orionDeliveryTarget(body, 123, func(n string) bool { return n == "Livraison cristal" })
+	_, _, err = orionDeliveryTarget(body, 123, false, func(n string) bool { return n == "Livraison cristal" })
 	require.NoError(t, err)
 }
 

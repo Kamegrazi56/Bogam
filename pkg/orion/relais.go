@@ -32,7 +32,7 @@ func (t *Tache) suivreVolManuel(jeu Jeu, s suiviRetour, now time.Time) error {
 		return err
 	}
 	for _, m := range missions {
-		if m.ID == s.Mission && m.LastWaveIn > 0 {
+		if m.ID == s.Mission && m.PvP == s.PvP && m.LastWaveIn > 0 {
 			// Éviter une écriture à chaque passage pour de simples écarts
 			// d'arrondi ou de temps de réponse du jeu.
 			fin := finVagues(m)
@@ -49,7 +49,7 @@ func (t *Tache) suivreVolManuel(jeu Jeu, s suiviRetour, now time.Time) error {
 }
 
 func (t *Tache) relayer(jeu Jeu, s suiviRetour, m wrapper.OrionMission) error {
-	if !m.CanSend || m.LastWaveIn <= 0 || s.RelaisIncertain || t.param.Entier("slots", Section) <= 0 || !t.autoriseLivraisonJcE(m.Name) {
+	if !m.CanSend || m.LastWaveIn <= 0 || s.RelaisIncertain || t.param.Entier("slots", Section) <= 0 || !t.peutAgir() || !t.secteurActif(m.PvP) {
 		return nil
 	}
 	s.FinVagues = finVagues(m)
@@ -58,7 +58,7 @@ func (t *Tache) relayer(jeu Jeu, s suiviRetour, m wrapper.OrionMission) error {
 
 func (t *Tache) envoyer(jeu Jeu, m wrapper.OrionMission, s suiviRetour) error {
 	return t.avecDepart(jeu, m.Target, func(depart ogame.CelestialID) error {
-		flotte, err := jeu.SendOrionDelivery(depart, m.ID, t.autorisationDepart(jeu, depart))
+		flotte, err := jeu.SendOrionDelivery(depart, m.ID, m.PvP, t.autorisationDepart(jeu, depart, m.PvP))
 		if err != nil {
 			if s.Depart != 0 && errors.Is(err, wrapper.ErrOrionDispatchUnconfirmed) {
 				// Une réponse perdue ne doit pas provoquer un deuxième relais.

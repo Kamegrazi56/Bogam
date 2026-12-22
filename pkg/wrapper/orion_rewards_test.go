@@ -26,7 +26,7 @@ func TestOrionCompletedCard(t *testing.T) {
 	generic, err := parseOrionMissions(wrap(completedCard), origin)
 	require.NoError(t, err)
 	require.Empty(t, generic)
-	limit, ready, err := trackedOrionReward(wrap(completedCard), origin, 123)
+	limit, ready, err := trackedOrionReward(wrap(completedCard), origin, 123, false)
 	require.NoError(t, err)
 	require.True(t, ready)
 	require.EqualValues(t, 708358, limit)
@@ -38,7 +38,7 @@ func TestOrionCompletedCard(t *testing.T) {
 		completedCard + completedCard,
 		strings.Replace(completedCard, "<p", `<span class="titleTypeIcon combat"></span><p`, 1),
 	} {
-		_, ready, _ := trackedOrionReward(wrap(card), origin, 123)
+		_, ready, _ := trackedOrionReward(wrap(card), origin, 123, false)
 		require.False(t, ready)
 	}
 }
@@ -85,7 +85,7 @@ func TestOrionTrackedRewardHTTP(t *testing.T) {
 			defer srv.Close()
 			bot := newTestBotForHTTP(t, srv.URL)
 			attempts := 0
-			ok, err := bot.CollectTrackedOrionDelivery(1, 123, func() int64 {
+			ok, err := bot.CollectTrackedOrionDelivery(1, 123, false, func() int64 {
 				if tc.name == "reserve" {
 					return 101
 				}
@@ -145,7 +145,7 @@ func TestOrionScanReserveHTTP(t *testing.T) {
 	maxLevel.Store(710)
 	for _, floor := range []int64{1429, -1, 1428} {
 		require.NoError(t, bot.ScanOrion(1, 50, func() int64 { return floor }))
-		err := bot.ActivateOrionDelivery(1, 123, 1772, func(string) bool { return true }, func() int64 { return floor })
+		err := bot.ActivateOrionDelivery(1, 123, 1772, false, func(string) bool { return true }, func() int64 { return floor })
 		if floor != 1428 {
 			require.ErrorIs(t, err, ErrOrionReserve)
 			require.Zero(t, activations.Load())
@@ -177,4 +177,32 @@ func TestOrionRewardSummary(t *testing.T) {
 	for _, content := range []string{"", "Récompenses possibles Cristal 123", "Récompenses de mission Cristal ≈123", "Récompenses de mission Cristal 1.2M", "Récompenses de mission Cristal 123K"} {
 		require.Equal(t, "ressources non précisées", summary(content))
 	}
+}
+
+// La carte finale ne reprend ni le nom ni les coordonnées. Le bouton
+// se trouve après le récapitulatif et le devis détaille quatre vagues.
+func TestOrionRetraitJcJ552(t *testing.T) {
+	origin := ogame.NewPlanetCoordinate(1, 29, 15)
+	card := []byte(`<div id="orionMission"><div class="anomalyMission pvp" data-space-object-id="123">
+ <div class="missionCompleted"><span class="missionCountdown missionCompletedTimer" data-seconds="3551"></span>
+ <div class="missionCompletedRewards">Cristal 12.920.283 Deutérium 3.459.371 Métal 4.158.889</div>
+ <p class="missionCompletedCost">Cout en lithium&nbsp;: 3.153.828</p></div>
+ <div class="missionActionBar"><button class="collectRewards">Récupérer</button></div></div></div>`)
+	generic, err := parseOrionMissions(card, origin)
+	require.NoError(t, err)
+	require.Empty(t, generic)
+	limit, ready, err := trackedOrionReward(card, origin, 123, true)
+	require.NoError(t, err)
+	require.True(t, ready)
+	require.EqualValues(t, 3153828, limit)
+	require.Equal(t, "12 920 283 de cristal, 3 459 371 de deutérium, 4 158 889 de métal", orionRewardSummary(card, 123))
+	quote := []byte(`<div class="orionCollectRewards" data-space-object-id="123">` +
+		strings.Repeat(`<span class="cwCost">Cout en lithium&nbsp;: 788.457</span>`, 4) +
+		`<a class="planetCoods">[1:29:15]</a><span class="collectTotal">Cout total&nbsp;: <span class="collectTotalValue">3.153.828</span></span>
+ <button class="orionCollectConfirm">Accepter</button></div>`)
+	cost, err := parseOrionRewardCost(quote, 123, origin)
+	require.NoError(t, err)
+	require.Equal(t, limit, cost)
+	_, err = parseOrionRewardCost(quote, 123, ogame.NewPlanetCoordinate(1, 29, 14))
+	require.Error(t, err)
 }

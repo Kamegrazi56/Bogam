@@ -31,9 +31,9 @@ type Jeu interface {
 	GetOrionOffers(ogame.CelestialID) ([]wrapper.OrionOffer, error)
 	GetOrionDeliveries(ogame.CelestialID) ([]wrapper.OrionDelivery, error)
 	ScanOrion(ogame.CelestialID, int, func() int64) error
-	ActivateOrionDelivery(ogame.CelestialID, int64, int64, func(string) bool, func() int64) error
-	SendOrionDelivery(ogame.CelestialID, int64, func(string) bool) (ogame.Fleet, error)
-	CollectTrackedOrionDelivery(ogame.CelestialID, int64, func() int64, func() error) (bool, error)
+	ActivateOrionDelivery(ogame.CelestialID, int64, int64, bool, func(string) bool, func() int64) error
+	SendOrionDelivery(ogame.CelestialID, int64, bool, func(string) bool) (ogame.Fleet, error)
+	CollectTrackedOrionDelivery(ogame.CelestialID, int64, bool, func() int64, func() error) (bool, error)
 	CollectOrionDelivery(ogame.CelestialID, int64, func() int64) error
 }
 
@@ -98,6 +98,16 @@ func (t *Tache) controlerPassage(force bool) error {
 	if err != nil {
 		return err
 	}
+	// Une livraison JcJ manuelle ne bloque pas les livraisons JcE.
+	if !t.secteurActif(true) {
+		visibles := make([]wrapper.OrionMission, 0, len(missions))
+		for _, m := range missions {
+			if !m.PvP {
+				visibles = append(visibles, m)
+			}
+		}
+		missions = visibles
+	}
 	// Mémoriser l’origine pendant que la fiche de la livraison l’affiche.
 	// Après la dernière vague il ne reste que l’identifiant et le devis.
 	for _, m := range missions {
@@ -108,7 +118,7 @@ func (t *Tache) controlerPassage(force bool) error {
 			if !p.coord.Equal(m.Origin) {
 				continue
 			}
-			suivi := suiviRetour{Depart: p.id, Mission: m.ID, FinVagues: finVagues(m)}
+			suivi := suiviRetour{PvP: m.PvP, Depart: p.id, Mission: m.ID, FinVagues: finVagues(m)}
 			if err := t.enregistrerRetour(suivi); err != nil {
 				return err
 			}
@@ -117,7 +127,7 @@ func (t *Tache) controlerPassage(force bool) error {
 		return nil
 	}
 	for _, mission := range missions {
-		if mission.CanCollect && t.peutAgir() {
+		if !mission.PvP && mission.CanCollect && t.peutAgir() {
 			return jeu.CollectOrionDelivery(id, mission.ID, t.reserveLithium)
 		}
 	}
@@ -137,8 +147,8 @@ func (t *Tache) controlerPassage(force bool) error {
 		}
 	}
 	for _, mission := range missions {
-		if mission.CanSend && t.autoriseLivraisonJcE(mission.Name) {
-			return t.envoyer(jeu, mission, suiviRetour{Mission: mission.ID, FinVagues: finVagues(mission)})
+		if mission.CanSend && t.peutAgir() && t.secteurActif(mission.PvP) {
+			return t.envoyer(jeu, mission, suiviRetour{PvP: mission.PvP, Mission: mission.ID, FinVagues: finVagues(mission)})
 		}
 	}
 	if !t.selectionActive() {
@@ -157,12 +167,12 @@ func (t *Tache) controlerPassage(force bool) error {
 		return err
 	}
 	for _, livraison := range livraisons {
-		if t.autoriseLivraisonJcE(livraison.Name) {
+		if t.peutAgir() && t.secteurActif(livraison.PvP) {
 			err := t.avecDepart(jeu, livraison.Target, func(depart ogame.CelestialID) error {
 				if err := jeu.CheckOrionDeparture(depart, livraison); err != nil {
 					return err
 				}
-				return jeu.ActivateOrionDelivery(depart, livraison.ID, livraison.RewardLithiumCost, t.autorisationDepart(jeu, depart), t.reserveLithium)
+				return jeu.ActivateOrionDelivery(depart, livraison.ID, livraison.RewardLithiumCost, livraison.PvP, t.autorisationDepart(jeu, depart, livraison.PvP), t.reserveLithium)
 			})
 			if !errors.Is(err, wrapper.ErrOrionReserve) {
 				return err
@@ -220,9 +230,9 @@ type planete struct {
 	coord ogame.Coordinate
 }
 
-func (t *Tache) autorisationDepart(jeu Jeu, id ogame.CelestialID) func(string) bool {
-	return func(nom string) bool {
-		return t.param.Entier("slots", Section) > 0 && t.autoriseLivraisonJcE(nom) && choisirPlanete(jeu, t.param.Texte(Section, "origine"), id) == id
+func (t *Tache) autorisationDepart(jeu Jeu, id ogame.CelestialID, pvp bool) func(string) bool {
+	return func(_ string) bool {
+		return t.param.Entier("slots", Section) > 0 && t.peutAgir() && t.secteurActif(pvp) && choisirPlanete(jeu, t.param.Texte(Section, "origine"), id) == id
 	}
 }
 

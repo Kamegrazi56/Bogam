@@ -104,10 +104,10 @@ func testOrionDispatch(t *testing.T, relay bool) {
 	bot.cache.lfBonuses = &ogame.LfBonuses{}
 	bot.cache.researches = &ogame.Researches{}
 	bot.cache.planets.Store([]Planet{{Planet: ogame.Planet{ID: 1, Coordinate: ogame.NewPlanetCoordinate(5, 50, 14)}}})
-	_, err := bot.SendOrionDelivery(1, 123, func(string) bool { return !checked.Load() })
+	_, err := bot.SendOrionDelivery(1, 123, false, func(string) bool { return !checked.Load() })
 	require.ErrorContains(t, err, "autorisation Orion retirée")
 	require.Empty(t, sends)
-	fleet, err := bot.SendOrionDelivery(1, 123, func(name string) bool { return name == "Livraison cristal" })
+	fleet, err := bot.SendOrionDelivery(1, 123, false, func(name string) bool { return name == "Livraison cristal" })
 	require.NoError(t, err)
 	require.Len(t, sends, 1)
 	for key, value := range map[string]string{"cp": "1", "am203": "106", "holdingtime": hours, "mission": "14", "type": "4", "galaxy": "5", "system": "45", "position": "5", "token": dispatchOrder} {

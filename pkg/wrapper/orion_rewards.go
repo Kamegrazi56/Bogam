@@ -19,6 +19,7 @@ import (
 
 // OrionMission keeps the actual departure even when viewed from another planet.
 type OrionMission struct {
+	PvP        bool
 	Origin     ogame.Coordinate
 	Target     ogame.Coordinate
 	Name       string
@@ -29,7 +30,7 @@ type OrionMission struct {
 	LastWaveIn int64
 }
 
-// GetOrionMissions reads activated PvE deliveries shown on the departure planet.
+// GetOrionMissions reads activated deliveries shown on the departure planet.
 func (b *OGame) GetOrionMissions(origin ogame.CelestialID) ([]OrionMission, error) {
 	p := b.withPriority(taskRunner.Normal)
 	p.begin("GetOrionMissions")
@@ -55,11 +56,17 @@ func parseOrionMissions(body []byte, origin ogame.Coordinate) ([]OrionMission, e
 		return nil, errors.New("aperçu Orion introuvable")
 	}
 	var missions []OrionMission
-	root.Find(".anomalyMission.pve").Each(func(_ int, row *goquery.Selection) {
-		if row.Is(".pvp") || row.Find(".titleTypeIcon.delivery").Length() != 1 {
+	root.Find(".anomalyMission").Each(func(_ int, row *goquery.Selection) {
+		pvp := row.Is(".pvp")
+		if !orionDeliveryCard(row, pvp) {
 			return
 		}
-		coord := strings.TrimSpace(row.Find(".missionRouteLabels .nodeCoords").First().Text())
+		coords := row.Find(".missionRouteLabels .nodeCoords")
+		coord := strings.TrimSpace(coords.First().Text())
+		// Avant le départ JcJ, seule la destination est affichée.
+		if pvp && coords.Length() < 2 {
+			coord = ""
+		}
 		got, err := ogame.ParseCoord(coord)
 		belongsToOrigin := err == nil && got.Equal(origin)
 		id, err := strconv.ParseInt(row.AttrOr("data-space-object-id", ""), 10, 64)
@@ -73,10 +80,10 @@ func parseOrionMissions(body []byte, origin ogame.Coordinate) ([]OrionMission, e
 		canSend := false
 		if timingErr == nil && waves.first > 0 {
 			var targetErr error
-			target, _, targetErr = orionDeliveryTarget(body, id, func(string) bool { return true })
+			target, _, targetErr = orionDeliveryTarget(body, id, pvp, func(string) bool { return true })
 			canSend = targetErr == nil
 		}
-		missions = append(missions, OrionMission{Origin: got, Target: target, ID: id, Name: orionMissionName(row), CanSend: canSend, HasFleet: fleet, LastWaveIn: waves.last, CanCollect: belongsToOrigin && collect.Length() == 1 && !orionWavePending(row)})
+		missions = append(missions, OrionMission{PvP: pvp, Origin: got, Target: target, ID: id, Name: orionMissionName(row), CanSend: canSend, HasFleet: fleet, LastWaveIn: waves.last, CanCollect: !pvp && belongsToOrigin && collect.Length() == 1 && !orionWavePending(row)})
 	})
 	return missions, nil
 }
@@ -112,7 +119,8 @@ func parseOrionRewardCost(body []byte, id int64, expected ogame.Coordinate) (int
 	return strconv.ParseInt(strings.NewReplacer(".", "", ",", "", " ", "", "\u00a0", "", "\u202f", "").Replace(costText), 10, 64)
 }
 
-// CollectOrionDelivery rechecks the mission and its live quote before spending lithium.
+// CollectOrionDelivery handles untracked PvE rewards only. Completed PvP
+// cards no longer identify the delivery, so require a saved mission and origin.
 func (b *OGame) CollectOrionDelivery(origin ogame.CelestialID, id int64, reserve func() int64) error {
 	p := b.withPriority(taskRunner.Normal)
 	p.begin("CollectOrionDelivery")
@@ -131,11 +139,11 @@ func (b *OGame) CollectOrionDelivery(origin ogame.CelestialID, id int64, reserve
 		return err
 	}
 	for _, mission := range missions {
-		if mission.ID == id && mission.CanCollect {
+		if mission.ID == id && !mission.PvP && mission.CanCollect {
 			return b.collectOrionReward(origin, id, math.MaxInt64, token, body, reserve, nil)
 		}
 	}
-	return errors.New("aucune récompense disponible pour cette livraison JcE")
+	return errors.New("aucune récompense disponible pour cette livraison Orion")
 }
 
 func (b *OGame) collectOrionReward(origin ogame.CelestialID, id, maxLithium int64, token string, overview []byte, reserve func() int64, beforeSubmit func() error) error {
@@ -184,8 +192,8 @@ func (b *OGame) collectOrionReward(origin ogame.CelestialID, id, maxLithium int6
 }
 
 // CollectTrackedOrionDelivery checks the completed card and quote in one operation.
-// Only a persisted PvE delivery can identify a card without route or type icon.
-func (b *OGame) CollectTrackedOrionDelivery(origin ogame.CelestialID, id int64, reserve func() int64, beforeSubmit func() error) (bool, error) {
+// Only a persisted delivery can identify a card without route or type icon.
+func (b *OGame) CollectTrackedOrionDelivery(origin ogame.CelestialID, id int64, pvp bool, reserve func() int64, beforeSubmit func() error) (bool, error) {
 	if origin < 1 || id < 1 || beforeSubmit == nil {
 		return false, errors.New("suivi de livraison Orion incomplet")
 	}
@@ -200,7 +208,7 @@ func (b *OGame) CollectTrackedOrionDelivery(origin ogame.CelestialID, id int64, 
 	if err != nil || planet == nil || !planet.GetCoordinate().IsPlanet() || b.cache.planetID != origin {
 		return false, errors.New("planète différente du départ Orion enregistré")
 	}
-	limit, ready, err := trackedOrionReward(body, planet.GetCoordinate(), id)
+	limit, ready, err := trackedOrionReward(body, planet.GetCoordinate(), id, pvp)
 	if err != nil || !ready {
 		return false, err
 	}
@@ -212,7 +220,7 @@ func (b *OGame) CollectTrackedOrionDelivery(origin ogame.CelestialID, id int64, 
 
 var orionCardCost = regexp.MustCompile(`(?i)(?:co[uû]t en lithium|lithium cost)[\s\p{Zs}]*:[\s\p{Zs}]*([0-9][0-9., \x{00a0}\x{202f}]*)$`)
 
-func trackedOrionReward(body []byte, origin ogame.Coordinate, id int64) (int64, bool, error) {
+func trackedOrionReward(body []byte, origin ogame.Coordinate, id int64, pvp bool) (int64, bool, error) {
 	doc, err := goquery.NewDocumentFromReader(bytes.NewReader(body))
 	if err != nil {
 		return 0, false, err
@@ -225,14 +233,14 @@ func trackedOrionReward(body []byte, origin ogame.Coordinate, id int64) (int64, 
 	if row.Length() == 0 {
 		return 0, false, nil
 	}
-	if row.Length() != 1 || !row.Is(".pve") || row.Is(".pvp") {
-		return 0, false, errors.New("mission Orion ambiguë ou hors JcE")
+	if row.Length() != 1 || row.Is(".pve") == pvp || row.Is(".pvp") != pvp {
+		return 0, false, errors.New("mission Orion ambiguë ou secteur différent")
 	}
 	if orionWavePending(row) || row.Find("button.collectRewards").Not(":disabled, .disabled, [aria-disabled=true]").Length() != 1 {
 		return 0, false, nil
 	}
 	icons := row.Find(".titleTypeIcon")
-	if icons.Length() != 0 && (icons.Length() != 1 || !icons.Is(".delivery")) {
+	if icons.Length() != 0 && !orionDeliveryCard(row, pvp) {
 		return 0, false, errors.New("type de livraison Orion incohérent")
 	}
 	coords := row.Find(".missionRouteLabels .nodeCoords")
@@ -279,7 +287,7 @@ func orionQuantity(n int64) string {
 	return strings.ReplaceAll(humanize.Comma(n), ",", " ")
 }
 
-var orionResourceLine = regexp.MustCompile(`(?i)(m[eé]tal|cristal|crystal|deut[eé]rium) *:? *([0-9][0-9., ]*(?:[kmbt]\b)?)`)
+var orionResourceLine = regexp.MustCompile(`(?i)(m[eé]tal|cristal|crystal|deut[eé]rium) *:? *([0-9][0-9., ]*(?:[kmbt](?: |$))?)`)
 
 // Only read earned rewards, never the estimate in the mission briefing.
 // Missing details must not interrupt a withdrawal or cause a second request.

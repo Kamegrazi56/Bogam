@@ -17,8 +17,9 @@ import (
 	"github.com/alaingilbert/ogame/pkg/taskRunner"
 )
 
-// OrionDelivery is an available PvE delivery from the Orion scanner.
+// OrionDelivery is a delivery from the Orion scanner.
 type OrionDelivery struct {
+	PvP               bool
 	Target            ogame.Coordinate
 	EstimatedCargo    int64
 	ID                int64
@@ -43,11 +44,13 @@ func parseOrionDeliveries(body []byte) ([]OrionDelivery, error) {
 	}
 	var deliveries []OrionDelivery
 	scanner.Find(".scannerResultCard").Each(func(_ int, card *goquery.Selection) {
-		if card.Find(".scannerResultTitle .scannerResultTypeIcon.pve").Length() != 1 {
+		sector := card.Find(".scannerResultTitle .scannerResultTypeIcon")
+		if sector.Length() != 1 || sector.HasClass("pve") == sector.HasClass("pvp") {
 			return
 		}
 		row := card.Find(".scannerResultRow").Not(".header")
-		if row.Length() != 1 || row.Find(".titleTypeIcon.delivery").Length() != 1 {
+		kind := row.Find(".titleTypeIcon")
+		if row.Length() != 1 || kind.Length() != 1 || !kind.Is(".delivery") || kind.Is(".pvp") {
 			return
 		}
 		button := card.Find("button.discoverButton")
@@ -69,7 +72,10 @@ func parseOrionDeliveries(body []byte) ([]OrionDelivery, error) {
 			return
 		}
 		cost, costErr := strconv.ParseInt(strings.NewReplacer(".", "", ",", "", " ", "", "\u00a0", "", "\u202f", "").Replace(costText), 10, 64)
-		name := strings.TrimSpace(card.Find(".scannerResultName").Text())
+		name := strings.Join(strings.Fields(card.Find(".scannerResultName").Text()), " ")
+		if sector.HasClass("pvp") && name != orionPrecious {
+			return
+		}
 		if idErr != nil || levelErr != nil || costErr != nil || id < 1 || level < 1 || name == "" {
 			return
 		}
@@ -77,12 +83,12 @@ func parseOrionDeliveries(body []byte) ([]OrionDelivery, error) {
 		if err == nil {
 			target.Type = ogame.AnomalyType
 		}
-		deliveries = append(deliveries, OrionDelivery{Target: target, EstimatedCargo: orionEstimate(card), ID: id, Name: name, Level: level, RewardLithiumCost: cost})
+		deliveries = append(deliveries, OrionDelivery{PvP: sector.HasClass("pvp"), Target: target, EstimatedCargo: orionEstimate(card), ID: id, Name: name, Level: level, RewardLithiumCost: cost})
 	})
 	return deliveries, nil
 }
 
-// GetOrionDeliveries reads discovered PvE deliveries without performing a scan.
+// GetOrionDeliveries reads discovered deliveries without performing a scan.
 func (b *OGame) GetOrionDeliveries(celestialID ogame.CelestialID) ([]OrionDelivery, error) {
 	p := b.withPriority(taskRunner.Normal)
 	p.begin("GetOrionDeliveries")
@@ -204,8 +210,8 @@ func orionScanParams(body []byte, scanRange int) (string, string, error) {
 	return strconv.FormatInt(maxLevel, 10), strconv.Itoa(scanRange), nil
 }
 
-// ActivateOrionDelivery checks that the result still identifies a PvE delivery before activating it.
-func (b *OGame) ActivateOrionDelivery(celestialID ogame.CelestialID, id, maxRewardCost int64, allowed func(string) bool, reserve func() int64) error {
+// ActivateOrionDelivery checks that the result still identifies a delivery in the expected sector before activating it.
+func (b *OGame) ActivateOrionDelivery(celestialID ogame.CelestialID, id, maxRewardCost int64, pvp bool, allowed func(string) bool, reserve func() int64) error {
 	p := b.withPriority(taskRunner.Normal)
 	p.begin("ActivateOrionDelivery")
 	defer p.done()
@@ -218,7 +224,7 @@ func (b *OGame) ActivateOrionDelivery(celestialID ogame.CelestialID, id, maxRewa
 		return err
 	}
 	for _, delivery := range deliveries {
-		if delivery.ID != id || delivery.RewardLithiumCost > maxRewardCost || !allowed(delivery.Name) {
+		if delivery.ID != id || delivery.PvP != pvp || delivery.RewardLithiumCost > maxRewardCost || !allowed(delivery.Name) {
 			continue
 		}
 		// Ne pas engager une mission dont la récompense annoncée
@@ -234,14 +240,14 @@ func (b *OGame) ActivateOrionDelivery(celestialID ogame.CelestialID, id, maxRewa
 			"anomalyMissionId": {strconv.FormatInt(id, 10)}, "token": {token},
 		})
 	}
-	return errors.New("livraison JcE introuvable ou trop chère")
+	return errors.New("livraison Orion introuvable ou trop chère")
 }
 
 var ErrOrionDispatchUnconfirmed = errors.New("envoi Orion non confirmé")
 
-// SendOrionDelivery sends only cargo ships to an activated PvE delivery for waves not covered by the current fleet.
+// SendOrionDelivery sends only cargo ships to an activated delivery for waves not covered by the current fleet.
 // spaceObjectID is the ID from the missions overview, distinct from the scan result ID.
-func (b *OGame) SendOrionDelivery(origin ogame.CelestialID, spaceObjectID int64, allowed func(string) bool) (ogame.Fleet, error) {
+func (b *OGame) SendOrionDelivery(origin ogame.CelestialID, spaceObjectID int64, pvp bool, allowed func(string) bool) (ogame.Fleet, error) {
 	if origin < 1 || spaceObjectID < 1 {
 		return ogame.Fleet{}, errors.New("origine ou mission Orion invalide")
 	}
@@ -254,7 +260,7 @@ func (b *OGame) SendOrionDelivery(origin ogame.CelestialID, spaceObjectID int64,
 		return ogame.Fleet{}, err
 	}
 	var missionName string
-	target, waves, err := orionDeliveryTarget(body, spaceObjectID, func(name string) bool {
+	target, waves, err := orionDeliveryTarget(body, spaceObjectID, pvp, func(name string) bool {
 		missionName = name
 		return allowed(name)
 	})
@@ -312,11 +318,33 @@ func verifyOrionFleetOrigin(body []byte, expected ogame.Coordinate) error {
 	return nil
 }
 
-// Only use the label adjoining the delivery icon, never arbitrary mission text.
+const orionPrecious = "Livraison précieuse"
+
+// The active card has two icons, one for the sector and one for the mission type.
+func orionDeliveryCard(row *goquery.Selection, pvp bool) bool {
+	if row.Length() != 1 || row.Is(".pve") == pvp || row.Is(".pvp") != pvp {
+		return false
+	}
+	icon := row.Find(".titleTypeIcon.delivery")
+	if icon.Length() != 1 || icon.Is(".pvp,.pve") {
+		return false
+	}
+	if !pvp {
+		return true
+	}
+	return row.Find(".titleTypeIcon").Length() == 2 &&
+		row.Find(".missionDetailsTitle .titleTypeIcon.pvp").Length() == 1 &&
+		row.Find(".missionDetailsTitle .missionNameText").Length() == 1 &&
+		orionMissionName(row) == orionPrecious
+}
+
 func orionMissionName(row *goquery.Selection) string {
 	icon := row.Find(".titleTypeIcon.delivery")
 	if icon.Length() != 1 {
 		return ""
+	}
+	if name := row.Find(".missionDetailsTitle .missionNameText"); name.Length() == 1 {
+		return strings.Join(strings.Fields(name.Text()), " ")
 	}
 	title := icon.Parent().Clone()
 	title.Find(".titleTypeIcon").Remove()
@@ -325,14 +353,14 @@ func orionMissionName(row *goquery.Selection) string {
 
 type orionWaves struct{ first, last int64 }
 
-func orionDeliveryTarget(body []byte, spaceObjectID int64, allowed func(string) bool) (ogame.Coordinate, orionWaves, error) {
+func orionDeliveryTarget(body []byte, spaceObjectID int64, pvp bool, allowed func(string) bool) (ogame.Coordinate, orionWaves, error) {
 	doc, err := goquery.NewDocumentFromReader(bytes.NewReader(body))
 	if err != nil {
 		return ogame.Coordinate{}, orionWaves{}, err
 	}
-	mission := doc.Find(fmt.Sprintf(`.anomalyMission.pve[data-space-object-id="%d"]`, spaceObjectID))
-	if mission.Length() != 1 || mission.Find(".titleTypeIcon.delivery").Length() != 1 || mission.Is(".pvp") {
-		return ogame.Coordinate{}, orionWaves{}, errors.New("livraison JcE indisponible pour l’envoi")
+	mission := doc.Find(fmt.Sprintf(`.anomalyMission[data-space-object-id="%d"]`, spaceObjectID))
+	if !orionDeliveryCard(mission, pvp) {
+		return ogame.Coordinate{}, orionWaves{}, errors.New("livraison Orion indisponible pour l’envoi")
 	}
 	if !allowed(orionMissionName(mission)) {
 		return ogame.Coordinate{}, orionWaves{}, errors.New("livraison Orion non autorisée ou nom inconnu")

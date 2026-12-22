@@ -11,12 +11,14 @@ import (
 func nomMission(nom string) string { return strings.Join(strings.Fields(nom), " ") }
 
 func (t *Tache) selectionActive() bool {
-	return t.param.Booleen(Section, "livraisons_jce")
+	return t.secteurActif(false) || t.secteurActif(true)
 }
 
-// Le jeu est filtré par secteur et famille avant cet appel. Le nom ne décide plus.
-func (t *Tache) autoriseLivraisonJcE(_ string) bool {
-	return t.peutAgir() && t.selectionActive()
+func (t *Tache) secteurActif(pvp bool) bool {
+	if pvp {
+		return t.param.Booleen(Section, "livraisons_jcj")
+	}
+	return t.param.Booleen(Section, "livraisons_jce")
 }
 
 // Routes only reads already discovered deliveries. Never spend lithium for a preview.
@@ -52,6 +54,9 @@ func (t *Tache) lectureScanner(c echo.Context) error {
 	noms := []string{}
 	vus := map[string]bool{}
 	for _, o := range offres {
+		if o.PvP {
+			continue
+		} // Ancienne route réservée au JcE.
 		nom := nomMission(o.Name)
 		cle := strings.ToLower(nom)
 		if nom != "" && nom != "*" && !strings.Contains(nom, ";") && !vus[cle] {
