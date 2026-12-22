@@ -16,6 +16,7 @@ RUN apt-get update \
         libegl1 libegl-mesa0 libgl1-mesa-dri mesa-vulkan-drivers libvulkan1 \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /out/ogamed /out/ogamed-tbot /usr/local/bin/
+COPY bogam.png /usr/local/share/bogam/bogam.png
 
 # Aucun identifiant ici : ils sont donnés par l'environnement (voir docker-compose.yml).
 # Port 1020, comme l'ancien Bogam : la stack Portainer existante (1020:1020) reste valable.

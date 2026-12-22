@@ -174,7 +174,7 @@ Collection officielle de **32 icônes SVG** produite pour Bogam (sources dans `d
 - **Taille par défaut validée** : **`24 × 24 px`** (navigation principale, menu latéral et en-têtes de `Réglage`, icônes de section ; `16 × 16 px` autorisé uniquement pour les micro-indicateurs intégrés à un libellé de champ ou une alerte compacte).
 - **Teinte par défaut validée** : **atténuée (`#9FB4CC`, `--doux`)** au repos via `stroke="currentColor"`, passant à `#EDF3FA` (`--texte`) au survol et `#4DC4FF` (`--clair`) à l’état actif.
 - **Exceptions couleur** :
-  - `bogam-logo.svg` : médaillon hexagonal `#1868A6` / `#0B2239` + contour `#4DC4FF` (marque `30×30` et favicon).
+  - `bogam-logo.svg` représente Escadre, un vaisseau acier à trois réacteurs cyan (marque `30×30` et favicon). Le fichier `bogam.png` à la racine en est l’export transparent `512×512` pour Docker et le README.
   - Les 5 icônes de ressources (`res-*.svg`) s’affichent avec leur jeton ressource (`--res-metal`, `--res-cristal`, `--res-deuterium`, `--res-energie`, `--res-antimatiere`).
   - Les 3 icônes d’état (`ui-ok`, `ui-alerte`, `ui-erreur`) prennent `--vert`, `--ambre`, `--rouge`.
 - **Accessibilité** : `aria-hidden="true"` lorsque l’icône accompagne un texte visible ; `aria-label` explicite en français si un bouton ne contient qu’une icône.

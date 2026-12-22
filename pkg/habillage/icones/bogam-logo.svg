@@ -1,13 +1,37 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-256 0 512 512">
   <defs>
-    <linearGradient id="bogam-bg" x1="3" y1="2" x2="21" y2="22" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#1868A6"/>
-      <stop offset="100%" stop-color="#0B2239"/>
+    <linearGradient id="escadre-acier" x2="1" y2="0">
+      <stop stop-color="#fff"/>
+      <stop offset=".58" stop-color="#c5cee0"/>
+      <stop offset="1" stop-color="#71819c"/>
     </linearGradient>
+    <linearGradient id="escadre-jet" x2="0" y2="1">
+      <stop stop-color="#eaffff"/>
+      <stop offset=".23" stop-color="#00eeff"/>
+      <stop offset="1" stop-color="#008dff" stop-opacity="0"/>
+    </linearGradient>
+    <g id="escadre-aile">
+      <path fill="#101e32" d="M0 64 58 186 88 220 121 229 206 306 240 379 142 322 107 310 96 353H60L50 306H0Z"/>
+      <path fill="#364862" d="M51 272 105 297 235 375 149 337 111 328 101 342 91 308Z"/>
+      <path fill="url(#escadre-acier)" d="m52 169 26 65-10-53 45 52 92 76 35 70-118-92-64-25Z"/>
+      <path fill="#687891" d="m68 181 35 67 19 39-44-53Z"/>
+      <path fill="#293d56" d="m58 262 64 25 118 92-116-76-69-27Z"/>
+      <path fill="#22edff" d="m88 288 46 21 9 14-50-21Z"/>
+      <path fill="#43556e" d="m60 345 8-11h23l8 11-5 24H65Z"/>
+      <path fill="url(#escadre-jet)" d="M65 358H94L80 451Z"/>
+      <path fill="#bdffff" d="M75 358H85L80 401Z"/>
+    </g>
   </defs>
-  <polygon points="12,2 21,7 21,17 12,22 3,17 3,7" fill="url(#bogam-bg)" stroke="#4DC4FF" stroke-width="1.5" stroke-linejoin="miter"/>
-  <polygon points="12,4.5 18.5,8.2 18.5,15.8 12,19.5 5.5,15.8 5.5,8.2" stroke="#4DC4FF" stroke-opacity="0.35" stroke-width="1"/>
-  <path d="M8.5 7.5H13.8L15.8 9.2V10.8L14.2 12L16.2 13.4V15L14.2 16.5H8.5V7.5Z" stroke="#EDF3FA" stroke-width="1.75" stroke-linejoin="miter"/>
-  <line x1="8.5" y1="12" x2="14.2" y2="12" stroke="#4DC4FF" stroke-width="1.75"/>
-  <rect x="11.25" y="1.25" width="1.5" height="2" fill="#4DC4FF"/>
+  <use href="#escadre-aile"/>
+  <use href="#escadre-aile" transform="scale(-1 1)"/>
+  <path fill="#112239" d="M0 12 54 201 46 303 26 330H-26L-46 303-54 201Z"/>
+  <path fill="url(#escadre-acier)" d="M0 6-53 164-37 288-23 200-15 110 0 86Z"/>
+  <path fill="#8999b4" d="M0 6 53 164 37 288 23 200 15 110 0 86Z"/>
+  <path fill="#53637c" d="M0 6 53 164 37 288 38 162Z"/>
+  <path fill="#00eaff" d="m0 107 6 8v46l-6 10-6-10v-46Z"/>
+  <path fill="#f3f7ff" d="M0 196-19 227-32 303-16 291H0Z"/>
+  <path fill="#91a2bc" d="M0 196 19 227 32 303 16 291H0Z"/>
+  <path fill="#405573" d="M-31 332-19 310H19L31 332 23 359H-23Z"/>
+  <path fill="url(#escadre-jet)" d="M-23 339-16 330H16L23 339 0 507Z"/>
+  <path fill="#caffff" d="M-10 330H10L0 420Z"/>
 </svg>
