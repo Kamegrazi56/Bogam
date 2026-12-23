@@ -34,6 +34,7 @@ type testPlanete struct{ wrapper.Celestial }
 func (testPlanete) GetID() ogame.CelestialID { return 1 }
 
 type testJeu struct {
+	capacite      int
 	portee        int
 	erreurEnvoi   error
 	erreurRetrait error
@@ -49,6 +50,9 @@ type testJeu struct {
 
 func (j *testJeu) GetCachedCelestial(wrapper.IntoCelestial) (wrapper.Celestial, error) {
 	return testPlanete{}, nil
+}
+func (j *testJeu) GetOrionOverview(id ogame.CelestialID) ([]wrapper.OrionMission, bool, error) {
+	return j.missions, len(j.missions) < max(1, j.capacite), nil
 }
 func (j *testJeu) GetOrionMissions(ogame.CelestialID) ([]wrapper.OrionMission, error) {
 	return j.missions, nil
@@ -78,14 +82,15 @@ func (j *testJeu) SendOrionMission(ogame.CelestialID, wrapper.OrionMission, ogam
 	if j.erreurEnvoi != nil {
 		return ogame.Fleet{}, j.erreurEnvoi
 	}
-	f := ogame.Fleet{ID: 99, Mission: ogame.VisitAnomaly, BackTime: time.Now().Add(time.Hour)}
-	j.flottes = []ogame.Fleet{f}
+	f := ogame.Fleet{ID: ogame.FleetID(99 + len(j.flottes)), Mission: ogame.VisitAnomaly, BackTime: time.Now().Add(time.Hour)}
+	j.flottes = append(j.flottes, f)
 	return f, nil
 }
 func (j *testJeu) GetFleets(...wrapper.Option) ([]ogame.Fleet, ogame.Slots, error) {
 	return j.flottes, ogame.Slots{Total: 10, InUse: j.slotsPris}, j.erreurFlottes
 }
-func (j *testJeu) CollectOrionDelivery(ogame.CelestialID, int64, func() int64) error {
+func (j *testJeu) CollectOrionDelivery(_ ogame.CelestialID, id int64, _ func() int64) error {
+	j.retraitID = id
 	j.actions = append(j.actions, "retrait")
 	return nil
 }

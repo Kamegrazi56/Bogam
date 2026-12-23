@@ -36,28 +36,38 @@ type OrionMission struct {
 
 // GetOrionMissions reads activated deliveries and supported combat missions shown on the departure planet.
 func (b *OGame) GetOrionMissions(origin ogame.CelestialID) ([]OrionMission, error) {
+	missions, _, err := b.GetOrionOverview(origin)
+	return missions, err
+}
+
+func (b *OGame) GetOrionOverview(origin ogame.CelestialID) ([]OrionMission, bool, error) {
 	p := b.withPriority(taskRunner.Normal)
 	p.begin("GetOrionMissions")
 	defer p.done()
 	body, _, err := b.orionTab(origin, "missions", "fetchMissions")
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	celestial, err := b.getCachedCelestial(origin)
 	if err != nil || celestial == nil {
-		return nil, errors.New("planète Orion inconnue")
+		return nil, false, errors.New("planète Orion inconnue")
 	}
-	return parseOrionMissions(body, celestial.GetCoordinate())
+	return parseOrionOverview(body, celestial.GetCoordinate())
 }
 
 func parseOrionMissions(body []byte, origin ogame.Coordinate) ([]OrionMission, error) {
+	missions, _, err := parseOrionOverview(body, origin)
+	return missions, err
+}
+
+func parseOrionOverview(body []byte, origin ogame.Coordinate) ([]OrionMission, bool, error) {
 	doc, err := goquery.NewDocumentFromReader(bytes.NewReader(body))
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	root := doc.Find("#orionMission")
 	if root.Length() != 1 {
-		return nil, errors.New("aperçu Orion introuvable")
+		return nil, false, errors.New("aperçu Orion introuvable")
 	}
 	var missions []OrionMission
 	root.Find(".anomalyMission").Each(func(_ int, row *goquery.Selection) {
@@ -98,7 +108,7 @@ func parseOrionMissions(body []byte, origin ogame.Coordinate) ([]OrionMission, e
 		}
 		missions = append(missions, OrionMission{Resources: orionResources(row), WaveTimes: times, Defense: defense, PvP: pvp, Origin: got, Target: target, ID: id, Name: name, CanSend: canSend, HasFleet: fleet, LastWaveIn: waves.last, CanCollect: !defense && !pvp && belongsToOrigin && collect.Length() == 1 && !orionWavePending(row)})
 	})
-	return missions, nil
+	return missions, orionOverviewFree(doc), nil
 }
 
 var orionRewardTotal = regexp.MustCompile(`(?i)(?:co[uû]t total|total cost)[\s\p{Zs}]*:[\s\p{Zs}]*([0-9][0-9., \x{00a0}\x{202f}]*)`)

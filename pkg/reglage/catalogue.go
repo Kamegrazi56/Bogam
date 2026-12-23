@@ -52,7 +52,7 @@ func plafondsSlots() []Champ {
 	} {
 		champs = append(champs, Champ{Cle: f.cle, Libelle: f.nom, Type: Entier, Defaut: 0, Min: &zero, Aide: "Nombre maximal de vols simultanés. 0 conserve la capacité disponible dans le jeu."})
 	}
-	return append(champs, Champ{Cle: "orion", Libelle: "Orion · missions", Type: Entier, Defaut: 1, Min: &zero, Max: &un, Aide: "Orion suit une mission à la fois. 0 suspend les nouveaux départs."})
+	return append(champs, Champ{Cle: "orion", Libelle: "Orion · missions", Type: Entier, Defaut: 1, Min: &zero, Max: &un, Aide: "1 utilise les places disponibles selon la limite de découverte d’anomalies du jeu. 0 suspend les nouveaux départs."})
 }
 
 // decouverte : réglages de la tâche « Découverte ». Les clés doivent rester les mêmes que celles

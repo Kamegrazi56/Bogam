@@ -24,11 +24,15 @@ func TestOrionRetourApresRetraitEtRedemarrage(t *testing.T) {
 	require.Equal(t, []string{"envoi", "retrait"}, j.actions)
 	task = redemarrer()
 	require.NoError(t, task.controler())
+	require.EqualValues(t, 8, j.retraitID)
 	j.missions = nil
 	j.livraisons = []wrapper.OrionDelivery{{ID: 11}}
 	j.flottes[0].ReturnFlight = true
 	j.flottes[0].BackTime = time.Now().Add(-time.Second)
 	require.NoError(t, task.controler())
+	// La place libérée autorise une nouvelle mission pendant le retour.
+	require.Equal(t, []string{"envoi", "retrait", "retrait", "activation"}, j.actions)
+	j.missions = []wrapper.OrionMission{{ID: 11}}
 	// Toujours en vol malgré l'échéance dépassée.
 	require.FileExists(t, task.retourPath)
 	task = redemarrer()
@@ -45,9 +49,7 @@ func TestOrionRetourApresRetraitEtRedemarrage(t *testing.T) {
 	require.FileExists(t, task.retourPath)
 	require.NoError(t, task.controler())
 	require.NoFileExists(t, task.retourPath)
-	require.Equal(t, []string{"envoi", "retrait"}, j.actions)
-	require.NoError(t, task.controler())
-	require.Equal(t, []string{"envoi", "retrait", "activation"}, j.actions)
+	require.Equal(t, []string{"envoi", "retrait", "retrait", "activation"}, j.actions)
 }
 
 func TestOrionSuiviInvalideOuFlotteAbsenteAvantRetour(t *testing.T) {
@@ -55,6 +57,7 @@ func TestOrionSuiviInvalideOuFlotteAbsenteAvantRetour(t *testing.T) {
 	task := New(t.TempDir(), testParam{true}, func() Jeu { return j }, func() bool { return false })
 	require.NoError(t, os.WriteFile(task.retourPath, []byte("{"), 0600))
 	require.ErrorContains(t, task.controler(), "invalide")
+	require.NoError(t, os.Rename(task.retourPath, task.retourPath+".invalide"))
 	suivi := suiviRetour{Flotte: 99, Depart: 1, Mission: 7, Prevu: time.Now().Add(time.Hour)}
 	require.NoError(t, task.enregistrerRetour(suivi))
 	for i := 0; i < 2; i++ {
@@ -90,7 +93,10 @@ func TestOrionRetraitReponsePerdue(t *testing.T) {
 	require.ErrorIs(t, task.controler(), j.erreurRetrait)
 	require.EqualValues(t, 7, j.retraitID)
 	require.NoError(t, nouveau().controler())
-	require.Equal(t, []string{"envoi", "retrait"}, j.actions)
+	require.EqualValues(t, 8, j.retraitID)
+	j.missions = j.missions[1:]
+	require.NoError(t, nouveau().controler())
+	require.Equal(t, []string{"envoi", "retrait", "retrait"}, j.actions)
 }
 
 func TestOrionRelaisManuel(t *testing.T) {
@@ -160,4 +166,67 @@ func TestOrionVagueDecaleeApresRedemarrage(t *testing.T) {
 	j.missions[0].CanSend = true
 	require.NoError(t, restart().controler())
 	require.Equal(t, []string{"envoi"}, j.actions)
+}
+
+func (t *Tache) lireRetour() (*suiviRetour, error) {
+	suivis, err := t.lireRetours()
+	if err != nil || len(suivis) == 0 {
+		return nil, err
+	}
+	return &suivis[0], nil
+}
+
+func TestOrionMissionsParalleles(t *testing.T) {
+	dir := t.TempDir()
+	j := &testJeu{capacite: 3, missions: []wrapper.OrionMission{{ID: 1, CanSend: true}, {ID: 2, Defense: true, Name: "Autre combat"}}}
+	restart := func() *Tache { return New(dir, testParam{true}, func() Jeu { return j }, func() bool { return false }) }
+	require.NoError(t, restart().controler())
+	j.missions[0].HasFleet = true
+	j.livraisons = []wrapper.OrionDelivery{{ID: 30}}
+	require.NoError(t, restart().controler())
+	require.EqualValues(t, 30, j.activated)
+	j.missions = append(j.missions, wrapper.OrionMission{ID: 3, CanSend: true})
+	require.NoError(t, restart().controler())
+	j.livraisons = []wrapper.OrionDelivery{{ID: 40}}
+	require.NoError(t, restart().controler())
+	j.livraisons = nil
+	require.NoError(t, restart().controler())
+	require.Equal(t, []string{"envoi", "activation", "envoi"}, j.actions)
+	suivis, err := restart().lireRetours()
+	require.NoError(t, err)
+	require.Len(t, suivis, 2)
+	require.EqualValues(t, 1, suivis[0].Mission)
+	require.EqualValues(t, 3, suivis[1].Mission)
+	require.NotEqual(t, suivis[0].Flotte, suivis[1].Flotte)
+	j.missions[2].CanCollect = true
+	require.NoError(t, restart().controler())
+	require.EqualValues(t, 3, j.retraitID)
+	j.missions[0].CanCollect = true
+	require.NoError(t, restart().controler())
+	require.EqualValues(t, 1, j.retraitID)
+	for i := range j.flottes {
+		j.flottes[i].BackTime = time.Now().Add(-time.Minute)
+	}
+	require.NoError(t, restart().controler())
+	j.flottes = nil
+	task := restart()
+	require.NoError(t, task.controler())
+	require.FileExists(t, task.retourPath)
+	require.NoError(t, task.controler())
+	require.NoFileExists(t, task.retourPath)
+	require.Equal(t, []string{"envoi", "activation", "envoi", "retrait", "retrait"}, j.actions)
+}
+
+func TestOrionAncienSuiviEtMissionManuelle(t *testing.T) {
+	j := &testJeu{capacite: 3, missions: []wrapper.OrionMission{{ID: 1, HasFleet: true}, {ID: 2, HasFleet: true, Origin: ogame.NewPlanetCoordinate(6, 440, 14), LastWaveIn: 500}}}
+	task := New(t.TempDir(), testParam{true}, func() Jeu { return j }, func() bool { return false })
+	require.NoError(t, sauverJSON(task.retourPath, suiviRetour{Depart: 1, Mission: 1, FinVagues: time.Now().Add(time.Hour)}))
+	require.NoError(t, task.controler())
+	require.Equal(t, []string{"scan"}, j.actions)
+	suivis, err := task.lireRetours()
+	require.NoError(t, err)
+	require.Len(t, suivis, 2)
+	j.missions[1].CanSend = true
+	require.NoError(t, task.controler())
+	require.Equal(t, []string{"scan", "envoi"}, j.actions)
 }

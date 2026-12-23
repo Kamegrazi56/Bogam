@@ -1450,7 +1450,7 @@ function valeursAPI(v){
 }
 function panneauSlots(p, s, valeurs, info){
   p.append(el('p','note','Le plafond limite les vols simultanés, retours compris. La réserve indique combien de places cette fonction laisse libres sur le compte.'));
-  p.append(el('p','note','Les attaques et découvertes exigent au moins 1 place. Pour Orion, 0 suspend les départs. Ailleurs, 0 retire le plafond.'));
+  p.append(el('p','note','Les attaques et découvertes exigent au moins 1 place. Pour Orion, 1 utilise toutes les places autorisées par le jeu et 0 suspend les départs. Ailleurs, 0 retire le plafond.'));
   const table = el('div','carte'), tete = el('div','slots-ligne slots-entete');
   tete.append(el('span','','Fonction'),el('span','','Plafond'),el('span','','À laisser libres'));
   table.append(tete);
@@ -1469,6 +1469,7 @@ function panneauSlots(p, s, valeurs, info){
       w.dataset.titre = titre;
       ligne.append(w);
     }
+    if (cle === 'orion') ligne.append(el('span','slots-partage','1 = limite du jeu · 0 = pause'));
     if (cle === 'espionnage') ligne.append(el('span','slots-partage','Réserve commune avec les attaques'));
     table.append(ligne);
   }

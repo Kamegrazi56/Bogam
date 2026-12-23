@@ -113,15 +113,16 @@ func TestOrionTrackedRewardHTTP(t *testing.T) {
 }
 
 func TestOrionScanReserveHTTP(t *testing.T) {
-	var scans, activations, maxLevel atomic.Int32
+	var scans, activations, maxLevel, used atomic.Int32
+	used.Store(1)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Query().Get("action") {
 		case "fetchScanner":
-			json.NewEncoder(w).Encode(map[string]any{"content": map[string]string{"orion": fmt.Sprintf(`<div id="scanner"><input id="anomalyLevelInput" value="660" data-max="%d"><span class="scannerRangeSelected" data-value="10"></span>
+			json.NewEncoder(w).Encode(map[string]any{"content": map[string]string{"orion": fmt.Sprintf(`<div id="scanner"><span id="anomalyDiscoveryUsage" data-value="%[1]d" data-capacity="3">%[1]d</span>/<span id="anomalyDiscoveryCapacity">3</span><input id="anomalyLevelInput" value="660" data-max="%d"><span class="scannerRangeSelected" data-value="10"></span>
             <span id="lithiumAmount" data-value="3200.5"></span>
             <div class="scannerResultCard"><div class="scannerResultTitle"><span class="scannerResultName">Cristal</span><span class="scannerResultTypeIcon pve"></span></div>
             <div class="scannerResultRow"><span class="cell">660</span><span class="titleTypeIcon delivery"></span><span title="1.772"><lithium-icon></lithium-icon></span></div>
-            <button class="discoverButton" onclick="scanner.discoverAnomaly(this, 123)"></button></div></div>`, maxLevel.Load())}, "newAjaxToken": "2"})
+            <button class="discoverButton" onclick="scanner.discoverAnomaly(this, 123)"></button></div></div>`, used.Load(), maxLevel.Load())}, "newAjaxToken": "2"})
 		case "fetchScanCost":
 			if r.FormValue("anomalyQuantity") != fmt.Sprint(maxLevel.Load()) || r.FormValue("scannerRange") != "50" {
 				t.Error("wrong scan quote parameters")
@@ -167,6 +168,12 @@ func TestOrionScanReserveHTTP(t *testing.T) {
 	require.NoError(t, bot.ScanOrion(1, 50, func() int64 { return 1428 }))
 	require.EqualValues(t, 2, scans.Load())
 
+	used.Store(3)
+	require.ErrorContains(t, bot.ScanOrion(1, 50, func() int64 { return 0 }), "limite")
+	require.ErrorContains(t, bot.ActivateOrionDelivery(1, 123, 1772, false, func(string) bool { return true }, func() int64 { return 0 }), "limite")
+	require.EqualValues(t, 2, scans.Load())
+	require.EqualValues(t, 1, activations.Load())
+	used.Store(1)
 	maxLevel.Store(0)
 	require.Error(t, bot.ScanOrion(1, 50, func() int64 { return 1428 }))
 	require.EqualValues(t, 2, scans.Load())

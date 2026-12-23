@@ -31,6 +31,7 @@ type Jeu interface {
 	Distance(ogame.Coordinate, ogame.Coordinate) int64
 	CheckOrionMissionDeparture(ogame.CelestialID, wrapper.OrionDelivery, ogame.ShipsInfos) error
 	GetCachedCelestial(wrapper.IntoCelestial) (wrapper.Celestial, error)
+	GetOrionOverview(ogame.CelestialID) ([]wrapper.OrionMission, bool, error)
 	GetOrionMissions(ogame.CelestialID) ([]wrapper.OrionMission, error)
 	GetOrionOffers(ogame.CelestialID) ([]wrapper.OrionOffer, error)
 	GetOrionCandidates(ogame.CelestialID, bool) ([]wrapper.OrionDelivery, error)
@@ -54,12 +55,14 @@ type Tache struct {
 	departEnCours  ogame.CelestialID
 	retourPath     string
 	retourNonSauve *suiviRetour
-	absence        ogame.FleetID
+	actionSuivi    bool
+	absences       map[ogame.FleetID]bool
 }
 
 func New(dataDir string, param Parametres, jeu func() Jeu, auRepos func() bool) *Tache {
 	return &Tache{
 		param: param, jeu: jeu, auRepos: auRepos,
+		absences:   make(map[ogame.FleetID]bool),
 		retourPath: filepath.Join(dataDir, "orion-retour.json"),
 	}
 }
@@ -126,39 +129,51 @@ func (t *Tache) controlerPassage(force bool) error {
 	}
 	t.Suivi.Debut()
 	echeance = &t.prochainScan
-	suivi, err := t.lireRetour()
+	suivis, err := t.lireRetours()
 	if err != nil {
 		return err
 	}
-	if suivi != nil {
-		t.scansSerie = 0
-	}
-	if suivi != nil && len(suivi.Vagues) > 0 {
-		attempted, err := t.recycler(jeu, suivi, time.Now())
-		if attempted {
-			return err
+	t.actionSuivi = false
+	connus := make(map[int64]bool, len(suivis))
+	var erreurs error
+	for _, suivi := range suivis {
+		connus[suivi.Mission] = true
+		if len(suivi.Vagues) > 0 {
+			attempted, err := t.recycler(jeu, &suivi, time.Now())
+			if attempted || t.retourNonSauve != nil {
+				return errors.Join(erreurs, err)
+			}
+			if err != nil {
+				log.Println("Orion : contrôle des débris", err)
+			}
 		}
-		if err != nil {
-			log.Println("Orion : contrôle des débris", err)
+		if suivi.Flotte == 0 {
+			err = t.suivreVolManuel(jeu, suivi, time.Now())
+		} else {
+			err = t.controlerRetour(jeu, suivi, time.Now())
+		}
+		erreurs = errors.Join(erreurs, err)
+		if t.actionSuivi || t.retourNonSauve != nil {
+			return erreurs
 		}
 	}
-	if suivi != nil && suivi.Flotte == 0 {
-		return t.suivreVolManuel(jeu, *suivi, time.Now())
-	}
-	if suivi != nil {
-		return t.controlerRetour(jeu, *suivi, time.Now())
+	if erreurs != nil {
+		return erreurs
 	}
 	id := t.choisirDepart(jeu)
 	if id == 0 {
 		return nil
 	}
-	missions, err := jeu.GetOrionMissions(id)
+	missions, libre, err := jeu.GetOrionOverview(id)
 	if err != nil {
 		return err
 	}
 	// Ignorer les combats non autorisés et les livraisons JcJ désactivées.
 	visibles := make([]wrapper.OrionMission, 0, len(missions))
 	for _, m := range missions {
+		if connus[m.ID] {
+			continue
+		}
 		if m.Defense {
 			if t.combatActif(m.PvP) && m.Name == wrapper.OrionCombatName(m.PvP) {
 				visibles = append(visibles, m)
@@ -170,7 +185,7 @@ func (t *Tache) controlerPassage(force bool) error {
 		}
 	}
 	missions = visibles
-	if len(missions) > 0 {
+	if !libre {
 		t.scansSerie = 0
 	}
 	// Mémoriser l’origine pendant que la fiche de la livraison l’affiche.
@@ -187,44 +202,44 @@ func (t *Tache) controlerPassage(force bool) error {
 			if err := t.enregistrerRetour(suivi); err != nil {
 				return err
 			}
-			return t.relayer(jeu, suivi, m)
+			connus[m.ID] = true
+			if err := t.relayer(jeu, suivi, m); err != nil || t.actionSuivi {
+				return err
+			}
+			break
 		}
-		return nil
 	}
 	for _, mission := range missions {
-		if !mission.Defense && !mission.PvP && mission.CanCollect && t.peutAgir() {
+		if !connus[mission.ID] && !mission.Defense && !mission.PvP && mission.CanCollect && t.peutAgir() {
 			return jeu.CollectOrionDelivery(id, mission.ID, t.reserveLithium)
+		}
+	}
+	// Après redémarrage, revenir sur la planète de retrait sans bloquer
+	// les autres missions disponibles depuis cette page.
+	for _, m := range missions {
+		if m.CanSend || connus[m.ID] || m.Defense || m.PvP {
+			continue
+		}
+		for _, p := range planetes(jeu, t.param.Texte(Section, "origine")) {
+			if p.coord.Equal(m.Origin) {
+				t.departEnCours = p.id
+				break
+			}
 		}
 	}
 	if t.param.Entier("slots", Section) == 0 || t.coucherProche() {
 		return nil
 	}
-	// After a restart the first selected planet may differ from the actual origin.
+	// Une mission déjà activée peut recevoir sa flotte même à capacité pleine.
 	for _, mission := range missions {
-		if !mission.CanSend {
-			for _, p := range planetes(jeu, t.param.Texte(Section, "origine")) {
-				if p.coord.Equal(mission.Origin) {
-					t.departEnCours = p.id
-					break
-				}
-			}
-			return nil
+		if connus[mission.ID] || mission.HasFleet || !mission.CanSend {
+			continue
 		}
-	}
-	for _, mission := range missions {
-		if mission.CanSend && t.peutAgir() && t.autorise(mission.PvP, mission.Defense, mission.Resources) {
+		if t.peutAgir() && t.autorise(mission.PvP, mission.Defense, mission.Resources) {
 			return t.envoyer(jeu, mission, suiviRetour{Defense: mission.Defense, PvP: mission.PvP, Mission: mission.ID, FinVagues: finVagues(mission)})
 		}
 	}
-	if !t.selectionActive() {
-		return nil
-	}
-	if len(missions) > 0 {
-		t.departEnCours = id
-		return nil
-	}
-	if t.departEnCours != 0 {
-		t.departEnCours = 0
+	if !libre || !t.selectionActive() {
 		return nil
 	}
 	offres, err := jeu.GetOrionCandidates(id, t.combatActif(false) || t.combatActif(true))

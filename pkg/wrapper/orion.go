@@ -183,6 +183,9 @@ func (b *OGame) ScanOrion(celestialID ogame.CelestialID, scanRange int, reserve 
 	if err != nil {
 		return err
 	}
+	if err := checkOrionCapacity(body); err != nil {
+		return err
+	}
 	levelText, rangeText, err := orionScanParams(body, scanRange)
 	if err != nil {
 		return err
@@ -234,6 +237,9 @@ func (b *OGame) ActivateOrionMission(celestialID ogame.CelestialID, offer OrionD
 	defer p.done()
 	body, token, err := b.orionTab(celestialID, "scanner", "fetchScanner")
 	if err != nil {
+		return err
+	}
+	if err := checkOrionCapacity(body); err != nil {
 		return err
 	}
 	deliveries, err := parseOrionCandidates(body, offer.Defense)

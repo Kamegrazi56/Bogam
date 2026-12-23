@@ -63,6 +63,7 @@ func (t *Tache) envoyer(jeu Jeu, m wrapper.OrionMission, s suiviRetour) error {
 		if s.Depart == 0 { // Un relais a déjà une planète de départ enregistrée.
 			autorise = t.nouveauDepart(autorise)
 		}
+		t.actionSuivi = true
 		flotte, err := jeu.SendOrionMission(depart, m, ships, autorise)
 		if err != nil {
 			if (s.Depart != 0 || m.Defense) && errors.Is(err, wrapper.ErrOrionDispatchUnconfirmed) {
