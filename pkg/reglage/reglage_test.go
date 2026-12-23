@@ -562,6 +562,8 @@ func TestChampsDureeDuCatalogue(t *testing.T) {
 	attendus := map[string]string{
 		"sommeil/variation_min":            DureeMinutes,
 		"sommeil/variation_max":            DureeMinutes,
+		"orion/intervalle_min":             DureeMinutes,
+		"orion/intervalle_max":             DureeMinutes,
 		"batiments/intervalle_min":         DureeMinutes,
 		"batiments/intervalle_max":         DureeMinutes,
 		"centre_controle/intervalle_min":   DureeMinutes,
@@ -891,6 +893,24 @@ func TestOrionDelaiSommeil(t *testing.T) {
 	}
 	lu := New(dir)
 	if _, err := lu.Charger(); err != nil || lu.Entier("orion", cle) != 2 {
+		t.Fatal("relecture", err)
+	}
+}
+
+func TestOrionPauseScans(t *testing.T) {
+	dir := t.TempDir()
+	r := New(dir)
+	if r.Entier("orion", "intervalle_min") != 10 || r.Entier("orion", "intervalle_max") != 20 {
+		t.Fatal("défauts")
+	}
+	for _, p := range [][2]int{{0, 1}, {5, 3}, {1, 1441}, {1, 1440}, {7, 7}, {3, 8}} {
+		err := r.Enregistrer(Valeurs{"orion": {"intervalle_min": p[0], "intervalle_max": p[1]}})
+		if (err == nil) != (p[0] >= 1 && p[0] <= p[1] && p[1] <= 1440) {
+			t.Fatal(p, err)
+		}
+	}
+	lu := New(dir)
+	if _, err := lu.Charger(); err != nil || lu.Entier("orion", "intervalle_min") != 3 || lu.Entier("orion", "intervalle_max") != 8 {
 		t.Fatal("relecture", err)
 	}
 }

@@ -1209,7 +1209,7 @@ function resumeGroupe(s, G){
   const parts = []; let nbOui = 0, nbBool = 0;
   const mn = champs.find(c => c.cle === 'intervalle_min'), mx = champs.find(c => c.cle === 'intervalle_max');
   champs.forEach(c => {
-    if (c === mn || c === mx) { if (c === mn && mx) parts.push('Contrôle toutes les ' + fmtDuree(val(mn), mn.duree || 'min') + ' à ' + fmtDuree(val(mx), mx.duree || 'min')); return; }
+    if (c === mn || c === mx) { if (c === mn && mx) parts.push((s.cle === 'orion' ? 'Pause de ' : 'Contrôle toutes les ') + fmtDuree(val(mn), mn.duree || 'min') + ' à ' + fmtDuree(val(mx), mx.duree || 'min')); return; }
     const v = val(c);
     if (c.type === 'booleen') { nbBool++; if (v) nbOui++; return; }
     if (c.position === 'grille_vaisseaux') {
@@ -1420,7 +1420,7 @@ function panneauDelais(p,s,valeurs){
   }
   const infos = el('div','carte delais-infos');
   for (const [titre,texte] of [
-    ['Tâches automatiques','Expéditions, Banque et Rapatriement bancaire suivent les vols et les places disponibles. Orion vérifie les missions chaque minute et espace les scans automatiques d’au moins 15 minutes. Sommeil suit le planning hebdomadaire.'],
+    ['Tâches automatiques','Expéditions, Banque et Rapatriement bancaire suivent les vols et les places disponibles. Pour Projet Orion, les bornes règlent la pause après trois scans sans mission compatible. Entre deux scans de la série, Bogam attend 5 à 20 secondes au hasard. Sommeil suit le planning hebdomadaire.'],
     ['Tâches manuelles','Vous lancez le scan des planètes, le relevé Empire et le classement Construire à la demande. Une fois lancé, un plan de construction se poursuit automatiquement. Le bouton « Lancer maintenant » permet aussi d’avancer un passage.']
   ]){
     const bloc = el('div');

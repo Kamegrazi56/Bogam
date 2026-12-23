@@ -144,7 +144,12 @@ func TestOrionScanReserveHTTP(t *testing.T) {
 	bot := newTestBotForHTTP(t, srv.URL)
 	maxLevel.Store(710)
 	for _, floor := range []int64{1429, -1, 1428} {
-		require.NoError(t, bot.ScanOrion(1, 50, func() int64 { return floor }))
+		scanErr := bot.ScanOrion(1, 50, func() int64 { return floor })
+		if floor == 1428 {
+			require.NoError(t, scanErr)
+		} else {
+			require.ErrorIs(t, scanErr, ErrOrionReserve)
+		}
 		err := bot.ActivateOrionDelivery(1, 123, 1772, false, func(string) bool { return true }, func() int64 { return floor })
 		if floor != 1428 {
 			require.ErrorIs(t, err, ErrOrionReserve)

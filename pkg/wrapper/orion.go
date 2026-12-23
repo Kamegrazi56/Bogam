@@ -201,7 +201,7 @@ func (b *OGame) ScanOrion(celestialID ogame.CelestialID, scanRange int, reserve 
 		return err
 	}
 	if !orionAffordable(*quote.Lithium, *quote.Cost, reserve()) {
-		return nil
+		return ErrOrionReserve
 	}
 	return b.orionAction(celestialID, "performScan", url.Values{
 		"anomalyQuantity": {levelText}, "range": {rangeText}, "force": {"0"}, "token": {quote.Token},

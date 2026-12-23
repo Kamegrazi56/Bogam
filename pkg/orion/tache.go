@@ -3,6 +3,7 @@ package orion
 import (
 	"errors"
 	"log"
+	"math/rand/v2"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -48,6 +49,8 @@ type Tache struct {
 	jeu            func() Jeu
 	auRepos        func() bool
 	prochainScan   time.Time
+	scansSerie     int
+	lireResultats  bool
 	departEnCours  ogame.CelestialID
 	retourPath     string
 	retourNonSauve *suiviRetour
@@ -62,11 +65,48 @@ func New(dataDir string, param Parametres, jeu func() Jeu, auRepos func() bool) 
 }
 
 func (t *Tache) Lancer(done, manuel <-chan struct{}) {
-	passage.Boucle(done, manuel, nil, time.Minute, func(force bool) {
+	force := false
+	for {
+		select {
+		case <-done:
+			return
+		default:
+		}
 		if err := t.controlerPassage(force); err != nil {
 			log.Println("Orion :", err)
 		}
-	})
+		force = false
+		select {
+		case <-done:
+			return
+		case <-manuel:
+			force = true
+		case <-time.After(t.attente()):
+		}
+	}
+}
+
+// Conserver le suivi des vols chaque minute et lire rapidement le dernier
+// résultat, même quand la pause entre séries a déjà commencé.
+func (t *Tache) attente() time.Duration {
+	if t.lireResultats && t.scansSerie == 0 {
+		return 5 * time.Second
+	}
+	if d := time.Until(t.prochainScan); d > 0 && d < time.Minute {
+		return d
+	}
+	return time.Minute
+}
+
+func (t *Tache) pauseScans() time.Duration {
+	mini := max(1, t.param.Entier(Section, "intervalle_min"))
+	maxi := max(mini, t.param.Entier(Section, "intervalle_max"))
+	return time.Duration(mini)*time.Minute + rand.N(time.Duration(maxi-mini)*time.Minute+1)
+}
+
+func (t *Tache) finSerie() {
+	t.scansSerie = 0
+	t.prochainScan = time.Now().Add(t.pauseScans())
 }
 
 // controler effectue au plus une action par passage. Le jeu reste la source
@@ -74,6 +114,7 @@ func (t *Tache) Lancer(done, manuel <-chan struct{}) {
 func (t *Tache) controler() error { return t.controlerPassage(false) }
 
 func (t *Tache) controlerPassage(force bool) error {
+	t.lireResultats = false
 	var echeance *time.Time
 	defer func() { t.Suivi.Fin(echeance) }()
 	if !t.peutAgir() {
@@ -88,6 +129,9 @@ func (t *Tache) controlerPassage(force bool) error {
 	suivi, err := t.lireRetour()
 	if err != nil {
 		return err
+	}
+	if suivi != nil {
+		t.scansSerie = 0
 	}
 	if suivi != nil && len(suivi.Vagues) > 0 {
 		attempted, err := t.recycler(jeu, suivi, time.Now())
@@ -126,6 +170,9 @@ func (t *Tache) controlerPassage(force bool) error {
 		}
 	}
 	missions = visibles
+	if len(missions) > 0 {
+		t.scansSerie = 0
+	}
 	// Mémoriser l’origine pendant que la fiche de la livraison l’affiche.
 	// Après la dernière vague il ne reste que l’identifiant et le devis.
 	for _, m := range missions {
@@ -193,22 +240,39 @@ func (t *Tache) controlerPassage(force bool) error {
 				}
 				return jeu.ActivateOrionMission(depart, offre, t.nouveauDepart(t.autorisationDepart(jeu, depart, offre.PvP, offre.Defense, offre.Resources, ships)), t.reserveLithium)
 			})
+			if err == nil {
+				t.scansSerie = 0
+			}
 			if !errors.Is(err, wrapper.ErrOrionReserve) {
 				return err
 			}
 		}
 	}
-	if (!force && time.Now().Before(t.prochainScan)) || !t.peutAgir() || t.coucherProche() {
+	if ((!force || t.scansSerie > 0) && time.Now().Before(t.prochainScan)) || !t.peutAgir() || t.coucherProche() {
 		return nil
 	}
-	t.prochainScan = time.Now().Add(15 * time.Minute)
 	portee := t.param.Entier(Section, "portee_scan")
-	return jeu.ScanOrion(id, portee, func() int64 {
+	err = jeu.ScanOrion(id, portee, func() int64 {
 		if t.coucherProche() || t.param.Entier(Section, "portee_scan") != portee || !t.selectionActive() || t.param.Entier("slots", Section) <= 0 {
 			return -1
 		}
 		return t.reserveLithium()
 	})
+	if err != nil {
+		t.finSerie()
+		if errors.Is(err, wrapper.ErrOrionReserve) {
+			return nil
+		}
+		return err
+	}
+	t.scansSerie++
+	t.lireResultats = true
+	if t.scansSerie == 3 {
+		t.finSerie()
+	} else {
+		t.prochainScan = time.Now().Add(5*time.Second + rand.N(15*time.Second+1))
+	}
+	return nil
 }
 
 // Relire le réglage juste avant le débit. Une valeur négative annule l’action.

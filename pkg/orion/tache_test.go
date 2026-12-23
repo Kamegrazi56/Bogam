@@ -536,3 +536,60 @@ func TestOrionSeuilPendantScanEtRelais(t *testing.T) {
 	require.NoError(t, task.controler())
 	require.Equal(t, []string{"envoi"}, j.actions)
 }
+
+type paramSerie struct{ testParam }
+
+func (p paramSerie) Entier(s, k string) int {
+	if k == "intervalle_min" {
+		return 2
+	}
+	if k == "intervalle_max" {
+		return 4
+	}
+	return p.testParam.Entier(s, k)
+}
+
+func TestOrionSerie(t *testing.T) {
+	j := &testJeu{}
+	task := New(t.TempDir(), paramSerie{testParam{true}}, func() Jeu { return j }, func() bool { return false })
+	for i := 1; i <= 3; i++ {
+		avant := time.Now()
+		require.NoError(t, task.controler())
+		require.Len(t, j.actions, i)
+		if i < 3 {
+			require.False(t, task.prochainScan.Before(avant.Add(5*time.Second)))
+			require.False(t, task.prochainScan.After(time.Now().Add(20*time.Second)))
+			require.LessOrEqual(t, task.attente(), 20*time.Second)
+			require.NoError(t, task.controlerPassage(true))
+			require.Len(t, j.actions, i)
+			task.prochainScan = time.Time{}
+		} else {
+			require.False(t, task.prochainScan.Before(avant.Add(2*time.Minute)))
+			require.False(t, task.prochainScan.After(time.Now().Add(4*time.Minute)))
+			require.Equal(t, 5*time.Second, task.attente())
+		}
+	}
+	require.NoError(t, task.controler())
+	require.Len(t, j.actions, 3)
+	task.prochainScan = time.Time{}
+	require.NoError(t, task.controler())
+	require.Equal(t, 1, task.scansSerie)
+	j.livraisons = []wrapper.OrionDelivery{{ID: 1, Level: 5}}
+	require.NoError(t, task.controler())
+	require.Zero(t, task.scansSerie)
+	require.Equal(t, []string{"scan", "scan", "scan", "scan", "activation"}, j.actions)
+}
+
+type jeuSansReserve struct{ testJeu }
+
+func (j *jeuSansReserve) ScanOrion(ogame.CelestialID, int, func() int64) error {
+	return wrapper.ErrOrionReserve
+}
+func TestOrionSerieReserve(t *testing.T) {
+	j := &jeuSansReserve{}
+	task := New(t.TempDir(), paramSerie{testParam{true}}, func() Jeu { return j }, func() bool { return false })
+	require.NoError(t, task.controler())
+	require.Zero(t, task.scansSerie)
+	require.Greater(t, time.Until(task.prochainScan), time.Minute)
+	require.Empty(t, j.actions)
+}

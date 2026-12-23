@@ -90,6 +90,7 @@ func presentationPage() presentation {
 					{Titre: "Après le combat", Cles: []string{"recyclage"}, Note: "Le recyclage vise le champ visible à la position de l’anomalie, y compris les débris déjà présents."},
 					{Titre: "Flotte de Défense JcE", Note: "Défense JcE uniquement. Quantités maximales autorisées. Au moins un vaisseau de combat requis. Bogam essaie plusieurs compositions, exige 10 victoires locales sur 10 sur toutes les vagues et une victoire OGame par vague. Seuls les essais locaux conservent les dégâts de coque entre les vagues. Perte totale possible.", Cles: clesDefenseOrion(false)},
 					{Titre: "Flotte de combat JcJ", Note: "Embuscade de pirates JcJ uniquement. Quantités maximales autorisées. Au moins un vaisseau de combat requis. Bogam essaie plusieurs compositions, exige 10 victoires locales sur 10 sur toutes les vagues et une victoire OGame par vague. Seuls les essais locaux conservent les dégâts de coque entre les vagues. Perte totale possible.", Cles: clesDefenseOrion(true)},
+					{Titre: "Pause entre les séries", Note: "Sans mission compatible, Bogam lance jusqu’à trois scans espacés de 5 à 20 secondes, puis tire la durée de la pause au hasard entre ces deux bornes.", Cles: []string{"intervalle_min", "intervalle_max"}},
 					{Titre: "Scanner", Note: "Avant chaque scan, Bogam vérifie le niveau maximum disponible et l’utilise si la réserve de lithium le permet.", Cles: []string{"portee_scan", "reserve_lithium"}},
 				},
 			},
