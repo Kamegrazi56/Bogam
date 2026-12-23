@@ -178,13 +178,10 @@ var progression = []ogame.ID{
 	ogame.SpaceDockID, ogame.TerraformerID, ogame.MissileSiloID, ogame.InterstellarAnomalyScannerID,
 }
 
-// Seuil de remplissage d'un hangar à partir duquel on l'agrandit.
-const seuilHangar = 0.9
-
 // Prochain choisit le prochain bâtiment à monter (un seul), ou false s'il n'y en a pas.
 // Version simplifiée de TBot (sans calcul de retour sur investissement) :
 //  1. énergie négative : centrale solaire, sinon centrale à fusion ;
-//  2. hangar presque plein (90 %) : le hangar concerné ;
+//  2. hangars sous le niveau demandé, quel que soit leur remplissage ;
 //  3. sinon le moins cher parmi mines et installations qui ne sont pas au niveau maximum
 //     (les prérequis du jeu sont respectés) ;
 //  4. lune : base lunaire, usine de robots, porte de saut, phalange, chantier, dans cet ordre.
@@ -210,17 +207,9 @@ func Prochain(e Etat, max Maxima, lune bool) (ogame.ID, bool) {
 			}
 		}
 	}
-	type hangar struct {
-		id         ogame.ID
-		dispo, cap int64
-	}
-	for _, h := range []hangar{
-		{ogame.DeuteriumTankID, e.Dispo.Deuterium, e.Capacite.Deuterium},
-		{ogame.CrystalStorageID, e.Dispo.Crystal, e.Capacite.Crystal},
-		{ogame.MetalStorageID, e.Dispo.Metal, e.Capacite.Metal},
-	} {
-		if h.cap > 0 && float64(h.dispo) >= seuilHangar*float64(h.cap) && e.peutMonter(h.id, max) {
-			return h.id, true
+	for _, id := range []ogame.ID{ogame.DeuteriumTankID, ogame.CrystalStorageID, ogame.MetalStorageID} {
+		if e.peutMonter(id, max) {
+			return id, true
 		}
 	}
 	var meilleur ogame.ID

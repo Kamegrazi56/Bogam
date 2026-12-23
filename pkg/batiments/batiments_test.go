@@ -53,17 +53,44 @@ func TestEnergieNegative(t *testing.T) {
 	}
 }
 
-func TestHangarPresquePlein(t *testing.T) {
-	e := etatDe(map[ogame.ID]int64{})
-	e.Dispo = ogame.Resources{Metal: 95, Crystal: 10}
-	e.Capacite = ogame.Resources{Metal: 100, Crystal: 100, Deuterium: 100}
-	max := Maxima{ogame.MetalMineID: 10, ogame.MetalStorageID: 5, ogame.CrystalStorageID: 5}
-	if id, _ := Prochain(e, max, false); id != ogame.MetalStorageID {
-		t.Errorf("hangar de métal attendu, obtenu %v", id)
+func TestHangarsSansSeuilDeRemplissage(t *testing.T) {
+	for _, id := range []ogame.ID{ogame.MetalStorageID, ogame.CrystalStorageID, ogame.DeuteriumTankID} {
+		t.Run(Nom(id), func(t *testing.T) {
+			e := etatDe(map[ogame.ID]int64{id: 4})
+			e.Capacite = ogame.Resources{Metal: 100, Crystal: 100, Deuterium: 100}
+			max := Maxima{id: 5, ogame.MetalMineID: 10}
+			for _, n := range []int64{0, 50, 89, 90, 100} {
+				e.Dispo = ogame.Resources{Metal: n, Crystal: n, Deuterium: n}
+				if got, ok := Prochain(e, max, false); !ok || got != id {
+					t.Errorf("remplissage %d %% : attendu %v, obtenu %v", n, id, got)
+				}
+			}
+			e.Niveaux[id] = 5
+			if got, _ := Prochain(e, max, false); got != ogame.MetalMineID {
+				t.Errorf("plafond atteint : mine attendue, obtenu %v", got)
+			}
+		})
 	}
-	e.Dispo.Metal = 50
-	if id, _ := Prochain(e, max, false); id != ogame.MetalMineID {
-		t.Errorf("hangar à moitié plein : la mine, obtenu %v", id)
+}
+
+func TestHangarsVidesJusquAuxNiveauxDemandes(t *testing.T) {
+	e := etatDe(map[ogame.ID]int64{})
+	max := Maxima{
+		ogame.DeuteriumTankID: 2, ogame.CrystalStorageID: 1,
+		ogame.MetalStorageID: 1, ogame.MetalMineID: 1,
+	}
+	for _, attendu := range []ogame.ID{
+		ogame.DeuteriumTankID, ogame.DeuteriumTankID,
+		ogame.CrystalStorageID, ogame.MetalStorageID, ogame.MetalMineID,
+	} {
+		id, ok := Prochain(e, max, false)
+		if !ok || id != attendu {
+			t.Fatalf("niveaux %v : attendu %v, obtenu %v", e.Niveaux, attendu, id)
+		}
+		e.Niveaux[id]++
+	}
+	if id, ok := Prochain(e, max, false); ok {
+		t.Fatalf("tous les objectifs sont atteints, choix inattendu : %v", id)
 	}
 }
 

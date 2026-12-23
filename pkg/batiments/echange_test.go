@@ -168,11 +168,9 @@ func TestEchangeDesactiveParDefautNeTransporteRien(t *testing.T) {
 
 func TestEchangeCompletTransportPuisConstructionALArrivee(t *testing.T) {
 	p, j, _, tache, now := setupDeuxPlanetes(true)
-	// Même si les ressources livrées remplissent le hangar à > 90 %, le bâtiment prévu (mine de métal) part.
-	p.entiers["entrepot_metal"] = 5
-	eB := j.etats[2]
-	eB.Capacite.Metal = 820 // 800 >= 90% de 820
-	j.etats[2] = eB
+	// Seule B doit agrandir son réservoir, vide au départ.
+	p.entiers["reservoir_deuterium"] = 5
+	j.etats[1].Niveaux[ogame.DeuteriumTankID] = 5
 
 	coord := transport.NewCoordinateur()
 	tache.Coordonner(coord)
@@ -201,8 +199,8 @@ func TestEchangeCompletTransportPuisConstructionALArrivee(t *testing.T) {
 	j.livrer()
 	*now = now.Add(31 * time.Minute)
 	tache.Controler()
-	if len(j.construit) != 1 || j.construit[0].cible != 2 || j.construit[0].id != ogame.MetalMineID {
-		t.Fatalf("mine de métal attendue sur B à l'arrivée : %+v", j.construit)
+	if len(j.construit) != 1 || j.construit[0].cible != 2 || j.construit[0].id != ogame.DeuteriumTankID {
+		t.Fatalf("réservoir attendu sur B à l'arrivée : %+v", j.construit)
 	}
 	if _, ok := coord.BatimentReserve(2, ""); ok {
 		t.Error("la réservation doit être libérée après le lancement")
