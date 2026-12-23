@@ -114,7 +114,7 @@ func TestRelaisPagePleine(t *testing.T) {
 	if strings.Contains(s, "gameforge.com/cookiebanner") || strings.Contains(s, serveurTest) {
 		t.Errorf("adresse du serveur ou bandeau encore présents : %s", s)
 	}
-	if !strings.Contains(s, "http://192.168.1.210:1020/cdn/x.js") || !strings.Contains(s, "Mode manuel") || !strings.HasSuffix(s, "</body></html>") {
+	if !strings.Contains(s, "http://192.168.1.210:1020/cdn/x.js") || !strings.Contains(s, retourJeuJS) || !strings.HasSuffix(s, "</body></html>") {
 		t.Errorf("page mal réécrite : %s", s)
 	}
 	if b.derniereVals.Get("component") != "fleetdispatch" || b.derniereVals.Get("cp") != "5" {
@@ -141,8 +141,8 @@ func TestRelaisReponseAjaxResteEnTexte(t *testing.T) {
 	}
 	b.page = `<div>fragment ` + serveurTest + `</div>`
 	w = appel(e, "GET", "/game/index.php?page=ingame&component=eventlist&ajax=1", "", nil)
-	if strings.Contains(w.Body.String(), "Mode manuel") || !strings.Contains(w.Body.String(), "http://192.168.1.210:1020") {
-		t.Errorf("fragment Ajax : bouton ajouté ou adresse non réécrite : %s", w.Body.String())
+	if strings.Contains(w.Body.String(), retourJeuJS) || !strings.Contains(w.Body.String(), "http://192.168.1.210:1020") {
+		t.Errorf("fragment Ajax : redirection ajoutée ou adresse non réécrite : %s", w.Body.String())
 	}
 }
 
@@ -183,7 +183,7 @@ func TestModeManuel(t *testing.T) {
 		t.Fatal("une seconde transaction a été ouverte")
 	}
 	w := appel(e, "GET", "/game/index.php?page=ingame&component=overview", "", nil)
-	if !strings.Contains(w.Body.String(), "manuel") || b.viaTx.Load() != 1 || !strings.Contains(w.Body.String(), "var actif = true") {
+	if !strings.Contains(w.Body.String(), "manuel") || b.viaTx.Load() != 1 || !m.Actif() {
 		t.Fatalf("la page doit passer par la transaction : %s", w.Body.String())
 	}
 	if w := appel(e, "POST", "/jeu/api/manuel", `{"actif":false}`, h); w.Code != 200 || m.Actif() || b.fini.Load() != 1 {
@@ -245,10 +245,15 @@ func TestPageJeuAfficheLeJeuDansLaPage(t *testing.T) {
 	}
 }
 
-func TestBoutonAbsentDansLeCadre(t *testing.T) {
-	// Dans le cadre de l'onglet Jeu, le bouton du jeu ne s'ajoute pas (la barre de Bogam a le sien).
-	if !strings.Contains(boutonJS, "window.top !== window.self") {
-		t.Fatal("le bouton ajouté dans le jeu doit s'effacer quand le jeu est dans un cadre")
+func TestRetourJeuHorsDuCadre(t *testing.T) {
+	_, e := nouveau(&fauxBot{page: `<html><body>jeu</body></html>`})
+	w := appel(e, "GET", "/game/index.php", "", nil)
+	s := w.Body.String()
+	if !strings.Contains(s, "if (window.top === window.self)") || !strings.Contains(s, "window.location.replace('/jeu'") {
+		t.Fatal("seule la page ouverte hors du cadre doit revenir dans Bogam")
+	}
+	if !strings.Contains(string(pageHTML), `<button id="manuel"`) {
+		t.Fatal("le mode manuel doit rester accessible dans Bogam")
 	}
 }
 

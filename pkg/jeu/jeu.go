@@ -186,18 +186,13 @@ func pagePleine(page []byte) bool {
 	return bytes.Contains(page, []byte("<html")) && bytes.Contains(page, []byte("</body>"))
 }
 
-// ajouterBouton place le bouton « Mode manuel » dans une page complète du jeu.
-func ajouterBouton(page []byte, actif bool) []byte {
+// ajouterRetourJeu laisse intactes les réponses partielles du jeu.
+func ajouterRetourJeu(page []byte) []byte {
 	if !pagePleine(page) {
 		return page
 	}
-	etat := "false"
-	if actif {
-		etat = "true"
-	}
-	script := strings.Replace(boutonJS, "__ETAT__", etat, 1)
 	i := bytes.LastIndex(page, []byte("</body>"))
-	return append(append(append([]byte{}, page[:i]...), []byte(script)...), page[i:]...)
+	return append(append(append([]byte{}, page[:i]...), retourJeuJS...), page[i:]...)
 }
 
 // ErreurJeu est le texte renvoyé quand le jeu ne répond pas (sans détail technique).
@@ -229,7 +224,7 @@ func (m *Manager) relais(post bool) echo.HandlerFunc {
 		}
 		page = reecrire(page, b.ServerURL(), origine(c.Request()))
 		page = retirerBandeauCookies(page)
-		page = ajouterBouton(page, m.Actif())
+		page = ajouterRetourJeu(page)
 		// Toujours en « texte » : c'est ainsi que le serveur du jeu répond, et le jeu décode lui-même les données
 		// (déclarées en JSON, elles seraient déjà décodées et le jeu planterait, par exemple sur la Galaxie).
 		return c.Blob(http.StatusOK, echo.MIMETextHTMLCharsetUTF8, page)

@@ -2,21 +2,16 @@ package jeu
 
 import "github.com/alaingilbert/ogame/pkg/habillage"
 
-// boutonJS est ajouté à chaque page complète du jeu : un petit bouton en haut à droite pour le mode manuel.
-const boutonJS = `<script>
-(function(){
- if (window.top !== window.self) return; // dans l'onglet Jeu de Bogam, le bouton est dans la barre de Bogam
- var actif = __ETAT__;
- var b = document.createElement('button');
- b.type = 'button';
- b.style.cssText = 'position:fixed;right:10px;top:10px;z-index:3001;height:24px;padding:0 10px;cursor:pointer';
- function maj(){ b.textContent = 'Mode manuel : ' + (actif ? 'allumé' : 'éteint'); b.title = actif ? 'Le robot attend. Cliquer pour lui rendre la main.' : 'Cliquer pour mettre les tâches du robot en attente pendant que vous jouez.'; }
- function appel(m, corps){ return fetch('/jeu/api' + (corps ? '/manuel' : ''), {method:m, headers:{'X-Bogam':'1','Content-Type':'application/json'}, body: corps ? JSON.stringify(corps) : undefined}).then(function(r){ return r.json(); }); }
- b.onclick = function(){ b.disabled = true; appel('POST', {actif: !actif}).then(function(s){ if (s && s.manuel !== undefined) actif = s.manuel; else alert((s && s.error) || 'Erreur.'); }).catch(function(){ alert('Erreur.'); }).then(function(){ b.disabled = false; maj(); }); };
- setInterval(function(){ appel('GET').then(function(s){ if (s && s.manuel !== undefined && s.manuel !== actif) { actif = s.manuel; maj(); } }).catch(function(){}); }, 5000);
- maj();
- document.body.appendChild(b);
-})();
+// Une navigation hors du cadre (lien ou formulaire du jeu) doit retrouver
+// le bandeau de Bogam. Ne jamais rejouer une action ni renvoyer le formulaire.
+const retourJeuJS = `<script>
+if (window.top === window.self) {
+ const params = new URLSearchParams(window.location.search);
+ for (const nom of Array.from(params.keys())) {
+  if (nom !== 'component' && nom !== 'cp') params.delete(nom);
+ }
+ window.location.replace('/jeu' + (params.size ? '?' + params : ''));
+}
 </script>`
 
 const page = `<!doctype html>
@@ -77,7 +72,16 @@ function montrer(s){
  $('manuel').textContent = 'Mode manuel : ' + (s.manuel ? 'allumé' : 'éteint');
  $('etat').textContent = s.connecte ? (s.manuel ? 'Mode manuel allumé : les tâches du robot attendent.' : 'Robot connecté.') : 'Le robot n\'est pas connecté : ouvrez la page Compte.';
  $('etat').className = s.connecte ? 'ok' : 'att';
- if (s.connecte && !charge) { charge = true; $('jeu').src = '/game/index.php?page=ingame&component=overview'; $('jeu').hidden = false; }
+ if (s.connecte && !charge) {
+  charge = true;
+  const vue = new URL('/game/index.php?page=ingame&component=overview', location.origin);
+  const params = new URLSearchParams(location.search);
+  for (const nom of ['component', 'cp']) {
+   if (params.get(nom)) vue.searchParams.set(nom, params.get(nom));
+  }
+  $('jeu').src = vue.href;
+  $('jeu').hidden = false;
+ }
 }
 async function maj(){ try { montrer(await api('/jeu/api')); } catch(e){ $('etat').textContent = e.message; $('etat').className = 'ko'; } }
 $('manuel').onclick = async () => {
