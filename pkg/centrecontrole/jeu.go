@@ -3,12 +3,30 @@ package centrecontrole
 import (
 	"time"
 
+	"github.com/alaingilbert/ogame/pkg/batiments"
 	"github.com/alaingilbert/ogame/pkg/ogame"
+	"github.com/alaingilbert/ogame/pkg/slots"
 	"github.com/alaingilbert/ogame/pkg/wrapper"
 )
 
 // JeuOgame branche la tâche sur le robot connecté au jeu.
-type JeuOgame struct{ Bot *wrapper.OGame }
+type JeuOgame struct {
+	Bot    *wrapper.OGame
+	Limite *slots.Suivi
+}
+
+func (j JeuOgame) Flotte() batiments.JeuTransport {
+	return batiments.JeuOgame{Bot: j.Bot, Limite: j.Limite}
+}
+
+// Le bouton du Centre peut être grisé par le seul manque de ressources.
+func (j JeuOgame) ChantierLibre(c Cible) (bool, error) {
+	cons, err := j.Bot.ConstructionsBeingBuilt(c.ID)
+	if err != nil {
+		return false, err
+	}
+	return cons.Building.ID == 0, nil
+}
 
 // Cibles liste les planètes connues du robot (sans appel au jeu).
 func (j JeuOgame) Cibles() ([]Cible, error) {
@@ -51,7 +69,7 @@ func (j JeuOgame) Cout(c Cible, id ogame.ID) (ogame.Resources, time.Duration, er
 	return d.Price, d.ProductionDuration, nil
 }
 
-// Construire lance l'amélioration : c'est le seul appel qui dépense des ressources.
+// Construire lance l'amélioration.
 func (j JeuOgame) Construire(c Cible, id ogame.ID) error {
 	return j.Bot.BuildControlCenter(c.ID, id)
 }

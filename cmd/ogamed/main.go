@@ -397,7 +397,7 @@ func start(ctx context.Context, c *cli.Command) error {
 	// n'est pas allumé ; ne lance rien pendant le sommeil du robot.
 	centre := centrecontrole.New(reglages, func() centrecontrole.Jeu {
 		if b := comptes.Bot(); b != nil {
-			return centrecontrole.JeuOgame{Bot: b}
+			return centrecontrole.JeuOgame{Bot: b, Limite: slotsBatiments}
 		}
 		return nil
 	}, auRepos)

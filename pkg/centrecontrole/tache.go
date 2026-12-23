@@ -19,11 +19,12 @@ import (
 // Parametres : ce que la tâche lit dans les réglages (satisfait par *reglage.Reglages).
 type Parametres interface {
 	Actif(section string) bool
+	Booleen(section, cle string) bool
 	Entier(section, cle string) int
 	Texte(section, cle string) string
 }
 
-// Jeu : ce que la tâche fait dans le jeu. Seul Construire dépense des ressources.
+// Jeu : ce que la tâche fait dans le jeu. Les échanges passent par jeuTransport.
 type Jeu interface {
 	Cibles() ([]Cible, error)
 	Etat(c Cible) (Etat, error)
@@ -112,7 +113,7 @@ func (t *Tache) controlerPassage(force bool) {
 	t.tourMu.Lock()
 	defer t.tourMu.Unlock()
 	if !t.param.Actif(Section) {
-		t.libererToutes()
+		t.libererArrivees()
 		t.dire("Tâche éteinte.")
 		t.etaitActif = false
 		t.prochaine = map[ogame.CelestialID]time.Time{}
@@ -133,7 +134,7 @@ func (t *Tache) controlerPassage(force bool) {
 		return
 	}
 	if t.tousZero() {
-		t.libererToutes()
+		t.libererArrivees()
 		t.dire("Tous les niveaux maximum sont à 0 : rien à lancer.")
 		return
 	}
@@ -166,6 +167,7 @@ func (t *Tache) controlerPassage(force bool) {
 	}
 	t.dire("Active.")
 	max := LireMaxima(t.param.Entier)
+	tour := &tourEchange{cibles: cibles, exclus: exclus}
 	premier := true
 	for _, c := range cibles {
 		if exclus[c.cle()] {
@@ -174,6 +176,7 @@ func (t *Tache) controlerPassage(force bool) {
 			continue
 		}
 		if liv, ok := t.livraisons[c.ID]; ok && t.local().Before(liv.arrivee) {
+			passage.Retenir(&prochaine, liv.arrivee)
 			continue
 		}
 		if now := t.local(); !force && now.Before(t.prochaine[c.ID]) {
@@ -188,7 +191,7 @@ func (t *Tache) controlerPassage(force bool) {
 		}
 		premier = false
 		t.Suivi.Debut()
-		attente, msg := t.passe(jeu, c, max)
+		attente, msg := t.passe(jeu, c, max, tour)
 		t.direCible(c, msg)
 		t.prochaine[c.ID] = t.local().Add(attente)
 		passage.Retenir(&prochaine, t.prochaine[c.ID])
@@ -212,7 +215,10 @@ func (t *Tache) intervalleAlea() time.Duration {
 }
 
 // passe traite une planète. Elle renvoie le délai avant le prochain contrôle et un message.
-func (t *Tache) passe(jeu Jeu, c Cible, max Maxima) (time.Duration, string) {
+func (t *Tache) passe(jeu Jeu, c Cible, max Maxima, tour *tourEchange) (time.Duration, string) {
+	if src, ok := t.coord.BatimentReserve(c.ID, resID(c.ID)); ok {
+		return attenteMin, "Chantier réservé par " + transport.NomSource(src) + "."
+	}
 	e, err := jeu.Etat(c)
 	if err != nil {
 		t.erreur("etat"+c.String(), fmt.Sprintf("Centre de contrôle : %s illisible (%v).", c, err))
@@ -224,12 +230,17 @@ func (t *Tache) passe(jeu Jeu, c Cible, max Maxima) (time.Duration, string) {
 		return attenteErr, "Coût illisible, nouvel essai dans quelques minutes."
 	}
 	if liv, ok := t.livraisons[c.ID]; ok {
+		if liv.interplanetaire {
+			if jt, ok := jeu.(jeuTransport); ok {
+				if n, err := jt.Flotte().Attaques(); err != nil || n > 0 {
+					return attenteMin, "Arrivée : contrôle des attaques défavorable, lancement différé."
+				}
+			}
+		}
 		if liv.id != id || liv.niveau != e.Niveaux[id]+1 || t.local().After(liv.arrivee.Add(5*time.Minute)) {
 			t.liberer(c.ID)
 		} else if !e.Autorise[id] || manquant(cout, e.Dispo) != "" {
-			return attenteMin, "Apport de la Banque attendu ou construction indisponible."
-		} else {
-			defer t.liberer(c.ID)
+			return attenteMin, "Livraison attendue ou construction indisponible."
 		}
 	}
 	if id == 0 {
@@ -238,10 +249,27 @@ func (t *Tache) passe(jeu Jeu, c Cible, max Maxima) (time.Duration, string) {
 	niv := e.Niveaux[id] + 1
 	e.Dispo = transport.Deduit(e.Dispo, t.coord.RessourcesReservees(c.ID, resID(c.ID)))
 	if manque := manquant(cout, e.Dispo); manque != "" {
+		if jt, ok := jeu.(jeuTransport); ok && t.echanges() {
+			return t.approvisionner(jt, tour, c, id, niv, cout)
+		}
 		return t.attenteRessources(cout, e), fmt.Sprintf("Attend les ressources pour %s niveau %d (manque %s).", Nom(id), niv, manque)
 	}
 	if !e.Autorise[id] {
 		return attenteOccup, fmt.Sprintf("Le jeu ne laisse pas développer %s niveau %d pour l'instant (construction en cours ?).", Nom(id), niv)
+	}
+	if !t.coord.AcquerirEnvoi(transport.SourceCentre) {
+		return attenteMin, "Un autre transport est en préparation."
+	}
+	defer t.coord.LibererEnvoi(transport.SourceCentre)
+	if _, ok := t.coord.BatimentReserve(c.ID, resID(c.ID)); ok {
+		return attenteMin, "Chantier déjà réservé."
+	}
+	exclus, err := batiments.ParserExclusions(t.param.Texte(Section, CleExclure))
+	if err != nil || exclus[c.cle()] || t.dort() || !t.param.Actif(Section) || LireMaxima(t.param.Entier)[id] < niv {
+		return attenteMin, "Lancement suspendu."
+	}
+	if _, livree := t.livraisons[c.ID]; livree {
+		defer t.liberer(c.ID)
 	}
 	if err := jeu.Construire(c, id); err != nil {
 		t.erreur("construire"+c.String(), fmt.Sprintf("Centre de contrôle : %s niveau %d refusé sur %s (%v).", Nom(id), niv, c, err))
@@ -348,9 +376,10 @@ func (t *Tache) Routes(e *echo.Echo) {
 }
 
 type livraison struct {
-	id      ogame.ID
-	niveau  int64
-	arrivee time.Time
+	id              ogame.ID
+	niveau          int64
+	arrivee         time.Time
+	interplanetaire bool
 }
 
 func (t *Tache) Coordonner(coord *transport.Coordinateur) { t.coord = coord }
@@ -358,11 +387,16 @@ func (t *Tache) Coordonner(coord *transport.Coordinateur) { t.coord = coord }
 func resID(id ogame.CelestialID) string { return fmt.Sprintf("centre_controle:%d", id) }
 
 func (t *Tache) liberer(id ogame.CelestialID) {
+	// Un changement de réglage ne rappelle pas les transporteurs déjà partis.
+	// La réservation bloque aussi un second financement par la Banque.
+	if liv, ok := t.livraisons[id]; ok && t.local().Before(liv.arrivee) {
+		return
+	}
 	delete(t.livraisons, id)
 	t.coord.Liberer(resID(id))
 }
 
-func (t *Tache) libererToutes() {
+func (t *Tache) libererArrivees() {
 	for id := range t.livraisons {
 		t.liberer(id)
 	}

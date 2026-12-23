@@ -89,7 +89,8 @@ type param struct {
 	exclure string
 }
 
-func (p *param) Actif(string) bool { return p.actif }
+func (p *param) Booleen(string, string) bool { return false }
+func (p *param) Actif(string) bool           { return p.actif }
 func (p *param) Entier(_, cle string) int {
 	return p.entiers[cle]
 }

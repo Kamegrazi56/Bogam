@@ -75,7 +75,7 @@ func presentationPage() presentation {
 			},
 			"centre_controle": {
 				Intro:        "Choisissez le niveau maximum de chaque bâtiment du centre.",
-				Consequences: "Dépense de vraies ressources. Un bâtiment réglé à 0 n'est pas développé. Chaque planète développe ses propres bâtiments.",
+				Consequences: "Dépense de vraies ressources. Un bâtiment réglé à 0 n'est pas développé. Avec « Échanger des ressources entre planètes » dans Bâtiments, le Centre utilise les mêmes grands transporteurs et emplacements de flotte.",
 				Groupes: []groupe{
 					{Titre: "Niveaux maximum", Cles: []string{"collecte", "lithium", "recyclage_metal", "cristaux", "analyse", "reservoir_deuterium", "catalyseur"}},
 					{Titre: "Rythme et exclusions", Cles: []string{"intervalle_min", "intervalle_max", "exclure"}},
