@@ -1,8 +1,21 @@
 package compte
 
-import "github.com/alaingilbert/ogame/pkg/habillage"
+import (
+	_ "embed"
 
-const stylesTableau = `
+	"github.com/alaingilbert/ogame/pkg/habillage"
+)
+
+//go:embed gains.html
+var gainsHTML string
+
+//go:embed gains.css
+var gainsCSS string
+
+//go:embed gains.js
+var gainsJS string
+
+var stylesTableau = gainsCSS + `
  .ligne,.bloc h2,.entete{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
  .entete{margin-bottom:20px}
  .entete h1{margin:0;margin-right:auto}
@@ -58,6 +71,7 @@ var tableauHTML = `
   <div class="ligne"><span>État du bot</span><small>Contrôles estimés · heure locale</small></div>
   <h2 id="courant"></h2><ol id="frise"></ol>
  </section>
+` + gainsHTML + `
  <div class="grille">
   <section class="panneau bloc"><h2>Activité récente <a href="/journal">Ouvrir le journal ›</a></h2>
    <ul id="actions"></ul>
@@ -83,7 +97,7 @@ var tableauHTML = `
 <div role="status" id="actualise">Chargement…</div>
 `
 
-const scriptTableau = `
+var scriptTableau = gainsJS + `
 function gestion(ouvrir){
  $('gestion').hidden=!ouvrir;
  $('gerer').setAttribute('aria-expanded',String(ouvrir));
@@ -98,6 +112,7 @@ function heure(date){
  return new Date(date).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});
 }
 function bilan(b){
+ afficherGains(b.gains,b.modeles);
  const cours=(b.enCours||[]).join(', ');
  const etat=b.pause?'Bot en pause':b.dort?'Bot endormi':!b.actives?'Aucune automatisation activée':'En attente du prochain contrôle';
  $('courant').textContent=cours?'Contrôle en cours · '+cours:etat;

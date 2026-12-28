@@ -1,0 +1,53 @@
+<section id="gains" class="panneau">
+  <header>
+    <h2>Gains journaliers</h2>
+    <small>Heure du serveur</small>
+  </header>
+  <div class="detail">
+    <div class="line">
+      <div class="controls">
+        <button id="gain-week">7 jours</button>
+        <button id="gain-month">Mois</button>
+      </div>
+      <div class="controls" id="gain-types">
+        <button>Ressources</button>
+        <button>Vaisseaux</button>
+        <button>Antimatière</button>
+      </div>
+    </div>
+    <div class="line" style="margin-bottom:14px">
+      <button id="gain-prev">‹ Précédent</button>
+      <b id="gain-period"></b>
+      <button id="gain-next">Suivant ›</button>
+    </div>
+    <div class="line">
+      <b><i></i>Expéditions</b>
+      <b><i class="orion"></i>Projet Orion</b>
+      <small id="gain-unit" style="margin-left:auto"></small>
+    </div>
+    <nav aria-label="Choisir un jour"></nav>
+    <div class="line">
+      <strong id="gain-jour"></strong>
+      <small id="gain-etat"></small>
+    </div>
+    <div class="scroll">
+      <table aria-live="polite">
+        <thead>
+          <tr>
+            <th id="gain-item"></th>
+            <th><b><i></i>Expéditions</b></th>
+            <th><b><i class="orion"></i>Projet Orion</b></th>
+            <th>Total</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+        <tfoot></tfoot>
+      </table>
+    </div>
+  </div>
+  <footer>
+    <button id="gain-all">Total de la période</button>
+    <button id="gain-today">Aujourd’hui</button>
+  </footer>
+  <small id="gain-sync"></small>
+</section>

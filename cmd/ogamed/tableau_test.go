@@ -39,7 +39,7 @@ func TestTableau(t *testing.T) {
 			return "refus"
 		}
 		return ""
-	}, suivis)
+	}, suivis, nil)
 	w := httptest.NewRecorder()
 	e.ServeHTTP(w, httptest.NewRequest("GET", "/compte/tableau", nil))
 	var b bilan

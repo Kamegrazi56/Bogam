@@ -22,6 +22,7 @@ import (
 	"github.com/alaingilbert/ogame/pkg/farm"
 	"github.com/alaingilbert/ogame/pkg/ferraillage"
 	"github.com/alaingilbert/ogame/pkg/formesdevie"
+	"github.com/alaingilbert/ogame/pkg/gains"
 	"github.com/alaingilbert/ogame/pkg/gameforge/solvers"
 	"github.com/alaingilbert/ogame/pkg/habillage"
 	"github.com/alaingilbert/ogame/pkg/jeu"
@@ -245,10 +246,12 @@ func start(ctx context.Context, c *cli.Command) error {
 	// Onglet Journal : tout ce que le robot écrit est aussi gardé en mémoire pour la page /journal.
 	jrn := journal.New()
 	log.SetOutput(jrn.Sortie(os.Stderr))
+	historique := gains.Nouveau(compte.DossierDonnees())
 	factory := func(ctx context.Context, cfg compte.Config) (*wrapper.OGame, error) {
 		jrn.MasquerValeur(cfg.Password)
 		jrn.MasquerValeur(cfg.Jeton)
 		params := wrapper.Params{
+			Historique:     historique,
 			Logger:         log.New(jrn.Sortie(os.Stdout), "", 0),
 			Ctx:            ctx,
 			Device:         deviceInst,
@@ -646,7 +649,8 @@ func start(ctx context.Context, c *cli.Command) error {
 		defense.Section:        &defenseTache.Suivi,
 		recherches.Section:     &chercheur.Suivi,
 	}
-	tableau(e, reglages, jrn, gardien, pauseRobot, refusPassage, maps.Clone(suivis))
+	tableau(e, reglages, jrn, gardien, pauseRobot, refusPassage, maps.Clone(suivis), comptes.Bot)
+	go collecterGains(ctx, comptes.Bot, auRepos)
 	suivis[sommeil.Section] = &gardien.Suivi
 	suivis[sectionMarchand] = &suiviMarchand
 	reglages.RouteHoraires(e, refusPassage, suivis)

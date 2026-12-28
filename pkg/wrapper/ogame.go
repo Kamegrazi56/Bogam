@@ -32,6 +32,7 @@ import (
 	"github.com/alaingilbert/ogame/pkg/extractor"
 	"github.com/alaingilbert/ogame/pkg/extractor/v12_0_0"
 	v6 "github.com/alaingilbert/ogame/pkg/extractor/v6"
+	"github.com/alaingilbert/ogame/pkg/gains"
 	"github.com/alaingilbert/ogame/pkg/gameforge"
 	"github.com/alaingilbert/ogame/pkg/httpclient"
 	"github.com/alaingilbert/ogame/pkg/ogame"
@@ -47,6 +48,8 @@ import (
 // OGame is a client for ogame.org. It is safe for concurrent use by
 // multiple goroutines (thread-safe)
 type OGame struct {
+	historique  *gains.Historique
+	zoneGains   atomic.Pointer[time.Location]
 	orionChecks map[orionDuel]*orionVerdict // serialized by SendOrionMission
 	sync.Mutex
 	accountKey           atomic.Pointer[string]
@@ -113,6 +116,7 @@ type OGame struct {
 
 // Params parameters for more fine-grained initialization
 type Params struct {
+	Historique     *gains.Historique
 	Ctx            context.Context
 	Username       string
 	Password       string
@@ -183,6 +187,7 @@ func newWithParams(params Params) (*OGame, error) {
 	b.enable()
 	b.quiet = params.Quiet
 	b.logger = params.Logger
+	b.historique = params.Historique
 
 	b.universe = params.Universe
 	b.setOGameCredentials(params.Username, params.Password, params.OTPSecret, params.BearerToken)

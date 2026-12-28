@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/PuerkitoBio/goquery"
+	"github.com/alaingilbert/ogame/pkg/gains"
 	"github.com/alaingilbert/ogame/pkg/ogame"
 	"github.com/alaingilbert/ogame/pkg/taskRunner"
 	"github.com/dustin/go-humanize"
@@ -209,8 +210,20 @@ func (b *OGame) collectOrionReward(origin ogame.CelestialID, id, maxLithium int6
 	if err != nil {
 		return fmt.Errorf("mission %d, retrait non confirmé (devis de %s lithium) : %w", id, orionQuantity(cost), err)
 	}
+	butin := gains.Butin{}
+	resume := lireButinOrion(overview, id, butin)
+	if b.historique != nil {
+		if len(butin) == 0 {
+			log.Printf("Orion : gains illisibles pour la mission %d", id)
+		} else if zone := b.zoneGains.Load(); zone != nil {
+			recu := gains.Recu{ID: id, Jour: time.Now().In(zone).Format(time.DateOnly), Butin: butin}
+			if err := b.historique.Enregistrer(b.AccountKey(), gains.Orion, []gains.Recu{recu}, ""); err != nil {
+				log.Printf("Orion : gains de la mission %d non enregistrés : %v", id, err)
+			}
+		}
+	}
 	log.Printf("Orion : mission %d, retrait accepté, %s lithium dépensé, livraison attendue : %s.",
-		id, orionQuantity(cost), orionRewardSummary(overview, id))
+		id, orionQuantity(cost), resume)
 	return nil
 }
 
@@ -316,11 +329,19 @@ func orionQuantity(n int64) string {
 	return strings.ReplaceAll(humanize.Comma(n), ",", " ")
 }
 
-var orionResourceLine = regexp.MustCompile(`(?i)(m[eé]tal|cristal|crystal|deut[eé]rium) *:? *([0-9][0-9., ]*(?:[kmbt](?: |$))?)`)
+// Noms français du catalogue. Reconnaître uniquement des quantités explicites
+// dans le bloc des récompenses, jamais les flottes envoyées ou adverses.
+const orionShipNames = `petit transporteur|grand transporteur|chasseur léger|chasseur lourd|croiseur|vaisseau de bataille|vaisseau de colonisation|recycleur|sonde d['’]espionnage|bombardier|satellite solaire|destructeur|étoile de la mort|traqueur|foreuse|faucheur|éclaireur`
+
+var orionResourceLine = regexp.MustCompile(`(?i)(m[eé]tal|cristal|crystal|deut[eé]rium|antimati[eè]re|darkmatter|` + orionShipNames + `) *:? *([0-9][0-9., ]*(?:[kmbt](?: |$))?)`)
 
 // Only read earned rewards, never the estimate in the mission briefing.
 // Missing details must not interrupt a withdrawal or cause a second request.
 func orionRewardSummary(overview []byte, id int64) string {
+	return lireButinOrion(overview, id, gains.Butin{})
+}
+
+func lireButinOrion(overview []byte, id int64, butin gains.Butin) string {
 	const unknown = "ressources non précisées"
 	doc, err := goquery.NewDocumentFromReader(bytes.NewReader(overview))
 	if err != nil {
@@ -337,7 +358,8 @@ func orionRewardSummary(overview []byte, id int64) string {
 	if block.Length() == 0 {
 		block = row
 	}
-	for _, resource := range []string{"metal", "crystal", "deuterium"} {
+	block.Find(".fleetTooltip,.missionDetailsRow").Remove()
+	for _, resource := range []string{"metal", "crystal", "deuterium", "darkmatter"} {
 		block.Find("resource-icon." + resource).SetText(" " + resource + " ")
 	}
 	text := strings.Join(strings.Fields(block.Text()), " ")
@@ -345,8 +367,9 @@ func orionRewardSummary(overview []byte, id int64) string {
 		_, text, _ = strings.Cut(text, "Récompenses de mission")
 		text, _, _ = strings.Cut(text, "Flottes")
 	}
-	labels := strings.NewReplacer("metal", "métal", "crystal", "cristal", "deuterium", "deutérium")
+	labels := strings.NewReplacer("darkmatter", "antimatière", "antimatiere", "antimatière", "metal", "métal", "crystal", "cristal", "deuterium", "deutérium")
 	var parts []string
+	quantites := gains.Butin{}
 	for _, match := range orionResourceLine.FindAllStringSubmatch(text, -1) {
 		raw := strings.TrimSpace(match[2])
 		if !orionLithiumAmount.MatchString(raw) {
@@ -357,10 +380,29 @@ func orionRewardSummary(overview []byte, id int64) string {
 			return unknown
 		}
 		label := labels.Replace(strings.ToLower(match[1]))
+		switch label {
+		case "métal":
+			quantites["metal"] += n
+		case "cristal":
+			quantites["crystal"] += n
+		case "deutérium":
+			quantites["deuterium"] += n
+		case "antimatière":
+			quantites["darkmatter"] += n
+		default:
+			id := ogame.ShipName2ID(strings.ReplaceAll(label, "’", "'"))
+			if !id.IsShip() {
+				continue
+			}
+			quantites[strconv.FormatInt(int64(id), 10)] += n
+		}
 		parts = append(parts, orionQuantity(n)+" de "+label)
 	}
 	if len(parts) == 0 {
 		return unknown
+	}
+	for k, n := range quantites {
+		butin[k] = n
 	}
 	return strings.Join(parts, ", ")
 }

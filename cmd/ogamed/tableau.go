@@ -1,15 +1,20 @@
 package main
 
 import (
+	"context"
+	"log"
 	"net/http"
 	"sort"
 	"time"
 
+	"github.com/alaingilbert/ogame/pkg/gains"
 	"github.com/alaingilbert/ogame/pkg/journal"
 	"github.com/alaingilbert/ogame/pkg/passage"
 	"github.com/alaingilbert/ogame/pkg/pause"
 	"github.com/alaingilbert/ogame/pkg/reglage"
 	"github.com/alaingilbert/ogame/pkg/sommeil"
+	"github.com/alaingilbert/ogame/pkg/vaisseaux"
+	"github.com/alaingilbert/ogame/pkg/wrapper"
 	"github.com/labstack/echo/v4"
 )
 
@@ -18,18 +23,20 @@ type controlePrevu struct {
 	Date time.Time `json:"date"`
 }
 type bilan struct {
-	Actives  int             `json:"actives"`
-	Total    int             `json:"total"`
-	Pause    bool            `json:"pause"`
-	Dort     bool            `json:"dort"`
-	Sommeil  string          `json:"sommeil"`
-	EnCours  []string        `json:"enCours"`
-	Suite    []controlePrevu `json:"suite"`
-	Activite []journal.Ligne `json:"activite"`
+	Modeles  []vaisseaux.Vaisseau `json:"modeles"`
+	Gains    *gains.Vue           `json:"gains"`
+	Actives  int                  `json:"actives"`
+	Total    int                  `json:"total"`
+	Pause    bool                 `json:"pause"`
+	Dort     bool                 `json:"dort"`
+	Sommeil  string               `json:"sommeil"`
+	EnCours  []string             `json:"enCours"`
+	Suite    []controlePrevu      `json:"suite"`
+	Activite []journal.Ligne      `json:"activite"`
 }
 
 // Le tableau ne fait aucune lecture du jeu et n'avance aucun contrôle.
-func tableau(e *echo.Echo, r *reglage.Reglages, j *journal.Journal, g *sommeil.Gardien, p *pause.Pause, refus func(string) string, suivis map[string]*passage.Suivi) {
+func tableau(e *echo.Echo, r *reglage.Reglages, j *journal.Journal, g *sommeil.Gardien, p *pause.Pause, refus func(string) string, suivis map[string]*passage.Suivi, bot func() *wrapper.OGame) {
 	catalogue := reglage.Catalogue()
 	e.GET("/compte/tableau", func(c echo.Context) error {
 		c.Response().Header().Set("Cache-Control", "no-store")
@@ -39,7 +46,12 @@ func tableau(e *echo.Echo, r *reglage.Reglages, j *journal.Journal, g *sommeil.G
 		} else if msg == "" {
 			msg = "En attente du premier contrôle"
 		}
-		b := bilan{Pause: p.EnPause(), Dort: dort, Sommeil: msg, Activite: j.Dernieres(30)}
+		b := bilan{Modeles: vaisseaux.Vaisseaux, Pause: p.EnPause(), Dort: dort, Sommeil: msg, Activite: j.Dernieres(30)}
+		if bot != nil {
+			if jeu := bot(); jeu != nil {
+				b.Gains, _ = jeu.VueGains()
+			}
+		}
 		maintenant := time.Now()
 		ajouter := func(cle, nom string) {
 			s := suivis[cle]
@@ -76,4 +88,24 @@ func tableau(e *echo.Echo, r *reglage.Reglages, j *journal.Journal, g *sommeil.G
 		}
 		return c.JSON(http.StatusOK, b)
 	})
+}
+
+func collecterGains(ctx context.Context, bot func() *wrapper.OGame, repos func() bool) {
+	timer := time.NewTimer(15 * time.Second)
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+			delai := time.Minute
+			if jeu := bot(); jeu != nil && jeu.IsLoggedIn() && !repos() {
+				delai = 10 * time.Minute
+				if err := jeu.ActualiserGains(); err != nil {
+					log.Printf("Gains des expéditions : lecture impossible : %v", err)
+				}
+			}
+			timer.Reset(delai)
+		}
+	}
 }

@@ -1,0 +1,46 @@
+#gains{margin-top:20px;padding:0;overflow:hidden}
+#gains header,#gains footer,#gains .line,#gains .controls{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#gains header{background:var(--carte2);padding:14px 18px}
+#gains h2{margin:0;font-size:var(--t-h3)}
+#gains .detail{padding:18px}
+#gains button{font-size:14px;padding:6px;min-height:36px;font-weight:500}
+#gains .controls{justify-content:flex-start;gap:4px;padding-bottom:12px}
+#gains nav{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin:12px 0 20px}
+#gains nav button{display:grid;gap:6px;justify-items:center;align-content:end;background:transparent;border-color:transparent;padding:6px 1px}
+#gains button:hover:not(:disabled),#gains button[aria-pressed=true]{background:var(--bleu-fond);border-color:var(--clair);color:var(--texte)}
+#gains .chart{height:82px;display:flex;align-items:flex-end;gap:3px;width:100%;justify-content:center;background:repeating-linear-gradient(0deg,var(--bord) 0 1px,transparent 1px 41px)}
+#gains i{display:inline-block;background:var(--clair);border-radius:2px;width:min(22%,20px)}
+#gains .orion{background:var(--violet)}
+#gains b i{width:9px;height:9px;margin-right:5px}
+#gains b{font-weight:500}
+#gains strong{font-size:18px}
+#gains .scroll{overflow-x:auto}
+#gains table{width:100%;border-collapse:collapse;font:14px var(--mono);text-align:right}
+#gains td,#gains th{padding:12px 4px;border-bottom:1px solid var(--bord);white-space:nowrap}
+#gains th{font:500 14px var(--police);text-align:right}
+#gains th:first-child{text-align:left;white-space:normal;overflow-wrap:normal}
+#gains tfoot{background:var(--carte2);font-weight:bold}
+#gains tfoot th{padding-left:8px;font-weight:bold}
+#gains footer{padding:0 18px 12px}
+#gain-sync{display:block;padding:0 18px 16px}
+#gains .month .chart{height:36px}
+#gains .month button{gap:2px;padding:3px 0}
+@media(min-width:1050px){
+ #gains nav.month{grid-template-columns:repeat(auto-fit,minmax(0,1fr));gap:1px}
+ #gains .month .chart{height:82px}
+ #gains .month .chart i{width:7px}
+}
+@media(max-width:650px){
+ #gains .detail,#gains header,#gains footer{padding:10px}
+ #gains nav{gap:1px}
+ #gains button,#gains b{font-size:12px}
+ #gains nav button{font-size:11px}
+ #gains .chart{gap:2px}
+ #gains table,#gains th{font-size:12px}
+ #gains td,#gains th{padding:11px 3px}
+ #gains b i{margin-right:3px;width:6px;height:6px}
+ #gains strong{font-size:16px}
+}
+@media(max-width:650px){
+ #gains nav:not(.month) button span:last-child{min-height:2.5em}
+}

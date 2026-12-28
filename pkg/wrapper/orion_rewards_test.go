@@ -84,6 +84,7 @@ func TestOrionTrackedRewardHTTP(t *testing.T) {
 			}))
 			defer srv.Close()
 			bot := newTestBotForHTTP(t, srv.URL)
+			avecGains(t, bot)
 			attempts := 0
 			ok, err := bot.CollectTrackedOrionDelivery(1, 123, false, func() int64 {
 				if tc.name == "reserve" {
@@ -91,12 +92,19 @@ func TestOrionTrackedRewardHTTP(t *testing.T) {
 				}
 				return 100
 			}, func() error { attempts++; return nil })
+			vue, lectureErr := bot.VueGains()
+			require.NoError(t, lectureErr)
 			if tc.ok {
+				require.Len(t, vue.Jours, 1)
+				for _, jour := range vue.Jours {
+					require.EqualValues(t, 2780276, jour[1]["crystal"])
+				}
 				require.NoError(t, err)
 				require.Equal(t, 1, attempts)
 				require.Equal(t, 1, strings.Count(output.String(), "retrait accepté"))
 				require.Contains(t, output.String(), "mission 123, retrait accepté, "+strings.ReplaceAll(tc.cost, ".", " ")+" lithium dépensé, livraison attendue : 2 780 276 de cristal")
 			} else {
+				require.Empty(t, vue.Jours)
 				require.Error(t, err)
 				require.NotContains(t, output.String(), "retrait accepté")
 				if tc.name == "refused" {

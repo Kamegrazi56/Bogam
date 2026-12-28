@@ -229,6 +229,7 @@ func (b *OGame) loginPart3(userAccount gameforge.Account, page *parser.OverviewP
 	}
 	serverLoc := serverTime.Location()
 	b.cache.location = serverLoc
+	b.zoneGains.Store(serverLoc)
 
 	ext.SetLocation(serverLoc)
 	b.extractor = ext
