@@ -43,7 +43,7 @@ func presentationPage() presentation {
 		Familles: []famille{
 			{Titre: "Rythme", Cles: []string{"sommeil"}},
 			{Titre: "Développement", Cles: []string{"batiments", "centre_controle", "orion", "recherches", "formes_de_vie"}},
-			{Titre: "Flotte et ressources", Cles: []string{"slots", "expeditions", "cargos", "vaisseaux", "ferraillage", "import_export", "debris", "farm"}},
+			{Titre: "Flotte et ressources", Cles: []string{"slots", "expeditions", "cargos", "vaisseaux", "ferraillage", "import_export", "marche", "debris", "farm"}},
 			{Titre: "Protection et exploration", Cles: []string{"banque", "defense", defenses.Section, "colonisation", "decouverte"}},
 		},
 		Rubriques: map[string]rubrique{
@@ -152,6 +152,11 @@ func presentationPage() presentation {
 					{Titre: "Rythme et exclusions", Cles: []string{"slots_libres", "exclure", "intervalle_min", "intervalle_max"}},
 				},
 			},
+			"marche": {
+				Intro:        "Cochez les ressources que les marchands à renvoyer achètent. Laissez les autres décochées pour les conserver.",
+				Consequences: "Toutes les 15 minutes hors pause et sommeil, Bogam échange une unité, même avec un marchand déjà payé. Si le taux exige davantage ou si le stock ou la place manque, le marchand reste disponible. Aucun appel de marchand ni dépense d’antimatière.",
+				Groupes:      []groupe{{Titre: "Renvoyer le marchand qui achète", Cles: []string{"metal", "cristal", "deuterium"}}},
+			},
 			"import_export": {
 				Intro:        "Bogam achète l’offre du jour et récupère l’objet dans votre inventaire.",
 				Consequences: "Une tentative de paiement par jour du serveur, hors pause et sommeil. Aucun point d’honneur dépensé. En cas de doute après paiement, vérifiez le marchand et le journal avant toute intervention manuelle.",
@@ -254,6 +259,7 @@ var correspondanceIcones = map[string]string{
 	"expeditions":     "reg-expeditions",
 	"cargos":          "reg-cargos",
 	"vaisseaux":       "reg-vaisseaux",
+	"marche":          "reg-banque",
 	"import_export":   "reg-banque",
 	"ferraillage":     "reg-ferraillage",
 	"debris":          "reg-debris",

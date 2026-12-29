@@ -548,6 +548,16 @@ func start(ctx context.Context, c *cli.Command) error {
 		}
 		return nil
 	}}
+	var suiviMarche passage.Suivi
+	marche := tacheMarche{reglages, auRepos, func() jeuMarche {
+		if b := comptes.Bot(); b != nil && b.IsLoggedIn() {
+			return b
+		}
+		return nil
+	}}
+	go passage.Boucle(ctx.Done(), reglages.Brancher(sectionMarche), nil, intervalleMarche, func(bool) {
+		marche.controler(&suiviMarche)
+	})
 	var suiviMarchand passage.Suivi
 	go marchand.lancer(ctx.Done(), reglages.Brancher(sectionMarchand), &suiviMarchand)
 	// Tâche Ferraillage automatique : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas
@@ -652,6 +662,7 @@ func start(ctx context.Context, c *cli.Command) error {
 	tableau(e, reglages, jrn, gardien, pauseRobot, refusPassage, maps.Clone(suivis), comptes.Bot)
 	go collecterGains(ctx, comptes.Bot, auRepos)
 	suivis[sommeil.Section] = &gardien.Suivi
+	suivis[sectionMarche] = &suiviMarche
 	suivis[sectionMarchand] = &suiviMarchand
 	reglages.RouteHoraires(e, refusPassage, suivis)
 	e.GET("/", wrapper.HomeHandler)
