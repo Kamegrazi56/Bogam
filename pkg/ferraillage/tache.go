@@ -61,7 +61,8 @@ type Tache struct {
 	local func() time.Time
 	pause func(time.Duration)
 
-	// Utilisés seulement par la goroutine de Controler (pas de verrou) :
+	// Un seul passage à la fois, y compris au moment du coucher.
+	passageMu   sync.Mutex
 	prochaine   time.Time
 	derniereErr map[string]time.Time
 	etaitActif  bool
@@ -104,7 +105,13 @@ func (t *Tache) signatureReglages() string {
 // Controler fait un tour : un passage si l'heure du prochain contrôle est arrivée.
 func (t *Tache) Controler() { t.controlerPassage(false) }
 
+// AvantSommeil avance le contrôle sans contourner la pause ni les règles de sécurité.
+func (t *Tache) AvantSommeil() { t.controlerPassage(true) }
+
 func (t *Tache) controlerPassage(force bool) {
+	t.passageMu.Lock()
+	defer t.passageMu.Unlock()
+
 	var echeance *time.Time
 	defer func() { t.Suivi.Fin(echeance) }()
 	if !t.param.Actif(Section) {

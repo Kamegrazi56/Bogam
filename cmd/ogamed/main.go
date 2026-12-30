@@ -361,7 +361,6 @@ func start(ctx context.Context, c *cli.Command) error {
 	}
 	scanneur.Routes(e)
 	// Tâche Sommeil : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas allumé.
-	// Elle ne fait que lire l'heure du serveur et la liste des flottes.
 	gardien := sommeil.New(reglages, func() sommeil.Jeu {
 		if b := comptes.Bot(); b != nil {
 			return jeuSommeil{b}
@@ -369,7 +368,6 @@ func start(ctx context.Context, c *cli.Command) error {
 		return nil
 	})
 	gardien.Routes(e)
-	go gardien.Lancer(ctx.Done(), reglages.Brancher(sommeil.Section))
 	// Pause du robot (commande /pause de Discord) : les tâches ne lancent plus rien de nouveau, comme
 	// pendant le sommeil. La Défense garde sa propre règle (elle surveille les attaques même en pause).
 	pauseRobot := pause.New(compte.DossierDonnees())
@@ -382,6 +380,18 @@ func start(ctx context.Context, c *cli.Command) error {
 	go pauseRobot.Lancer(ctx.Done()) // termine les pauses avec durée
 	pauseRobot.Routes(e)             // bouton On/Off de la barre du haut
 	auRepos := pauseRobot.OuDort(gardien.Dort)
+	// Tâche Ferraillage automatique : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas
+	// allumé ; ne ferraille rien tant qu'aucune planète n'est choisie, ne touche jamais un type de
+	// vaisseau dont la case « à garder » est vide, ne fait rien pendant le sommeil.
+	ferraillageTache := ferraillage.New(reglages, func() ferraillage.Jeu {
+		if b := comptes.Bot(); b != nil {
+			return ferraillage.JeuOgame{Bot: b}
+		}
+		return nil
+	}, auRepos)
+	ferraillageTache.Routes(e)
+	gardien.AvantSommeil = ferraillageTache.AvantSommeil
+	go gardien.Lancer(ctx.Done(), reglages.Brancher(sommeil.Section))
 	// Coordinateur partagé entre Bâtiments, Recherches et Construire : évite d'utiliser en même temps
 	// les mêmes ressources ou transporteurs et arbitre la priorité (premier payable, puis le plus coûteux).
 	coordTransport := transport.NewCoordinateur()
@@ -560,16 +570,6 @@ func start(ctx context.Context, c *cli.Command) error {
 	})
 	var suiviMarchand passage.Suivi
 	go marchand.lancer(ctx.Done(), reglages.Brancher(sectionMarchand), &suiviMarchand)
-	// Tâche Ferraillage automatique : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas
-	// allumé ; ne ferraille rien tant qu'aucune planète n'est choisie, ne touche jamais un type de
-	// vaisseau dont la case « à garder » est vide, ne fait rien pendant le sommeil.
-	ferraillageTache := ferraillage.New(reglages, func() ferraillage.Jeu {
-		if b := comptes.Bot(); b != nil {
-			return ferraillage.JeuOgame{Bot: b}
-		}
-		return nil
-	}, auRepos)
-	ferraillageTache.Routes(e)
 	go ferraillageTache.Lancer(ctx.Done(), reglages.Brancher(ferraillage.Section))
 	// Tâche Vaisseaux par planète : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas
 	// allumé ; envoie d'abord les surplus entre planètes en Stationner puis construit les vaisseaux

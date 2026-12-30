@@ -6,8 +6,8 @@
 // Si l'option « ne pas dormir si des flottes sont en vol » est allumée, le robot attend
 // le retour des flottes qui rentreraient pendant le sommeil avant de s'endormir.
 //
-// Ce paquet ne fait rien dans le jeu : il lit l'heure du serveur et la liste des flottes
-// (lecture seule). La tâche est éteinte tant que l'interrupteur « Actif » de l'onglet
+// Le gardien lit l'heure du serveur et la liste des flottes
+// puis peut déclencher un dernier passage avant le coucher. La tâche est éteinte tant que l'interrupteur « Actif » de l'onglet
 // Réglage ne l'allume pas.
 package sommeil
 
@@ -83,9 +83,13 @@ type horlogeServeur struct {
 
 // Gardien décide si le robot dort. Il se lance avec Lancer.
 type Gardien struct {
-	param Parametres
-	jeu   func() Jeu // nil tant que le jeu n'est pas connecté
-	local func() time.Time
+	// AvantSommeil est appelé une fois par coucher, après l'attente des flottes.
+	// À configurer avant Lancer.
+	AvantSommeil func()
+	controleMu   sync.Mutex
+	param        Parametres
+	jeu          func() Jeu // nil tant que le jeu n'est pas connecté
+	local        func() time.Time
 
 	Suivi   passage.Suivi
 	endormi atomic.Bool
@@ -122,6 +126,8 @@ func (g *Gardien) Lancer(done, manuel <-chan struct{}) {
 func (g *Gardien) Controler() { defer g.Suivi.Fin(nil); g.controlerPassage(false) }
 
 func (g *Gardien) controlerPassage(force bool) {
+	g.controleMu.Lock()
+	defer g.controleMu.Unlock()
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if !g.param.Actif(Section) {
@@ -190,6 +196,15 @@ func (g *Gardien) controlerPassage(force bool) {
 		}
 	}
 	g.retarde = false
+	if g.AvantSommeil != nil {
+		// Laisser l'état consultable pendant les appels au jeu.
+		g.message = "Éveillé : préparation du coucher."
+		func() {
+			g.mu.Unlock()
+			defer g.mu.Lock()
+			g.AvantSommeil()
+		}()
+	}
 	g.endormi.Store(true)
 	g.message = texte
 	if horaire.Vide() {

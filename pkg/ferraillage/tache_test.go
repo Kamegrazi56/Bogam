@@ -327,3 +327,51 @@ func TestPasDeSuspensionPourUnTypeNonFerraille(t *testing.T) {
 		t.Error("le type 218 ne devait pas être ferraillé")
 	}
 }
+
+func TestAvantSommeilRespecteProtectionsEtAvancePassage(t *testing.T) {
+	p, j := reglages(), nouveauJeu()
+	pause := false
+	tache, _ := nouvelle(p, j, func() bool { return pause })
+	tache.Controler()
+	j.vaisseaux[1][203] = 125
+	tache.Controler()
+	p.actif = false
+	tache.AvantSommeil()
+	p.actif, pause = true, true
+	tache.AvantSommeil()
+	if j.lectures != 1 {
+		t.Fatal("contrôle anticipé, désactivé ou en pause")
+	}
+	pause = false
+	tache.Controler()
+	j.vaisseaux[1][203] = 150
+	tache.AvantSommeil()
+	if j.lectures != 3 || j.vaisseaux[1][203] != 100 || j.vaisseaux[2][203] != 900 {
+		t.Fatalf("passage avant échéance : %d lectures, stocks %v", j.lectures, j.vaisseaux)
+	}
+	tache.suspendre("test")
+	tache.AvantSommeil()
+	if j.lectures != 3 {
+		t.Fatal("suspension ignorée")
+	}
+}
+
+func TestAvantSommeilAvecControleSimultane(t *testing.T) {
+	j := nouveauJeu()
+	tache, _ := nouvelle(reglages(), j, nil)
+	depart := make(chan struct{})
+	fin := make(chan struct{})
+	for _, passage := range []func(){tache.Controler, tache.AvantSommeil} {
+		go func() {
+			<-depart
+			passage()
+			fin <- struct{}{}
+		}()
+	}
+	close(depart)
+	<-fin
+	<-fin
+	if len(j.faits) != 1 || j.vaisseaux[1][203] != 100 {
+		t.Fatalf("ferraillage simultané : %d actions, stocks %v", len(j.faits), j.vaisseaux)
+	}
+}

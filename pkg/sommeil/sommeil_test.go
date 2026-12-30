@@ -434,3 +434,36 @@ func TestSommeilPrevuOrion(t *testing.T) {
 		t.Fatal("sommeil éteint ou lecture supplémentaire")
 	}
 }
+
+func TestAvantSommeilApresFlottesUneFoisParCoucher(t *testing.T) {
+	loc := h(23, 20)
+	j := &jeuFaux{heure: loc, flottes: []ogame.Fleet{{Mission: ogame.Expedition, BackIn: 1800}}}
+	g := nouveau(&param{actif: true, semaine: semDefaut, pasSiVols: true}, j, &loc)
+	passages := 0
+	g.AvantSommeil = func() {
+		if _, dort, _ := g.Resume(); dort || len(j.flottes) != 0 {
+			t.Fatal("passage pendant le sommeil ou avant le retour de la flotte")
+		}
+		passages++
+	}
+	g.Controler()
+	if passages != 0 || g.Dort() {
+		t.Fatal("coucher prématuré")
+	}
+	j.flottes = nil
+	loc = loc.Add(31 * time.Minute)
+	g.Controler()
+	g.Controler()
+	if passages != 1 || !g.Dort() {
+		t.Fatalf("premier coucher : %d passage(s), dort=%v", passages, g.Dort())
+	}
+	loc = loc.Add(8 * time.Hour)
+	j.heure = h(7, 51)
+	g.Controler()
+	loc = loc.Add(16 * time.Hour)
+	j.heure = h(23, 51)
+	g.Controler()
+	if passages != 2 || !g.Dort() {
+		t.Fatalf("second coucher : %d passage(s), dort=%v", passages, g.Dort())
+	}
+}
