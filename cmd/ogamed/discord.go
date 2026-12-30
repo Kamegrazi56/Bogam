@@ -82,6 +82,7 @@ func demarrerDiscord(ctx context.Context, e *echo.Echo, jrn *journal.Journal, co
 		annuler = cancel
 		bot := bogamdiscord.Demarrer(session, cfg, robot)
 		actif.Store(bot)
+		go surveillerCombats(session, comptes.Bot, p.OuDort(gardien.Dort), bot.SignalerCombat)
 		comptes.SurPanne(bot.AlerterConnexion)
 		return bot.EtatConnexion
 	})

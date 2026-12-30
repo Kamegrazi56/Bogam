@@ -18,10 +18,11 @@ const (
 
 // Bot est la connexion Discord. Il se lance avec Demarrer.
 type Bot struct {
-	cfg     Config
-	robot   Robot
-	alertes chan string
-	etat    atomic.Value
+	cfg      Config
+	robot    Robot
+	alertes  chan string
+	rapports chan rapportCombat
+	etat     atomic.Value
 }
 
 // EtatConnexion distingue une configuration enregistrée d'une session ouverte.
@@ -36,9 +37,30 @@ func (b *Bot) EtatConnexion() string {
 // injoignable) jusqu'à l'arrêt de ctx. La configuration doit avoir été validée (Valider).
 // Il ne bloque pas et ne fait jamais échouer le robot.
 func Demarrer(ctx context.Context, cfg Config, robot Robot) *Bot {
-	b := &Bot{cfg: cfg, robot: robot, alertes: make(chan string, fileAlertes)}
+	b := &Bot{cfg: cfg, robot: robot, alertes: make(chan string, fileAlertes), rapports: make(chan rapportCombat)}
 	go b.boucle(ctx)
 	return b
+}
+
+type rapportCombat struct {
+	texte    string
+	resultat chan error
+}
+
+// SignalerCombat attend la confirmation Discord avant de mémoriser le rapport.
+func (b *Bot) SignalerCombat(ctx context.Context, texte string) error {
+	r := rapportCombat{"⚔️ **Attaque subie** · " + nettoyer(texte, longLigne), make(chan error, 1)}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case b.rapports <- r:
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case err := <-r.resultat:
+		return err
+	}
 }
 
 // Alerter envoie un message d'alerte au propriétaire dans le salon. Elle ne bloque jamais : si la
@@ -122,6 +144,9 @@ func (b *Bot) session(ctx context.Context) error {
 		select {
 		case <-ctx.Done():
 			return nil
+		case r := <-b.rapports:
+			_, err := s.ChannelMessageSendComplex(b.cfg.SalonID, b.messageAlerte(r.texte), discordgo.WithContext(ctx))
+			r.resultat <- err
 		case texte := <-b.alertes:
 			_, err := s.ChannelMessageSendComplex(b.cfg.SalonID, b.messageAlerte(texte), discordgo.WithContext(ctx))
 			if err != nil {
