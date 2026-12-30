@@ -33,13 +33,19 @@ func (j JeuOgame) Etat() (Etat, error) {
 	if err != nil {
 		return Etat{}, err
 	}
+	return etatFlottes(fleets, slots), nil
+}
+
+func etatFlottes(fleets []ogame.Fleet, slots ogame.Slots) Etat {
 	e := Etat{Utilises: slots.InUse, Total: slots.Total, ExpUtilises: slots.ExpInUse, ExpTotal: slots.ExpTotal}
+	e.ParDepart = make(map[ogame.Coordinate]int)
 	for _, f := range fleets {
 		if f.Mission == ogame.Expedition {
+			e.ParDepart[f.Origin]++
 			e.Retours = append(e.Retours, time.Duration(f.BackIn)*time.Second)
 		}
 	}
-	return e, nil
+	return e
 }
 
 // Navires lit les vaisseaux d'une planète ou lune (lecture seule).

@@ -41,6 +41,7 @@ type Etat struct {
 	Utilises, Total       int64
 	ExpUtilises, ExpTotal int64
 	Retours               []time.Duration
+	ParDepart             map[ogame.Coordinate]int
 }
 
 // Univers : ce que le jeu a déjà dit de l'univers.
@@ -118,22 +119,23 @@ func (t *Tache) Lancer(done, manuel <-chan struct{}) {
 
 // reglages : ce que la tâche lit une fois par passage. err est non nul si un réglage est invalide.
 type reglages struct {
-	origines   []ogame.Coordinate
-	flotte     ogame.ShipsInfos // vaisseaux voulus par expédition
-	duree      int64
-	carburant  int64
-	libres     int64
-	attenteMin int
-	attenteMax int
-	toutes     bool
-	majorite   bool
-	tourMin    int
-	tourMax    int
-	repartir   bool
-	portee     int
-	hasard     bool
-	planning   bool            // le planning de la semaine limite les heures d'expédition
-	semaine    semaine.Semaine // plages où les expéditions sont actives (lues seulement si planning)
+	origines     []ogame.Coordinate
+	maxParDepart int
+	flotte       ogame.ShipsInfos // vaisseaux voulus par expédition
+	duree        int64
+	carburant    int64
+	libres       int64
+	attenteMin   int
+	attenteMax   int
+	toutes       bool
+	majorite     bool
+	tourMin      int
+	tourMax      int
+	repartir     bool
+	portee       int
+	hasard       bool
+	planning     bool            // le planning de la semaine limite les heures d'expédition
+	semaine      semaine.Semaine // plages où les expéditions sont actives (lues seulement si planning)
 }
 
 func (t *Tache) lire() (r reglages, err error) {
@@ -143,6 +145,7 @@ func (t *Tache) lire() (r reglages, err error) {
 	if r.flotte, err = ParserFlotte(func(cle string) string { return t.param.Texte(Section, cle) }); err != nil {
 		return r, err
 	}
+	r.maxParDepart = t.param.Entier(Section, CleMaxParDepart)
 	r.duree = int64(t.param.Entier(Section, CleDuree))
 	r.carburant = int64(t.param.Entier(Section, CleCarburant))
 	r.libres = int64(t.param.Entier(Section, CleSlotsLibres))
@@ -348,7 +351,7 @@ func (t *Tache) passe(jeu Jeu, r reglages) (time.Duration, string) {
 		d, msg := t.attente(e, r)
 		return d, raison + " " + msg
 	}
-	envoyes, msg := t.envoyer(jeu, r, n)
+	envoyes, msg := t.envoyer(jeu, r, n, e)
 	t.mu.Lock()
 	t.envoyes += envoyes
 	t.mu.Unlock()
@@ -380,9 +383,34 @@ func (t *Tache) attente(e Etat, r reglages) (time.Duration, string) {
 	return d, "Reprise au retour des expéditions."
 }
 
+// Répartir un envoi à la fois permet de réattribuer les places des départs saturés.
+func (e Etat) repartir(n int, departs []Cible, plafond int) ([]int, int) {
+	if plafond <= 0 {
+		return Repartition(n, len(departs)), 0
+	}
+	part := make([]int, len(departs))
+	for n > 0 {
+		avant := n
+		for i, d := range departs {
+			if e.ParDepart[d.Coord]+part[i] >= plafond {
+				continue
+			}
+			part[i]++
+			n--
+			if n == 0 {
+				break
+			}
+		}
+		if n == avant {
+			break
+		}
+	}
+	return part, n
+}
+
 // envoyer envoie jusqu'à n expéditions, réparties entre les départs choisis. Elle renvoie le nombre
 // envoyé et un message sur ce qui n'a pas pu partir.
-func (t *Tache) envoyer(jeu Jeu, r reglages, n int) (int, string) {
+func (t *Tache) envoyer(jeu Jeu, r reglages, n int, e Etat) (int, string) {
 	planetes, err := jeu.Planetes()
 	if err != nil {
 		t.erreur("planetes", "Expéditions : liste des planètes illisible ("+err.Error()+").")
@@ -414,9 +442,12 @@ func (t *Tache) envoyer(jeu Jeu, r reglages, n int) (int, string) {
 		}
 	}
 	u := jeu.Univers()
-	part := Repartition(n, len(departs))
+	part, reste := e.repartir(n, departs, r.maxParDepart)
 	envoyes := 0
 	refus := ""
+	if reste > 0 {
+		refus = fmt.Sprintf("Le plafond par planète ou lune limite les envois à %d pour ce passage. ", n-reste)
+	}
 	for i, d := range departs {
 		if part[i] == 0 {
 			continue
@@ -461,15 +492,20 @@ func (t *Tache) depuis(jeu Jeu, r reglages, u Univers, d Cible, k int) (envoyes 
 		if t.dort() || !t.param.Actif(Section) {
 			return envoyes, true, "arrêt demandé"
 		}
+		if i > 0 {
+			t.pauseCourte(r)
+			if t.dort() || !t.param.Actif(Section) {
+				return envoyes, true, "arrêt demandé"
+			}
+		}
 		// Un dernier regard sur les emplacements avant chaque départ, comme TBot.
 		if e, err := t.etatLimite(jeu); err != nil {
 			t.erreur("etat", "Expéditions : flottes illisibles ("+err.Error()+").")
 			return envoyes, true, "flottes illisibles"
 		} else if e.ExpTotal-e.ExpUtilises < 1 || e.Total-e.Utilises <= r.libres {
 			return envoyes, true, ""
-		}
-		if i > 0 {
-			t.pauseCourte(r)
+		} else if r.maxParDepart > 0 && e.ParDepart[d.Coord] >= r.maxParDepart {
+			return envoyes, false, "plafond atteint"
 		}
 		dest := ogame.Coordinate{Galaxy: d.Coord.Galaxy, System: systemes[i], Position: PositionExpedition, Type: ogame.PlanetType}
 		if err := jeu.Envoyer(d, flotte, dest, r.carburant, r.duree); err != nil {

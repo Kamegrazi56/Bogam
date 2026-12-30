@@ -2,9 +2,11 @@ package expeditions
 
 import (
 	"errors"
+	"os"
 	"testing"
 	"time"
 
+	v6 "github.com/alaingilbert/ogame/pkg/extractor/v6"
 	"github.com/alaingilbert/ogame/pkg/ogame"
 	"github.com/alaingilbert/ogame/pkg/reglage"
 	"github.com/alaingilbert/ogame/pkg/semaine"
@@ -57,7 +59,12 @@ func (j *jeuFaux) Etat() (Etat, error) {
 	e := j.etat
 	e.Utilises += int64(len(j.envoyes))
 	e.ExpUtilises += int64(len(j.envoyes))
-	for range j.envoyes {
+	e.ParDepart = make(map[ogame.Coordinate]int)
+	for c, n := range j.etat.ParDepart {
+		e.ParDepart[c] = n
+	}
+	for _, envoi := range j.envoyes {
+		e.ParDepart[envoi.depuis.Coord]++
 		e.Retours = append(e.Retours, 90*time.Minute)
 	}
 	return e, j.errEtat
@@ -180,6 +187,61 @@ func TestSlotsLibresEtUneSeuleLuneChoisie(t *testing.T) {
 	tache.Controler()
 	if len(j.envoyes) != 2 {
 		t.Fatalf("%d envois : 3 emplacements dont 1 à laisser libre = 2", len(j.envoyes))
+	}
+}
+
+func TestPlafondDepartRetour(t *testing.T) {
+	p, j, dort := base()
+	p.entiers[CleMaxParDepart] = 2
+	p.textes[CleOrigines] = "5:63:8 lune ; 5:63:8"
+	j.navires[planete1.ID] = j.navires[lune1.ID]
+	j.etat.ExpTotal = 7
+	tache, _ := nouvelle(p, j, dort)
+	tache.Controler()
+	e, _ := j.Etat()
+	if len(j.envoyes) != 4 || e.ParDepart[lune1.Coord] != 2 || e.ParDepart[planete1.Coord] != 2 {
+		t.Fatalf("compteurs distincts attendus, reçu %v", e.ParDepart)
+	}
+	// Un nouveau passage, même après redémarrage, ne libère aucune place.
+	tache, _ = nouvelle(p, j, dort)
+	tache.Controler()
+	if len(j.envoyes) != 4 {
+		t.Fatal("plafond dépassé avant le retour")
+	}
+	j.envoyes = j.envoyes[1:]
+	tache, _ = nouvelle(p, j, dort)
+	tache.Controler()
+	if len(j.envoyes) != 4 || j.envoyes[3].depuis != lune1 {
+		t.Fatalf("une seule place libérée sur la lune, reçu %v", j.envoyes)
+	}
+}
+
+func TestPlafondDepartRedistribution(t *testing.T) {
+	p, j, dort := base()
+	p.entiers[CleMaxParDepart] = 2
+	p.textes[CleOrigines] = "5:63:8 lune ; 5:64:8 lune"
+	j.etat.ParDepart = map[ogame.Coordinate]int{lune1.Coord: 2}
+	j.etat.ExpUtilises = 2
+	j.etat.Retours = []time.Duration{time.Minute, time.Hour}
+	tache, _ := nouvelle(p, j, dort)
+	tache.Controler()
+	if len(j.envoyes) != 2 || j.envoyes[0].depuis != lune2 || j.envoyes[1].depuis != lune2 {
+		t.Fatalf("deux départs de la seconde lune attendus, reçu %v", j.envoyes)
+	}
+}
+
+func TestPlafondDepartPendantPause(t *testing.T) {
+	p, j, dort := base()
+	p.entiers[CleMaxParDepart] = 2
+	tache, _ := nouvelle(p, j, dort)
+	tache.pause = func(time.Duration) {
+		j.etat.ParDepart = map[ogame.Coordinate]int{lune1.Coord: 1}
+		j.etat.ExpUtilises = 1
+		j.etat.Retours = []time.Duration{time.Hour}
+	}
+	tache.Controler()
+	if len(j.envoyes) != 1 {
+		t.Fatal("départ manuel pendant la pause ignoré")
 	}
 }
 
@@ -546,5 +608,44 @@ func TestSlotsExpeditions(t *testing.T) {
 	tache.Controler()
 	if len(j.envoyes) != 1 {
 		t.Fatal(j.envoyes)
+	}
+}
+
+func TestPlafondDepartPageFlottes(t *testing.T) {
+	page, err := os.ReadFile("../../samples/v7.2/en/fleets_expeditions.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ex := v6.NewExtractor()
+	ex.SetLocation(time.FixedZone("OGT", 3600))
+	flottes, err := ex.ExtractFleets(page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	origine := ogame.NewCoordinate(1, 432, 6, ogame.PlanetType)
+	flottes = append(flottes, ogame.Fleet{Origin: origine, Mission: ogame.Transport})
+	e := etatFlottes(flottes, ogame.Slots{ExpInUse: 5})
+	if e.ParDepart[origine] != 5 || len(e.Retours) != 5 {
+		t.Fatalf("cinq expéditions, retours inclus, transport exclu, reçu %+v", e)
+	}
+}
+
+func TestPlafondDepartReglage(t *testing.T) {
+	dir := t.TempDir()
+	r := reglage.New(dir)
+	if r.Entier(Section, CleMaxParDepart) != 0 {
+		t.Fatal("plafond actif par défaut")
+	}
+	for _, n := range []float64{-1, 1.5} {
+		if r.Enregistrer(reglage.Valeurs{Section: {CleMaxParDepart: n}}) == nil {
+			t.Fatalf("valeur invalide acceptée %v", n)
+		}
+	}
+	if err := r.Enregistrer(reglage.Valeurs{Section: {CleMaxParDepart: float64(2)}}); err != nil {
+		t.Fatal(err)
+	}
+	r = reglage.New(dir)
+	if _, err := r.Charger(); err != nil || r.Entier(Section, CleMaxParDepart) != 2 {
+		t.Fatalf("plafond non conservé, erreur %v", err)
 	}
 }

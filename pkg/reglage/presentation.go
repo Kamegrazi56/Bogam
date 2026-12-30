@@ -123,7 +123,7 @@ func presentationPage() presentation {
 				Intro:        "Choisissez les départs et la composition des flottes.",
 				Consequences: "Choisissez au moins un départ. Les envois suivent les heures d’éveil et, si activé, le planning des expéditions.",
 				Groupes: []groupe{
-					{Titre: "Départs", Note: "Destination par défaut : position 16 du système de départ.", Cles: []string{"origines", "ordre_aleatoire"}},
+					{Titre: "Départs", Note: "Destination par défaut : position 16 du système de départ.", Cles: []string{"origines", "max_par_depart", "ordre_aleatoire"}},
 					{Titre: "Vaisseaux par expédition", Note: "Quantité par type. Case vide = 0.", Cles: []string{"vaisseau_202", "vaisseau_203", "vaisseau_204", "vaisseau_205", "vaisseau_206", "vaisseau_207", "vaisseau_208", "vaisseau_209", "vaisseau_210", "vaisseau_211", "vaisseau_213", "vaisseau_214", "vaisseau_215", "vaisseau_218", "vaisseau_219"}},
 					{Titre: "Durée et carburant", Cles: []string{"duree", "carburant", "slots_libres"}},
 					{Titre: "Envois et retours", Cles: []string{"attente_flotte_min", "attente_flotte_max", "attendre_toutes", "attendre_majorite", "attente_tour_min", "attente_tour_max", "repartir", "repartir_portee"}},

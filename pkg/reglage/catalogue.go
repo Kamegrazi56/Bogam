@@ -322,6 +322,7 @@ func cargos() []Champ {
 func expeditions() []Champ {
 	un, dixhuit, vingt, cinquante, gros, attente, tour := 1, 18, 20, 50, 100000000, 3600, 86400
 	champs := []Champ{
+		{Cle: "max_par_depart", Libelle: "Expéditions simultanées par planète ou lune", Aide: "Chaque planète et chaque lune a son propre compteur. Une place se libère au retour de la flotte. Saisissez 0 pour désactiver cette limite.", Type: Entier, Defaut: 0, Min: &zero},
 		{Cle: "origines", Libelle: "Planètes ou lunes de départ", Aide: "Cochez les planètes et lunes de départ. Sans scan, saisissez leurs coordonnées G:S:P.", Type: Texte, Defaut: "", LongMax: 500, Position: PosCasesDeparts},
 		{Cle: "duree", Libelle: "Durée d'exploration", Aide: "Temps que la flotte reste sur place (1 à 18 h).", Type: Entier, Defaut: 1, Min: &un, Max: &dixhuit, Duree: DureeHeures},
 	}

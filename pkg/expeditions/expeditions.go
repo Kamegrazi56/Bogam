@@ -21,22 +21,23 @@ import (
 
 // Section et clés des réglages (voir pkg/reglage/catalogue.go : un test vérifie qu'elles concordent).
 const (
-	Section        = "expeditions"
-	CleOrigines    = "origines"
-	CleDuree       = "duree"
-	CleAttenteMin  = "attente_flotte_min"
-	CleAttenteMax  = "attente_flotte_max"
-	CleToutes      = "attendre_toutes"
-	CleMajorite    = "attendre_majorite"
-	CleTourMin     = "attente_tour_min"
-	CleTourMax     = "attente_tour_max"
-	CleRepartir    = "repartir"
-	ClePortee      = "repartir_portee"
-	CleHasard      = "ordre_aleatoire"
-	CleCarburant   = "carburant"
-	CleSlotsLibres = "slots_libres"
-	ClePlanning    = "planning_actif" // interrupteur : le planning de la semaine limite les heures d'expédition
-	CleSemaine     = "semaine"        // planning de la semaine : plages où les expéditions sont actives (voir pkg/semaine)
+	Section         = "expeditions"
+	CleMaxParDepart = "max_par_depart"
+	CleOrigines     = "origines"
+	CleDuree        = "duree"
+	CleAttenteMin   = "attente_flotte_min"
+	CleAttenteMax   = "attente_flotte_max"
+	CleToutes       = "attendre_toutes"
+	CleMajorite     = "attendre_majorite"
+	CleTourMin      = "attente_tour_min"
+	CleTourMax      = "attente_tour_max"
+	CleRepartir     = "repartir"
+	ClePortee       = "repartir_portee"
+	CleHasard       = "ordre_aleatoire"
+	CleCarburant    = "carburant"
+	CleSlotsLibres  = "slots_libres"
+	ClePlanning     = "planning_actif" // interrupteur : le planning de la semaine limite les heures d'expédition
+	CleSemaine      = "semaine"        // planning de la semaine : plages où les expéditions sont actives (voir pkg/semaine)
 )
 
 // prefixeVaisseau : chaque type de vaisseau a une clé « vaisseau_<identifiant> » (nombre par expédition).
@@ -116,7 +117,7 @@ func CleVaisseau(id ogame.ID) string { return prefixeVaisseau + strconv.FormatIn
 
 // Cles liste toutes les clés de la section (hors « actif »).
 func Cles() []string {
-	out := []string{CleOrigines, CleDuree}
+	out := []string{CleOrigines, CleMaxParDepart, CleDuree}
 	for _, v := range Vaisseaux {
 		out = append(out, CleVaisseau(v.ID))
 	}
