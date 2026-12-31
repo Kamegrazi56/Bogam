@@ -2469,6 +2469,11 @@ func (b *OGame) doAuction(celestialID ogame.CelestialID, bid map[ogame.Celestial
 	return nil
 }
 
+// OffreNonFinancable conserve le prix pour vérifier le plafond du joueur.
+type OffreNonFinancable struct{ Prix int64 }
+
+func (*OffreNonFinancable) Error() string { return "ressources insuffisantes pour l’offre du jour" }
+
 func calcResources(price int64, planets ogame.PlanetResources, rates ogame.Multiplier) (url.Values, error) {
 	if price <= 0 || rates.Metal <= 0 || rates.Crystal <= 0 || rates.Deuterium <= 0 {
 		return nil, errors.New("prix ou taux du marchand invalide")
@@ -2492,7 +2497,7 @@ func calcResources(price int64, planets ogame.PlanetResources, rates ogame.Multi
 		add("deuterium", res.Deuterium, rates.Deuterium)
 	}
 	if remaining > 0 {
-		return nil, errors.New("ressources insuffisantes pour l’offre du jour")
+		return nil, &OffreNonFinancable{Prix: price}
 	}
 	return payload, nil
 }

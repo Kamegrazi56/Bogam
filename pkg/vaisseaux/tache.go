@@ -157,6 +157,7 @@ func (t *Tache) controlerPassage(force bool) {
 	var echeance *time.Time
 	defer func() { t.Suivi.Fin(echeance) }()
 	if !t.param.Actif(Section) {
+		t.Suivi.ReinitialiserDepenses()
 		t.dire("Tâche éteinte.")
 		t.etaitActif = false
 		t.prochaine = time.Time{}
@@ -183,6 +184,7 @@ func (t *Tache) controlerPassage(force bool) {
 		return
 	}
 	if !regles.aQuelqueChose() {
+		t.Suivi.Depense(0, passage.Aucune)
 		if regles.Toutes {
 			t.dire("Rien à faire : mode « toutes les planètes » sans aucun nombre à avoir dans les cases communes.")
 		} else {
@@ -192,6 +194,9 @@ func (t *Tache) controlerPassage(force bool) {
 	}
 	transferer := t.param.Booleen(Section, CleTransferer)
 	construire := t.param.Booleen(Section, CleConstruire)
+	if !construire {
+		t.Suivi.Depense(0, passage.Aucune)
+	}
 	if !transferer && !construire {
 		t.dire("Rien à faire : les transferts en Stationner et la construction sont tous les deux éteints.")
 		return
@@ -291,6 +296,10 @@ func lotCommun(manques, surplus map[ogame.ID]int64) ogame.ShipsInfos {
 // passe fait un passage complet : lecture des flottes et planètes, transferts en Stationner des
 // surplus, puis construction au chantier de ce qui manque encore.
 func (t *Tache) passe(jeu Jeu, regles Regles, exclus map[[3]int64]bool, transferer, construire bool) (time.Duration, string) {
+	if construire {
+		t.Suivi.Depense(0, passage.Inconnue)
+	}
+	incomplet := false
 	planetes, err := jeu.Planetes()
 	if err != nil {
 		t.erreur("planetes", "Vaisseaux : liste des planètes illisible ("+err.Error()+").")
@@ -323,6 +332,7 @@ func (t *Tache) passe(jeu Jeu, regles Regles, exclus map[[3]int64]bool, transfer
 		ciblesParPlanete[p.cle()] = cibles
 	}
 	if len(concernees) == 0 {
+		t.Suivi.Depense(0, passage.Aucune)
 		return t.intervalleAlea(), "Aucune planète concernée à ce passage."
 	}
 
@@ -346,6 +356,7 @@ func (t *Tache) passe(jeu Jeu, regles Regles, exclus map[[3]int64]bool, transfer
 		visitees++
 		quai, err := jeu.Vaisseaux(p)
 		if err != nil {
+			incomplet = true
 			t.erreur("vaisseaux"+p.String(), "Vaisseaux : "+p.String()+" illisible ("+err.Error()+").")
 			continue
 		}
@@ -362,6 +373,7 @@ func (t *Tache) passe(jeu Jeu, regles Regles, exclus map[[3]int64]bool, transfer
 		if besoinProd {
 			enChantier, err = jeu.Production(p)
 			if err != nil {
+				incomplet = true
 				t.erreur("prod"+p.String(), "Vaisseaux : file du chantier de "+p.String()+" illisible ("+err.Error()+").")
 				continue
 			}
@@ -563,6 +575,15 @@ func (t *Tache) passe(jeu Jeu, regles Regles, exclus map[[3]int64]bool, transfer
 		}
 	}
 
+	if construire {
+		besoin := false
+		for _, m := range manques {
+			besoin = besoin || aManque(m)
+		}
+		if besoin || !incomplet {
+			t.Suivi.Depense(0, passage.Besoin(besoin))
+		}
+	}
 	t.mu.Lock()
 	t.transferes += transferes
 	t.envois += envois

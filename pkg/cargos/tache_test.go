@@ -535,3 +535,18 @@ func TestSlotsCargos(t *testing.T) {
 		t.Fatal(j.envois)
 	}
 }
+
+func TestDepensesCargos(t *testing.T) {
+	for _, n := range []int64{99, 100} {
+		tache, p, j := nouveau()
+		p.entiers[CleGarder] = 100
+		p.booleens[CleLimiter] = false
+		p.textes[CleCible] = ""
+		j.cibles = j.cibles[:1]
+		j.inv[1] = Inventaire{File: ogame.ShipsInfos{LargeCargo: n}, ProductionEnCours: true}
+		tache.Controler()
+		if a, i := tache.Suivi.BilanDepenses(); a != (n < 100) || i {
+			t.Fatal(n, a, i)
+		}
+	}
+}

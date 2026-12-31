@@ -301,3 +301,13 @@ func TestEscaleCentre(t *testing.T) {
 		})
 	}
 }
+
+func TestDepensesSansRessources(t *testing.T) {
+	p, j, dort := base()
+	j.etat.Dispo = ogame.Resources{}
+	tache, _ := nouvelle(p, j, dort)
+	tache.Controler()
+	if a, i := tache.Suivi.BilanDepenses(); !a || i {
+		t.Fatal(a, i)
+	}
+}

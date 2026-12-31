@@ -92,6 +92,11 @@ func (j JeuOgame) Inventaire(c Cible) (Inventaire, error) {
 		return inv, err
 	}
 	inv.ProductionEnCours = len(file) > 0
+	for _, q := range file {
+		if q.ID == idCargo(true) || q.ID == idCargo(false) {
+			inv.File.AddShips(q.ID, q.Nbr)
+		}
+	}
 	cons, err := j.Bot.ConstructionsBeingBuilt(c.ID)
 	if err != nil {
 		return inv, err

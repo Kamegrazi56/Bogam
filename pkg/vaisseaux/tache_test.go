@@ -3,6 +3,7 @@ package vaisseaux
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -591,5 +592,18 @@ func TestSecondPassageNeDupliquePasLesActions(t *testing.T) {
 	tache.Controler()
 	if len(jeu.vols) != 1 || len(jeu.constructions) != 1 {
 		t.Errorf("le 2e passage a dupliqué une action : vols=%+v cons=%+v", jeu.vols, jeu.constructions)
+	}
+}
+
+func TestDepensesVaisseaux(t *testing.T) {
+	for _, n := range []int64{50, 500000} {
+		j := nouveauJeu()
+		p := reglagesDefaut()
+		p.textes = map[string]string{"cible_212": fmt.Sprint(n)}
+		tache, _ := nouvelle(p, j, nil)
+		tache.Controler()
+		if a, i := tache.Suivi.BilanDepenses(); a != (n > 50) || i {
+			t.Fatal(n, a, i)
+		}
 	}
 }

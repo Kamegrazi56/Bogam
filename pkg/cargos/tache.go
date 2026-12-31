@@ -42,6 +42,7 @@ func (c Cible) cle() [3]int64 { return [3]int64{c.Coord.Galaxy, c.Coord.System, 
 
 // Inventaire est ce que le jeu dit d'une planète ou d'une lune à l'instant du contrôle.
 type Inventaire struct {
+	File              ogame.ShipsInfos
 	PetitsCargos      int64
 	GrandsCargos      int64
 	CapaciteFlotte    int64 // capacité de chargement de tous les vaisseaux présents
@@ -142,6 +143,7 @@ func (t *Tache) controlerPassage(force bool) {
 	var echeance *time.Time
 	defer func() { t.Suivi.Fin(echeance) }()
 	if !t.param.Actif(Section) {
+		t.Suivi.ReinitialiserDepenses()
 		t.dire("Tâche éteinte.")
 		t.etaitActif = false
 		t.prochaine = time.Time{}
@@ -168,6 +170,9 @@ func (t *Tache) controlerPassage(force bool) {
 		return
 	}
 	garder := int64(t.param.Entier(Section, CleGarder))
+	if garder <= 0 {
+		t.Suivi.Depense(0, passage.Aucune)
+	}
 	suivre := t.param.Booleen(Section, CleSuivreBanque)
 	if suivre {
 		okCible = false // la cible est la lune où arrive la banque : le réglage « cible » ne sert pas
@@ -242,6 +247,10 @@ func versCible(e Etat, c Cible) bool {
 
 // passe fait un passage. Elle renvoie le délai avant le prochain et un message.
 func (t *Tache) passe(jeu Jeu, exclus map[[3]int64]bool, cible ogame.Coordinate, okCible bool, garder int64, suivre bool) (time.Duration, string) {
+	if garder > 0 {
+		t.Suivi.Depense(0, passage.Inconnue)
+	}
+	besoin, incomplet := false, false
 	cibles, err := jeu.Cibles()
 	if err != nil {
 		t.erreur("cibles", "Cargos : liste des planètes illisible ("+err.Error()+").")
@@ -301,6 +310,7 @@ func (t *Tache) passe(jeu Jeu, exclus map[[3]int64]bool, cible ogame.Coordinate,
 			continue
 		}
 		if t.param.Booleen(Section, CleSauterSiTransport) && versCible(etat, c) {
+			incomplet = incomplet || construire
 			continue
 		}
 		if t.arret() {
@@ -312,9 +322,11 @@ func (t *Tache) passe(jeu Jeu, exclus map[[3]int64]bool, cible ogame.Coordinate,
 		visitees++
 		inv, err := jeu.Inventaire(c)
 		if err != nil {
+			incomplet = incomplet || construire
 			t.erreur("inventaire"+c.String(), "Cargos : "+c.String()+" illisible ("+err.Error()+").")
 			continue
 		}
+		var commandes int64
 		if construire && !inv.ProductionEnCours && !inv.ChantierEnTravaux {
 			n := ACons(garder, nbCargos(inv, grands), inv.CapaciteFlotte, inv.Ressources.Total(), capUnit,
 				t.param.Booleen(Section, CleLimiter), int64(t.param.Entier(Section, CleParPassage)), inv.Ressources.Div(prix))
@@ -324,10 +336,17 @@ func (t *Tache) passe(jeu Jeu, exclus map[[3]int64]bool, cible ogame.Coordinate,
 					t.erreur("construire"+c.String(), fmt.Sprintf("Cargos : construction de %d %s refusée sur %s (%v).", n, nomCargo(grands), c, err))
 				} else {
 					construits += n
+					commandes = n
 					inv.Ressources = inv.Ressources.Sub(prix.Mul(n))
 					log.Printf("Cargos : %d %s mis en production sur %s.", n, nomCargo(grands), c)
 				}
 			}
+		}
+		if construire {
+			enFile := commandes + inv.File.ByID(idCargo(grands))
+			deja := nbCargos(inv, grands) + enFile
+			besoin = besoin || ACons(garder, deja, inv.CapaciteFlotte+enFile*capUnit, inv.Ressources.Total(), capUnit,
+				t.param.Booleen(Section, CleLimiter), int64(t.param.Entier(Section, CleParPassage)), garder) > 0
 		}
 		if refus >= maxRefus {
 			break
@@ -390,6 +409,9 @@ func (t *Tache) passe(jeu Jeu, exclus map[[3]int64]bool, cible ogame.Coordinate,
 		envois++
 		ressEnvoyees = ressEnvoyees.Add(charge.Ressources)
 		log.Printf("Cargos : %d %s envoyé(s) de %s vers [%d:%d:%d] (vitesse %d %%) avec %s.", charge.Cargos, nomCargo(grands), c, dest.Galaxy, dest.System, dest.Position, int(vitesse)*10, charge.Ressources)
+	}
+	if besoin || !incomplet {
+		t.Suivi.Depense(0, passage.Besoin(besoin))
 	}
 	t.mu.Lock()
 	t.construits += construits

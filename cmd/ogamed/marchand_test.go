@@ -7,6 +7,7 @@ import (
 
 	"github.com/alaingilbert/ogame/pkg/passage"
 	"github.com/alaingilbert/ogame/pkg/reglage"
+	"github.com/alaingilbert/ogame/pkg/wrapper"
 )
 
 type marchandSimule struct {
@@ -101,5 +102,29 @@ func TestHorairesMarchand(t *testing.T) {
 	if h.EnCours || h.Dernier == nil || h.Prochain == nil || h.Dernier.Before(debut) ||
 		h.Prochain.Before(debut.Add(delai)) || h.Prochain.After(time.Now().Add(delai)) {
 		t.Fatalf("horaires du marchand : %+v", h)
+	}
+}
+
+type offreSansRessources struct{ *marchandSimule }
+
+func (j *offreSansRessources) BuyOfferIf(func(int64) error) error {
+	return &wrapper.OffreNonFinancable{Prix: j.prix}
+}
+
+func TestDepensesMarchand(t *testing.T) {
+	dir := t.TempDir()
+	j := &offreSansRessources{&marchandSimule{date: time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC), compte: "test"}}
+	m := tacheMarchand{reglage.New(dir), dir, func() bool { return false }, func() jeuMarchand { return j }}
+	if err := m.reglages.Enregistrer(reglage.Valeurs{sectionMarchand: {"actif": true, "prix_max": 500}}); err != nil {
+		t.Fatal(err)
+	}
+	var s passage.Suivi
+	for _, prix := range []int64{500, 501} {
+		j.prix = prix
+		m.passage(&s)
+		s.Fin(nil)
+		if a, i := s.BilanDepenses(); a != (prix == 500) || i {
+			t.Fatal(prix, a, i)
+		}
 	}
 }

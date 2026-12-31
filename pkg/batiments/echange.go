@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/alaingilbert/ogame/pkg/ogame"
+	"github.com/alaingilbert/ogame/pkg/passage"
 	"github.com/alaingilbert/ogame/pkg/transport"
 )
 
@@ -183,11 +184,13 @@ func (t *Tache) controlerAvecEchange(force bool, jeu Jeu, cibles []Cible, exclus
 		t.Suivi.Debut()
 		e, err := jeu.Etat(p)
 		if err != nil {
+			t.Suivi.Depense(int64(p.ID), passage.Inconnue)
 			t.erreur("etat"+p.String(), fmt.Sprintf("Bâtiments : %s illisible (%v).", p, err))
 			t.direCible(p, "État illisible, nouvel essai dans quelques minutes.")
 			t.prochaine[p.ID] = t.local().Add(attenteErr)
 			continue
 		}
+		t.depenses(p, e, maxP, e.Construction)
 		if e.Construction != 0 {
 			delete(t.attentes, p.ID)
 			d := time.Duration(e.ResteConstruct)*time.Second + margeFin
@@ -384,6 +387,7 @@ func (t *Tache) controlerAvecEchange(force bool, jeu Jeu, cibles []Cible, exclus
 				t.syncCoord()
 				continue
 			}
+			t.depenses(cand.Cible, cand.Etat, maxP, cand.BatID)
 			log.Printf("Bâtiments : %s niveau %d lancé sur %s (métal %d, cristal %d, deutérium %d).",
 				Nom(cand.BatID), cand.Vers, cand.Cible, cand.Cout.Metal, cand.Cout.Crystal, cand.Cout.Deuterium)
 			delete(t.attentes, cand.Cible.ID)
@@ -594,6 +598,7 @@ func (t *Tache) traiterLivraisons(jeu Jeu, jt JeuTransport, planeteParID map[oga
 			t.direCible(liv.Cible, "État illisible à l'arrivée, nouvel essai dans quelques instants.")
 			continue
 		}
+		t.depenses(liv.Cible, e, maxP, e.Construction)
 		if e.niveau(liv.BatID) >= liv.Vers {
 			delete(t.livraisons, id)
 			t.direCible(liv.Cible, fmt.Sprintf("%s a déjà atteint le niveau %d.", Nom(liv.BatID), e.niveau(liv.BatID)))
@@ -645,6 +650,7 @@ func (t *Tache) traiterLivraisons(jeu Jeu, jt JeuTransport, planeteParID map[oga
 			t.prochaine[id] = now.Add(t.intervalleAlea())
 			continue
 		}
+		t.depenses(liv.Cible, e, maxP, liv.BatID)
 		log.Printf("Bâtiments : %s niveau %d lancé après livraison sur %s (métal %d, cristal %d, deutérium %d).",
 			Nom(liv.BatID), liv.Vers, liv.Cible, cout.Metal, cout.Crystal, cout.Deuterium)
 		if duree <= 0 {
@@ -704,6 +710,7 @@ func (t *Tache) FinancerEscale(lune ogame.Coordinate, apporter transport.ApportE
 			return false
 		}
 		niv := e.niveau(id)
+		t.Suivi.Depense(int64(p.ID), passage.EnAttente)
 		t.livraisons[p.ID] = &livraison{Escale: true, Cible: p, BatID: id, De: niv, Vers: niv + 1, Cout: cout, Duree: duree, Arrivee: t.local().Add(vol), Envois: 1}
 		delete(t.attentes, p.ID)
 		t.syncCoord()

@@ -83,6 +83,7 @@ func (t *Tache) controlerPassage(force bool) {
 	var echeance *time.Time
 	defer func() { t.Suivi.Fin(echeance) }()
 	if !t.param.Actif(Section) {
+		t.Suivi.ReinitialiserDepenses()
 		t.prochaine = time.Time{}
 		t.dire("Tâche éteinte.")
 		return
@@ -96,6 +97,8 @@ func (t *Tache) controlerPassage(force bool) {
 		return
 	}
 	t.Suivi.Debut()
+	t.Suivi.Depense(0, passage.Inconnue)
+	besoin := false
 	j := t.jeu()
 	if j == nil {
 		t.dire("En attente de connexion au jeu.")
@@ -108,7 +111,8 @@ func (t *Tache) controlerPassage(force bool) {
 	t.prochaine = time.Now().Add(time.Duration(delai) * time.Minute)
 	var construits int64
 	attentes, erreurs := 0, 0
-	for _, a := range j.Astres() {
+	astres := j.Astres()
+	for _, a := range astres {
 		if t.arret() {
 			t.dire("Arrêt demandé pendant le passage.")
 			return
@@ -134,6 +138,7 @@ func (t *Tache) controlerPassage(force bool) {
 			continue
 		}
 		if e.Travaux {
+			besoin = besoin || resteAConstruire(cibles, e, lune)
 			attentes++
 			continue
 		}
@@ -159,6 +164,10 @@ func (t *Tache) controlerPassage(force bool) {
 			construits += n
 			log.Printf("Construction défenses %v : %d %s mis en production.", a.Coord, n, d.Nom)
 		}
+		besoin = besoin || resteAConstruire(cibles, e, lune)
+	}
+	if besoin || (len(astres) > 0 && erreurs == 0) {
+		t.Suivi.Depense(0, passage.Besoin(besoin))
 	}
 	t.dire(fmt.Sprintf("%d défense(s) mise(s) en production ; %d attente(s) (ressources, prérequis, chantier ou file) ; %d erreur(s).", construits, attentes, erreurs))
 }
@@ -225,4 +234,25 @@ func (t *Tache) Routes(e *echo.Echo) {
 		t.mu.Unlock()
 		return c.JSON(200, map[string]any{"actif": t.param.Actif(Section), "message": msg})
 	})
+}
+
+func resteAConstruire(cibles map[ogame.ID]int64, e Etat, lune bool) bool {
+	for id, cible := range cibles {
+		if lune && (id == 502 || id == 503) {
+			continue
+		}
+		if id == 407 || id == 408 {
+			cible = min(cible, 1)
+		}
+		manque := cible - e.Defenses.ByID(id)
+		for _, q := range e.File {
+			if q.ID == id && q.Nbr > 0 {
+				manque -= q.Nbr
+			}
+		}
+		if manque > 0 {
+			return true
+		}
+	}
+	return false
 }

@@ -144,6 +144,7 @@ func (t *Tache) controlerPassage(force bool) {
 	defer t.tourMu.Unlock()
 	defer t.Suivi.Fin(&prochaine)
 	if !t.param.Actif(Section) {
+		t.Suivi.ReinitialiserDepenses()
 		t.dire("Tâche éteinte.")
 		t.etaitActif = false
 		t.prochaine = map[ogame.CelestialID]time.Time{}
@@ -168,19 +169,29 @@ func (t *Tache) controlerPassage(force bool) {
 	}
 	jeu := t.jeu()
 	if jeu == nil {
+		t.Suivi.Depense(0, passage.Inconnue)
 		t.dire("En attente de la connexion au jeu.")
 		return
 	}
 	cibles, err := jeu.Cibles()
 	if err != nil {
+		t.Suivi.Depense(0, passage.Inconnue)
 		t.erreur("cibles", "Bâtiments : liste des planètes illisible ("+err.Error()+").")
 		t.dire("Liste des planètes illisible.")
 		return
 	}
 	if len(cibles) == 0 {
+		t.Suivi.Depense(0, passage.Inconnue)
 		t.dire("Aucune planète connue pour l'instant.")
 		return
 	}
+	var ids []int64
+	for _, c := range cibles {
+		if !exclus[c.cle()] {
+			ids = append(ids, int64(c.ID))
+		}
+	}
+	t.Suivi.CiblesDepenses(ids)
 	t.dire("Active.")
 	maxP := LireMaxima(t.param.Entier, false)
 	maxL := LireMaxima(t.param.Entier, true)
@@ -271,9 +282,11 @@ func (t *Tache) intervalleAlea() time.Duration {
 func (t *Tache) passe(jeu Jeu, c Cible, max Maxima) (time.Duration, string) {
 	e, err := jeu.Etat(c)
 	if err != nil {
+		t.Suivi.Depense(int64(c.ID), passage.Inconnue)
 		t.erreur("etat"+c.String(), fmt.Sprintf("Bâtiments : %s illisible (%v).", c, err))
 		return attenteErr, "État illisible, nouvel essai dans quelques minutes."
 	}
+	t.depenses(c, e, max, e.Construction)
 	if e.Construction != 0 {
 		d := time.Duration(e.ResteConstruct)*time.Second + margeFin
 		return d, fmt.Sprintf("Construction en cours : %s.", Nom(e.Construction))
@@ -315,6 +328,7 @@ func (t *Tache) passe(jeu Jeu, c Cible, max Maxima) (time.Duration, string) {
 		t.erreur("construire"+c.String(), fmt.Sprintf("Bâtiments : %s niveau %d refusé sur %s (%v).", Nom(id), niv, c, err))
 		return t.intervalleAlea(), fmt.Sprintf("Le jeu a refusé %s niveau %d.", Nom(id), niv)
 	}
+	t.depenses(c, e, max, id)
 	log.Printf("Bâtiments : %s niveau %d lancé sur %s (métal %d, cristal %d, deutérium %d).",
 		Nom(id), niv, c, cout.Metal, cout.Crystal, cout.Deuterium)
 	if duree <= 0 {
@@ -413,4 +427,13 @@ func (t *Tache) Routes(e *echo.Echo) {
 		t.mu.Unlock()
 		return c.JSON(http.StatusOK, s)
 	})
+}
+
+func (t *Tache) depenses(c Cible, e Etat, max Maxima, paye ogame.ID) {
+	if paye != 0 {
+		e.ChampsLibres--
+	}
+	e.Niveaux = passage.ApresLancement(e.Niveaux, paye)
+	_, besoin := Prochain(e, max, c.Lune)
+	t.Suivi.Depense(int64(c.ID), passage.Besoin(besoin))
 }

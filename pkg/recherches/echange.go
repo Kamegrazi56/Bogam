@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/alaingilbert/ogame/pkg/ogame"
+	"github.com/alaingilbert/ogame/pkg/passage"
 	"github.com/alaingilbert/ogame/pkg/transport"
 )
 
@@ -86,11 +87,13 @@ func (t *Tache) passeAvecEchange(jeu Jeu, jt JeuTransport, c Cible, planetes []C
 	}
 	e, err := jeu.Etat(c)
 	if err != nil {
+		t.Suivi.Depense(0, passage.Inconnue)
 		t.erreur("etat"+c.String(), fmt.Sprintf("Recherches : %s illisible (%v).", c, err))
 		t.direCible(c, "État illisible, nouvel essai dans quelques minutes.")
 		t.prochaine = t.local().Add(attenteErr)
 		return
 	}
+	t.depenses(e, max, e.Recherche)
 	if e.Laboratoire == 0 {
 		t.intention = nil
 		t.syncCoord()
@@ -251,6 +254,7 @@ func (t *Tache) passeAvecEchange(jeu Jeu, jt JeuTransport, c Cible, planetes []C
 			t.prochaine = t.local().Add(t.intervalleAlea())
 			return
 		}
+		t.depenses(e, max, id)
 		log.Printf("Recherches : %s niveau %d lancée sur %s (métal %d, cristal %d, deutérium %d).",
 			Nom(id), niv, c, cout.Metal, cout.Crystal, cout.Deuterium)
 		if duree <= 0 {
@@ -442,6 +446,7 @@ func (t *Tache) traiterLivraison(jeu Jeu, jt JeuTransport, max Maxima) {
 		t.direCible(liv.Cible, "État illisible à l'arrivée, nouvel essai dans quelques instants.")
 		return
 	}
+	t.depenses(e, max, e.Recherche)
 	if e.Recherches[liv.RechID] >= liv.Vers {
 		t.livraison = nil
 		t.syncCoord()
@@ -511,6 +516,7 @@ func (t *Tache) traiterLivraison(jeu Jeu, jt JeuTransport, max Maxima) {
 		t.prochaine = now.Add(t.intervalleAlea())
 		return
 	}
+	t.depenses(e, max, liv.RechID)
 	log.Printf("Recherches : %s niveau %d lancée après livraison sur %s (métal %d, cristal %d, deutérium %d).",
 		Nom(liv.RechID), liv.Vers, liv.Cible, cout.Metal, cout.Crystal, cout.Deuterium)
 	if duree <= 0 {

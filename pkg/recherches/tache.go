@@ -134,6 +134,7 @@ func (t *Tache) controlerPassage(force bool) {
 	var echeance *time.Time
 	defer func() { t.Suivi.Fin(echeance) }()
 	if !t.param.Actif(Section) {
+		t.Suivi.ReinitialiserDepenses()
 		t.dire("Tâche éteinte.")
 		t.etaitActif = false
 		t.prochaine = time.Time{}
@@ -152,6 +153,7 @@ func (t *Tache) controlerPassage(force bool) {
 	}
 	max := LireMaxima(t.param.Entier)
 	if max.AucunMaximum() {
+		t.Suivi.Depense(0, passage.Aucune)
 		t.dire("Aucun niveau maximum choisi : rien à rechercher.")
 		if t.livraison != nil || t.intention != nil {
 			t.livraison = nil
@@ -199,6 +201,7 @@ func (t *Tache) controlerPassage(force bool) {
 		return
 	}
 	t.Suivi.Debut()
+	t.Suivi.Depense(0, passage.Inconnue)
 	jeu := t.jeu()
 	if jeu == nil {
 		t.dire("En attente de la connexion au jeu.")
@@ -300,9 +303,11 @@ func (t *Tache) intervalleAlea() time.Duration {
 func (t *Tache) passe(jeu Jeu, c Cible, max Maxima) (time.Duration, string) {
 	e, err := jeu.Etat(c)
 	if err != nil {
+		t.Suivi.Depense(0, passage.Inconnue)
 		t.erreur("etat"+c.String(), fmt.Sprintf("Recherches : %s illisible (%v).", c, err))
 		return attenteErr, "État illisible, nouvel essai dans quelques minutes."
 	}
+	t.depenses(e, max, e.Recherche)
 	if e.Laboratoire == 0 {
 		return t.intervalleAlea(), "Pas de laboratoire de recherche sur cette planète."
 	}
@@ -346,6 +351,7 @@ func (t *Tache) passe(jeu Jeu, c Cible, max Maxima) (time.Duration, string) {
 		t.erreur("lancer"+c.String(), fmt.Sprintf("Recherches : %s niveau %d refusée sur %s (%v).", Nom(id), niv, c, err))
 		return t.intervalleAlea(), fmt.Sprintf("Le jeu a refusé %s niveau %d.", Nom(id), niv)
 	}
+	t.depenses(e, max, id)
 	log.Printf("Recherches : %s niveau %d lancée sur %s (métal %d, cristal %d, deutérium %d).",
 		Nom(id), niv, c, cout.Metal, cout.Crystal, cout.Deuterium)
 	if duree <= 0 {
@@ -428,4 +434,10 @@ func (t *Tache) Routes(e *echo.Echo) {
 		t.mu.Unlock()
 		return c.JSON(http.StatusOK, s)
 	})
+}
+
+func (t *Tache) depenses(e Etat, max Maxima, paye ogame.ID) {
+	e.Recherches = passage.ApresLancement(e.Recherches, paye)
+	_, besoin := Prochain(e, max)
+	t.Suivi.Depense(0, passage.Besoin(e.Laboratoire > 0 && besoin))
 }

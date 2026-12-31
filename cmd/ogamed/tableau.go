@@ -7,6 +7,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/alaingilbert/ogame/pkg/construire"
 	"github.com/alaingilbert/ogame/pkg/gains"
 	"github.com/alaingilbert/ogame/pkg/journal"
 	"github.com/alaingilbert/ogame/pkg/passage"
@@ -22,7 +23,61 @@ type controlePrevu struct {
 	Nom  string    `json:"nom"`
 	Date time.Time `json:"date"`
 }
+type depenses struct {
+	Attente   []string `json:"attente"`
+	Incomplet []string `json:"incomplet"`
+	Marchand  string   `json:"marchand,omitempty"`
+	Banque    bool     `json:"banque"`
+}
+
+func bilanDepenses(r *reglage.Reglages, suivis map[string]*passage.Suivi, plan *construire.Plan) depenses {
+	d := depenses{Banque: r.Actif("banque")}
+	if r.Actif(sectionMarchand) {
+		d.Marchand = "à vérifier"
+		if suivi := suivis[sectionMarchand]; suivi != nil {
+			attente, incomplet := suivi.BilanDepenses()
+			if attente {
+				d.Marchand = "en attente de ressources"
+			} else if !incomplet {
+				d.Marchand = "aucun achat en attente"
+			}
+		}
+	}
+	for _, section := range []struct{ cle, nom string }{
+		{"batiments", "Bâtiments"}, {"recherches", "Recherches"}, {"vaisseaux", "Vaisseaux"}, {"construction_defenses", "Défenses"},
+		{"cargos", "Cargos"}, {"formes_de_vie", "Formes de vie"}, {"centre_controle", "Centre de contrôle"},
+	} {
+		if !r.Actif(section.cle) {
+			continue
+		}
+		attente, incomplet := false, true
+		if suivi := suivis[section.cle]; suivi != nil {
+			attente, incomplet = suivi.BilanDepenses()
+		}
+		if attente {
+			d.Attente = append(d.Attente, section.nom)
+		} else if incomplet {
+			d.Incomplet = append(d.Incomplet, section.nom)
+		}
+	}
+	if plan != nil {
+		switch plan.Etape {
+		case construire.EtapeCalcul:
+			d.Incomplet = append(d.Incomplet, "Plan de construction")
+		case construire.EtapeEnCours:
+			for _, c := range plan.Cibles {
+				if c.Etat == construire.CibleEnRoute || (!plan.EnvoisArretes && (c.Etat == construire.CiblePrevue || c.Etat == construire.CibleAttente)) {
+					d.Attente = append(d.Attente, "Plan de construction")
+					break
+				}
+			}
+		}
+	}
+	return d
+}
+
 type bilan struct {
+	Depenses depenses             `json:"depenses"`
 	Modeles  []vaisseaux.Vaisseau `json:"modeles"`
 	Gains    *gains.Vue           `json:"gains"`
 	Actives  int                  `json:"actives"`
@@ -36,7 +91,7 @@ type bilan struct {
 }
 
 // Le tableau ne fait aucune lecture du jeu et n'avance aucun contrôle.
-func tableau(e *echo.Echo, r *reglage.Reglages, j *journal.Journal, g *sommeil.Gardien, p *pause.Pause, refus func(string) string, suivis map[string]*passage.Suivi, bot func() *wrapper.OGame) {
+func tableau(e *echo.Echo, r *reglage.Reglages, j *journal.Journal, g *sommeil.Gardien, p *pause.Pause, refus func(string) string, suivis map[string]*passage.Suivi, bot func() *wrapper.OGame, plan func() *construire.Plan) {
 	catalogue := reglage.Catalogue()
 	e.GET("/compte/tableau", func(c echo.Context) error {
 		c.Response().Header().Set("Cache-Control", "no-store")
@@ -47,6 +102,7 @@ func tableau(e *echo.Echo, r *reglage.Reglages, j *journal.Journal, g *sommeil.G
 			msg = "En attente du premier contrôle"
 		}
 		b := bilan{Modeles: vaisseaux.Vaisseaux, Pause: p.EnPause(), Dort: dort, Sommeil: msg, Activite: j.Dernieres(30)}
+		b.Depenses = bilanDepenses(r, suivis, plan())
 		if bot != nil {
 			if jeu := bot(); jeu != nil {
 				b.Gains, _ = jeu.VueGains()
@@ -74,7 +130,7 @@ func tableau(e *echo.Echo, r *reglage.Reglages, j *journal.Journal, g *sommeil.G
 				continue
 			}
 			b.Actives++
-			if refus(section.Cle) != "" {
+			if section.Cle == sectionMarchand || refus(section.Cle) != "" {
 				continue
 			}
 			ajouter(section.Cle, section.Titre)

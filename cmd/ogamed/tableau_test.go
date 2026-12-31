@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alaingilbert/ogame/pkg/construire"
 	"github.com/alaingilbert/ogame/pkg/journal"
 	"github.com/alaingilbert/ogame/pkg/passage"
 	"github.com/alaingilbert/ogame/pkg/pause"
@@ -39,7 +40,7 @@ func TestTableau(t *testing.T) {
 			return "refus"
 		}
 		return ""
-	}, suivis, nil)
+	}, suivis, nil, func() *construire.Plan { return nil })
 	w := httptest.NewRecorder()
 	e.ServeHTTP(w, httptest.NewRequest("GET", "/compte/tableau", nil))
 	var b bilan
@@ -51,5 +52,28 @@ func TestTableau(t *testing.T) {
 	}
 	if len(b.Activite) != 2 || b.Activite[0].Texte == "motsecret" || b.Activite[1].Texte != "ancienne" {
 		t.Fatal(b.Activite)
+	}
+}
+
+func TestDepensesTableau(t *testing.T) {
+	r := reglage.New(t.TempDir())
+	if err := r.Enregistrer(reglage.Valeurs{"recherches": {"actif": true}, "banque": {"actif": true}}); err != nil {
+		t.Fatal(err)
+	}
+	s := map[string]*passage.Suivi{"recherches": {}, "batiments": {}}
+	s["batiments"].Depense(1, passage.EnAttente)
+	if d := bilanDepenses(r, s, nil); !d.Banque || len(d.Incomplet) != 1 || len(d.Attente) != 0 {
+		t.Fatal(d)
+	}
+	s["recherches"].Depense(0, passage.EnAttente)
+	plan := &construire.Plan{Etape: construire.EtapeEnCours, Cibles: []construire.CiblePlan{{Etat: construire.CibleAttente}, {Etat: construire.CibleEnRoute}}}
+	if d := bilanDepenses(r, s, plan); len(d.Attente) != 2 || len(d.Incomplet) != 0 {
+		t.Fatal(d)
+	}
+	s["recherches"].Depense(0, passage.Aucune)
+	plan.Cibles[0].Etat = construire.CibleLancee
+	plan.Cibles[1].Etat = construire.CibleArretee
+	if d := bilanDepenses(r, s, plan); len(d.Attente)+len(d.Incomplet) != 0 {
+		t.Fatal(d)
 	}
 }

@@ -212,3 +212,21 @@ func TestSuiviTableauBatiments(t *testing.T) {
 		t.Fatal(cours, date)
 	}
 }
+
+func TestDepensesBatiments(t *testing.T) {
+	for _, tc := range []struct {
+		maximum         int
+		manque, attente bool
+	}{{3, false, false}, {4, true, true}, {4, false, false}, {5, false, true}} {
+		p, j, dort := base()
+		p.entiers["mine_metal"] = tc.maximum
+		if tc.manque {
+			j.cout.Metal = 5000
+		}
+		tache, _ := nouvelle(p, j, dort)
+		tache.Controler()
+		if a, i := tache.Suivi.BilanDepenses(); a != tc.attente || i {
+			t.Errorf("%+v : attente %v, incomplet %v", tc, a, i)
+		}
+	}
+}

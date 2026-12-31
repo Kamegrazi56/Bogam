@@ -161,3 +161,18 @@ func TestLimitesReglages(t *testing.T) {
 		}
 	}
 }
+
+func TestDepensesDefenses(t *testing.T) {
+	r := reglage.New(t.TempDir())
+	regler(t, r, map[string]any{"actif": true, "planetes_401": 100})
+	for _, n := range []int64{99, 100} {
+		j := &fauxJeu{astres: []defenses.Astre{{ID: 1, Coord: ogame.Coordinate{Type: ogame.PlanetType}}}, e: etat()}
+		j.e.Ressources = ogame.Resources{}
+		j.e.File = []ogame.Quantifiable{{ID: 401, Nbr: n}}
+		tache := defenses.New(r, func() defenses.Jeu { return j }, nil)
+		tache.Controler()
+		if a, i := tache.Suivi.BilanDepenses(); a != (n < 100) || i {
+			t.Fatal(n, a, i)
+		}
+	}
+}

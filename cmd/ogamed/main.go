@@ -659,11 +659,11 @@ func start(ctx context.Context, c *cli.Command) error {
 		defense.Section:        &defenseTache.Suivi,
 		recherches.Section:     &chercheur.Suivi,
 	}
-	tableau(e, reglages, jrn, gardien, pauseRobot, refusPassage, maps.Clone(suivis), comptes.Bot)
+	suivis[sectionMarchand] = &suiviMarchand
+	tableau(e, reglages, jrn, gardien, pauseRobot, refusPassage, maps.Clone(suivis), comptes.Bot, quoiConstruire.PlanCourant)
 	go collecterGains(ctx, comptes.Bot, auRepos)
 	suivis[sommeil.Section] = &gardien.Suivi
 	suivis[sectionMarche] = &suiviMarche
-	suivis[sectionMarchand] = &suiviMarchand
 	reglages.RouteHoraires(e, refusPassage, suivis)
 	e.GET("/", wrapper.HomeHandler)
 	e.GET("/tasks", wrapper.TasksHandler)

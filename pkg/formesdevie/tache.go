@@ -118,6 +118,7 @@ func (t *Tache) controlerPassage(force bool) {
 	var prochaine time.Time
 	defer t.Suivi.Fin(&prochaine)
 	if !t.param.Actif(Section) {
+		t.Suivi.ReinitialiserDepenses()
 		t.dire("Tâche éteinte.")
 		t.etaitActif = false
 		t.prochaineB, t.prochaineR = map[ogame.CelestialID]time.Time{}, map[ogame.CelestialID]time.Time{}
@@ -139,24 +140,35 @@ func (t *Tache) controlerPassage(force bool) {
 	}
 	actifB, actifR := !t.tousZero(clesBatiments()), !t.tousZero(clesRecherches())
 	if !actifB && !actifR {
+		t.Suivi.CiblesDepenses(nil)
 		t.dire("Tous les niveaux maximum sont à 0 : rien à lancer.")
 		return
 	}
 	jeu := t.jeu()
 	if jeu == nil {
+		t.Suivi.Depense(0, passage.Inconnue)
 		t.dire("En attente de la connexion au jeu.")
 		return
 	}
 	cibles, err := jeu.Cibles()
 	if err != nil {
+		t.Suivi.Depense(0, passage.Inconnue)
 		t.erreur("cibles", "Formes de vie : liste des planètes illisible ("+err.Error()+").")
 		t.dire("Liste des planètes illisible.")
 		return
 	}
 	if len(cibles) == 0 {
+		t.Suivi.Depense(0, passage.Inconnue)
 		t.dire("Aucune planète connue pour l'instant.")
 		return
 	}
+	var ids []int64
+	for _, c := range cibles {
+		if !exclus[c.cle()] {
+			ids = append(ids, int64(c.ID))
+		}
+	}
+	t.Suivi.CiblesDepenses(ids)
 	t.dire("Active.")
 	maxR := LireMaximaRecherches(t.param.Entier)
 	premier := true
@@ -226,6 +238,7 @@ func (t *Tache) passe(jeu Jeu, c Cible, dueB, dueR bool, maxR MaximaRecherches) 
 
 	e, err := jeu.Etat(c)
 	if err != nil {
+		t.Suivi.Depense(int64(c.ID), passage.Inconnue)
 		t.erreur("etat"+c.String(), fmt.Sprintf("Formes de vie : %s illisible (%v).", c, err))
 		now := t.local().Add(attenteErr)
 		if dueB {
@@ -237,6 +250,7 @@ func (t *Tache) passe(jeu Jeu, c Cible, dueB, dueR bool, maxR MaximaRecherches) 
 		return
 	}
 	if e.Type == ogame.NoneLfType {
+		t.Suivi.Depense(int64(c.ID), passage.Aucune)
 		now := t.local().Add(t.intervalleAlea())
 		t.prochaineB[c.ID], t.prochaineR[c.ID] = now, now
 		b, r = "Pas de forme de vie sur cette planète.", ""
@@ -252,6 +266,11 @@ func (t *Tache) passe(jeu Jeu, c Cible, dueB, dueR bool, maxR MaximaRecherches) 
 		d, r = t.recherche(jeu, c, &e, maxR)
 		t.prochaineR[c.ID] = t.local().Add(d)
 	}
+	e.Batiments = passage.ApresLancement(e.Batiments, e.BatimentLf)
+	e.Techs = passage.ApresLancement(e.Techs, e.RechercheLf)
+	_, bat := ProchainBatiment(e, LireMaximaBatiments(t.param.Entier, e.Type))
+	_, tech := ProchaineRecherche(e, maxR)
+	t.Suivi.Depense(int64(c.ID), passage.Besoin(bat || tech))
 }
 
 func delaiFin(reste int64) time.Duration { return time.Duration(reste)*time.Second + margeFin }
@@ -300,6 +319,11 @@ func (t *Tache) essai(jeu Jeu, c Cible, e *Etat, id ogame.ID, niv int64, genre s
 	if err := jeu.Lancer(c, id); err != nil {
 		t.erreur("lancer"+c.String()+genre, fmt.Sprintf("Formes de vie : %s niveau %d refusé sur %s (%v).", n, niv, c, err))
 		return t.intervalleAlea(), fmt.Sprintf("Le jeu a refusé %s niveau %d.", n, niv)
+	}
+	if id.IsLfBuilding() {
+		e.BatimentLf = id
+	} else {
+		e.RechercheLf = id
 	}
 	log.Printf("Formes de vie : %s %s niveau %d lancée sur %s (métal %d, cristal %d, deutérium %d).",
 		strings.ToLower(genre), n, niv, c, cout.Metal, cout.Crystal, cout.Deuterium)

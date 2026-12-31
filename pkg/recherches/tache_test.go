@@ -241,3 +241,13 @@ func TestEteindreRemetLaTacheAZero(t *testing.T) {
 		t.Errorf("après extinction puis rallumage, un contrôle immédiat est attendu : %v", j.appels)
 	}
 }
+
+func TestDepensesSansRessources(t *testing.T) {
+	p, j, dort := base()
+	j.etat.Dispo = ogame.Resources{}
+	tache, _ := nouvelle(p, j, dort)
+	tache.Controler()
+	if a, i := tache.Suivi.BilanDepenses(); !a || i {
+		t.Fatal(a, i)
+	}
+}

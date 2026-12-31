@@ -113,6 +113,7 @@ func (t *Tache) controlerPassage(force bool) {
 	t.tourMu.Lock()
 	defer t.tourMu.Unlock()
 	if !t.param.Actif(Section) {
+		t.Suivi.ReinitialiserDepenses()
 		t.libererArrivees()
 		t.dire("Tâche éteinte.")
 		t.etaitActif = false
@@ -134,22 +135,26 @@ func (t *Tache) controlerPassage(force bool) {
 		return
 	}
 	if t.tousZero() {
+		t.Suivi.CiblesDepenses(nil)
 		t.libererArrivees()
 		t.dire("Tous les niveaux maximum sont à 0 : rien à lancer.")
 		return
 	}
 	jeu := t.jeu()
 	if jeu == nil {
+		t.Suivi.Depense(0, passage.Inconnue)
 		t.dire("En attente de la connexion au jeu.")
 		return
 	}
 	cibles, err := jeu.Cibles()
 	if err != nil {
+		t.Suivi.Depense(0, passage.Inconnue)
 		t.erreur("cibles", "Centre de contrôle : liste des planètes illisible ("+err.Error()+").")
 		t.dire("Liste des planètes illisible.")
 		return
 	}
 	if len(cibles) == 0 {
+		t.Suivi.Depense(0, passage.Inconnue)
 		t.dire("Aucune planète connue pour l'instant.")
 		return
 	}
@@ -165,6 +170,13 @@ func (t *Tache) controlerPassage(force bool) {
 			t.liberer(id)
 		}
 	}
+	var ids []int64
+	for _, c := range cibles {
+		if !exclus[c.cle()] {
+			ids = append(ids, int64(c.ID))
+		}
+	}
+	t.Suivi.CiblesDepenses(ids)
 	t.dire("Active.")
 	max := LireMaxima(t.param.Entier)
 	tour := &tourEchange{cibles: cibles, exclus: exclus}
@@ -221,9 +233,11 @@ func (t *Tache) passe(jeu Jeu, c Cible, max Maxima, tour *tourEchange) (time.Dur
 	}
 	e, err := jeu.Etat(c)
 	if err != nil {
+		t.Suivi.Depense(int64(c.ID), passage.Inconnue)
 		t.erreur("etat"+c.String(), fmt.Sprintf("Centre de contrôle : %s illisible (%v).", c, err))
 		return attenteErr, "État illisible, nouvel essai dans quelques minutes."
 	}
+	t.Suivi.Depense(int64(c.ID), passage.Besoin(len(Candidats(e, max)) > 0))
 	id, cout, duree, err := choix(jeu, c, e, max)
 	if err != nil {
 		t.erreur("cout"+c.String(), fmt.Sprintf("Centre de contrôle : coût illisible sur %s (%v).", c, err))
@@ -275,6 +289,8 @@ func (t *Tache) passe(jeu Jeu, c Cible, max Maxima, tour *tourEchange) (time.Dur
 		t.erreur("construire"+c.String(), fmt.Sprintf("Centre de contrôle : %s niveau %d refusé sur %s (%v).", Nom(id), niv, c, err))
 		return t.intervalleAlea(), fmt.Sprintf("Le jeu a refusé %s niveau %d.", Nom(id), niv)
 	}
+	e.Niveaux = passage.ApresLancement(e.Niveaux, id)
+	t.Suivi.Depense(int64(c.ID), passage.Besoin(len(Candidats(e, max)) > 0))
 	log.Printf("Centre de contrôle : %s niveau %d lancé sur %s (métal %d, cristal %d, deutérium %d).",
 		Nom(id), niv, c, cout.Metal, cout.Crystal, cout.Deuterium)
 	if duree <= 0 {
@@ -460,6 +476,7 @@ func (t *Tache) FinancerEscale(lune ogame.Coordinate, apporter transport.ApportE
 		}
 		arrivee := t.local().Add(vol + 10*time.Second)
 		niv := e.Niveaux[id] + 1
+		t.Suivi.Depense(int64(p.ID), passage.EnAttente)
 		t.livraisons[p.ID] = livraison{id: id, niveau: niv, arrivee: arrivee}
 		t.prochaine[p.ID] = arrivee
 		t.coord.Reserver(transport.Reservation{ID: resID(p.ID), Source: transport.SourceCentre, CibleID: p.ID, OccupeBatiment: true, Ressources: map[ogame.CelestialID]ogame.Resources{p.ID: transport.Res3(cout)}})

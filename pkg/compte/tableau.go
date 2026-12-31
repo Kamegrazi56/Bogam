@@ -31,6 +31,8 @@ var stylesTableau = gainsCSS + `
  #frise li{position:relative;border-top:2px solid var(--bord-fort);padding:14px 14px 0 0}
  #frise li:before{content:"";position:absolute;top:-8px;left:0;width:10px;height:10px;border-radius:50%;border:2px solid var(--doux);background:var(--carte)}
  #frise li:first-child:before{background:var(--clair);border-color:var(--clair);box-shadow:0 0 0 5px var(--bleu-fond)}
+ #depenses{border-top:1px solid var(--bord-fort);margin-top:16px;padding-top:14px}
+ #depenses small{display:block;margin-top:4px;white-space:pre-line}
  #frise small{display:block}
  .grille{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:20px;margin-top:20px}
  .bloc{padding:0;overflow:hidden}
@@ -70,6 +72,7 @@ var tableauHTML = `
  <section class="panneau trajet">
   <div class="ligne"><span>État du bot</span><small>Contrôles estimés · heure locale</small></div>
   <h2 id="courant"></h2><ol id="frise"></ol>
+  <div id="depenses" role="status"><strong id="etatDepenses"></strong><small id="detailDepenses"></small></div>
  </section>
 ` + gainsHTML + `
  <div class="grille">
@@ -111,7 +114,28 @@ function element(tag,texte){
 function heure(date){
  return new Date(date).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});
 }
+function afficherDepenses(d){
+ const etat=$('etatDepenses'), detail=$('detailDepenses');
+ const attentes=d?.attente||[], controles=d?.incomplet||[];
+ const lignes=[];
+ if(attentes.length){
+  etat.textContent='Dépenses en attente';
+  etat.className='ok';
+  lignes.push('Derniers contrôles · '+attentes.join(', '));
+ }else if(!d || controles.length){
+  etat.textContent='Dépenses à vérifier';
+  etat.className='';
+ }else{
+  etat.textContent='Aucune dépense de construction ou de recherche en attente';
+  etat.className='att';
+  lignes.push(d.banque?'Les ressources peuvent s’accumuler en banque.':'La banque est désactivée.');
+ }
+ if(controles.length) lignes.push('Contrôles à compléter pour '+controles.join(', '));
+ if(d?.marchand) lignes.push('Import/Export · '+d.marchand);
+ detail.textContent=lignes.join('\n');
+}
 function bilan(b){
+ afficherDepenses(b.depenses);
  afficherGains(b.gains,b.modeles);
  const cours=(b.enCours||[]).join(', ');
  const etat=b.pause?'Bot en pause':b.dort?'Bot endormi':!b.actives?'Aucune automatisation activée':'En attente du prochain contrôle';
