@@ -82,13 +82,18 @@ func lireAttaque(message string, joueur int64) AttaqueSubie {
 	if json.Unmarshal([]byte(raw.AttrOr("data-raw-defenderspaceobject", "")), &cible) != nil || cible.Owner.ID != joueur || (cible.Type != "planet" && cible.Type != "moon") {
 		return a
 	}
-	if _, err := ogame.ParseCoord(a.Coord); err != nil {
+	// La position 16 est réservée aux expéditions.
+	if coord, err := ogame.ParseCoord(a.Coord); err != nil || coord.Position < 1 || coord.Position > 15 {
 		return a
 	}
 	a.Lune = cible.Type == "moon"
 	var flottes []struct {
-		Side               string
-		Player             struct{ Name string }
+		Side   string
+		Player struct {
+			Type string
+			ID   int64
+			Name string
+		}
 		CombatTechnologies []struct {
 			TechnologyID ogame.ID
 			Amount       int64
@@ -100,7 +105,7 @@ func lireAttaque(message string, joueur int64) AttaqueSubie {
 	// Un rapport groupé donne une seule alerte. La défense ne compte jamais dans le filtre.
 	noms := map[string]bool{}
 	for _, f := range flottes {
-		if f.Side != "attacker" {
+		if f.Side != "attacker" || f.Player.Type != "player" || f.Player.ID <= 0 || f.Player.ID == joueur {
 			continue
 		}
 		for _, v := range f.CombatTechnologies {
