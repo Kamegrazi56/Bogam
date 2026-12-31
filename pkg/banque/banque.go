@@ -57,6 +57,7 @@ import (
 // Section et clés des réglages (voir pkg/reglage/catalogue.go : un test vérifie qu'elles concordent).
 const (
 	Section    = "banque"
+	CleArret   = "arret_quai"
 	CleLunes   = "lunes"
 	CleSemaine = "semaine" // planning de la semaine : heures où la flotte peut être à quai (voir pkg/semaine)
 	CleSommeil = "agir_sommeil"
@@ -79,7 +80,7 @@ func Cles() []string {
 	for _, v := range expeditions.Vaisseaux {
 		out = append(out, CleVaisseau(v.ID))
 	}
-	out = append(out, CleSemaine, CleSommeil)
+	out = append(out, CleSemaine, CleSommeil, CleArret)
 	return append(out, ClesRapat()...)
 }
 

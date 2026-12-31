@@ -2,6 +2,7 @@ package reglage
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/alaingilbert/ogame/pkg/defenses"
 	projetOrion "github.com/alaingilbert/ogame/pkg/orion"
@@ -22,7 +23,7 @@ func Catalogue() []Section {
 		{Cle: "centre_controle", Titre: "Centre de contrôle (Scanner d'IA)", Description: "Les 7 bâtiments de l'onglet « Centre de contrôle » de la page Scanner d'IA, développés planète par planète jusqu'aux niveaux maximum choisis (le moins cher d'abord, un seul lancement à la fois par planète). Les échanges entre planètes utilisent le réglage et les emplacements de flotte de Bâtiments. Mettre 0 pour ne pas développer un bâtiment.", Disponible: true, Champs: centreControle()},
 		{Cle: "orion", Titre: "Projet Orion", Description: "Gère les livraisons, Défense JcE et Embuscade de pirates JcJ, puis récupère les récompenses. Utilise les conversions de lithium existantes. La réserve de lithium s’applique aux scans et aux retraits.", Disponible: true, Champs: orion(), Verifier: verifierPauseOrion},
 		{Cle: "recherches", Titre: "Recherches", Description: "Recherches lancées une par une jusqu'aux niveaux maximum choisis, sur la planète choisie (sinon celle au plus gros laboratoire). Dépense de vraies ressources. Mettre 0 pour ne pas lancer une recherche.", Disponible: true, Champs: recherches()},
-		{Cle: "banque", Titre: "Banque (flotte de lune en lune)", Description: "La « banque » est votre flotte qui vole de lune en lune en mission Stationner : en vol entre deux lunes, un autre joueur ne peut pas la trouver. À l’escale, elle attend les rapatriements en cours. Elle peut compléter une construction sur la planète liée à sa lune, en priorité pour Construire, puis Bâtiments et le Centre de contrôle. Elle envoie au plus le montant manquant si le coût peut être couvert et si elle peut repartir avec le reste. Un planning jour par jour dit à quelles heures la flotte a le droit d'être posée ; le robot choisit des vols qui arrivent dans ces heures. Dépense du carburant à chaque vol. Rien ne part tant que deux lunes, un type de vaisseau et une heure du planning ne sont pas choisis. Pour que des ressources arrivent avec la banque, deux fonctions existent, indépendantes : « Rapatrier vers la banque » dans la tâche Cargos, ou le « Rapatriement » de cette rubrique (mêmes seuils pour toutes les planètes, envoi vers la planète liée à la lune d'arrivée puis transfert vers la lune avant la pose).", Disponible: true, Champs: banque()},
+		{Cle: "banque", Titre: "Banque (flotte de lune en lune)", Description: "La « banque » est votre flotte qui vole de lune en lune en mission Stationner : en vol entre deux lunes, un autre joueur ne peut pas la trouver. À l’escale, elle attend les rapatriements en cours. Elle peut compléter une construction sur la planète liée à sa lune, en priorité pour Construire, puis Bâtiments et le Centre de contrôle. Elle envoie au plus le montant manquant si le coût peut être couvert et si elle peut repartir avec le reste. Un planning jour par jour dit à quelles heures la flotte a le droit d'être posée ; le robot choisit des vols qui arrivent dans ces heures. Dépense du carburant à chaque vol. Rien ne part tant que deux lunes, un type de vaisseau et une heure du planning ne sont pas choisis. Pour que des ressources arrivent avec la banque, deux fonctions existent, indépendantes : « Rapatrier vers la banque » dans la tâche Cargos, ou le « Rapatriement » de cette rubrique (mêmes seuils pour toutes les planètes, envoi vers la planète liée à la lune d'arrivée puis transfert vers la lune avant la pose).", Disponible: true, Champs: banque(), Verifier: verifierArretBanque},
 		{Cle: "defense", Titre: "Défense contre les attaques", Description: "Surveille les attaques qui arrivent (liste des événements du jeu, lecture seule) et écrit une alerte dans le journal. Si une planète ou lune de repli est choisie, envoie aussi la flotte de la planète ou lune visée « Stationner » vers ce repli, avec ou sans ressources : dépense du carburant. Pas de son d'alarme, pas d'espionnage ni de message à l'attaquant, pas de missiles d'interception. Rien ne part tant que la destination de repli n'est pas choisie.", Disponible: true, Champs: defense()},
 		{Cle: "slots", Titre: "Slots", Description: "Limites de flotte par fonction", Champs: plafondsSlots()},
 		{Cle: "expeditions", Titre: "Expéditions", Description: "Envoyez des flottes vers la position 16 depuis vos planètes ou lunes.", Disponible: true, Champs: expeditions()},
@@ -153,9 +154,26 @@ func defense() []Champ {
 
 // banque : réglages de la tâche « Banque ». Les clés doivent rester les mêmes que celles de
 // pkg/banque (un test le vérifie). Une case à cocher par type de vaisseau : « vaisseau_<identifiant> ».
+func verifierArretBanque(v map[string]any) error {
+	date, _ := v["arret_quai"].(string)
+	if date == "" {
+		return nil
+	}
+	cible, err := time.Parse("2006-01-02T15:04", date)
+	if err != nil || cible.Format("2006-01-02T15:04") != date {
+		return fmt.Errorf("« Arrêt à quai » demande une date et une heure valides")
+	}
+	sem, err := semaine.Lire(fmt.Sprint(v["semaine"]))
+	if err != nil || !sem.Contient(cible) || !sem.Contient(cible.Add(time.Minute)) {
+		return fmt.Errorf("« Arrêt à quai » doit tomber dans une plage autorisée du planning Banque, avec au moins une minute de marge à la fin")
+	}
+	return nil
+}
+
 func banque() []Champ {
 	un, heure, heureS, jourMin, vingt, enorme := 1, 60, 3600, 1440, 20, 2000000000
 	champs := []Champ{
+		{Cle: "arret_quai", Libelle: "Arrêt à quai", Type: Texte, Defaut: "", LongMax: 16, Aide: "Heure du serveur OGame, dans une plage autorisée du planning Banque. Effacez la date pour annuler. Une date dépassée provoque l’arrêt dès que la banque est détectée à quai."},
 		{Cle: "vol_designe", Libelle: "Flotte banque en vol", Type: Entier, Defaut: 0, Min: &zero},
 		{Cle: "empreinte_vaisseau", Libelle: "Vaisseau repère", Type: Entier, Defaut: 0, Min: &zero},
 		{Cle: "empreinte_quantite", Libelle: "Utiliser une quantité minimale", Aide: "Décochez pour reconnaître la banque dès qu’un vaisseau repère est présent.", Type: Booleen, Defaut: false},

@@ -387,6 +387,22 @@ func (r *Reglages) ecrire(v Valeurs) error {
 func (r *Reglages) Enregistrer(in Valeurs) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return r.enregistrerSousVerrou(in)
+}
+
+// ArreterBanque consomme uniquement la consigne observée, en une seule écriture.
+func (r *Reglages) ArreterBanque(date string) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	b := r.vals["banque"]
+	if date == "" || b[CleActif] != true || b["arret_quai"] != date {
+		return false, nil
+	}
+	err := r.enregistrerSousVerrou(Valeurs{"banque": {CleActif: false, "arret_quai": ""}})
+	return err == nil, err
+}
+
+func (r *Reglages) enregistrerSousVerrou(in Valeurs) error {
 	v, err := r.fusionner(r.vals, in)
 	if err != nil {
 		return err

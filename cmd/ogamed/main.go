@@ -538,7 +538,6 @@ func start(ctx context.Context, c *cli.Command) error {
 	}, gardien.Dort, pauseRobot.EnPause)
 	banqueTache.FinancerConstruction(quoiConstruire.AvecTaches(constructeur.FinancerEscale, centre.FinancerEscale))
 	banqueTache.Routes(e)
-	go banqueTache.Lancer(ctx.Done(), reglages.Brancher(banque.Section))
 	// Rapatriement des ressources vers la banque (section « banque » des réglages) : éteint tant que son
 	// interrupteur n'est pas allumé en plus de celui de la Banque ; ne fait rien sans seuil écrit pour une
 	// planète. Mêmes règles de pause et de sommeil que la banque.
@@ -601,7 +600,9 @@ func start(ctx context.Context, c *cli.Command) error {
 	}, gardien.Dort)
 	defenseTache.Routes(e)
 	// Pilotage par Discord depuis la page Compte.
-	demarrerDiscord(ctx, e, jrn, comptes, pauseRobot, gardien, defenseTache)
+	alerteBanque := demarrerDiscord(ctx, e, jrn, comptes, pauseRobot, gardien, defenseTache)
+	banqueTache.ProgrammerArret(reglages.ArreterBanque, alerteBanque)
+	go banqueTache.Lancer(ctx.Done(), reglages.Brancher(banque.Section))
 	go defenseTache.Lancer(ctx.Done(), reglages.Brancher(defense.Section))
 	// Tâche Recherches : éteinte tant que l'interrupteur de l'onglet Réglage n'est pas allumé et
 	// qu'aucun niveau maximum n'est choisi ; ne lance rien pendant le sommeil du robot.

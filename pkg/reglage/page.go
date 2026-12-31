@@ -643,9 +643,21 @@ function champ(s, c, v, flotte){
   else {
     if (c.choix) c.choix.forEach(x => i.add(new Option(String(x), String(x))));
     else if (c.type === 'entier') { i.type = 'number'; i.step = 1; i.inputMode = 'numeric'; if (c.min !== undefined) i.min = c.min; if (c.max !== undefined) i.max = c.max; }
+    else if (s.cle === 'banque' && c.cle === 'arret_quai') i.type = 'datetime-local';
     else if (c.type === 'heure') { i.type = 'time'; i.required = true; }
     else { i.type = 'text'; i.maxLength = c.longMax || 500; if (image && quantite) i.inputMode = 'numeric'; }
     i.value = v; w.append(E.ligne, i);
+    if (c.cle === 'arret_quai') {
+      w.append(el('div', 'aide', 'Heure du serveur OGame · marge de 3 minutes avant ou après. La flotte restera visible à quai.'));
+      const annuler = el('button', 'sec', 'Effacer la date');
+      annuler.type = 'button';
+      annuler.addEventListener('click', () => {
+        i.value = '';
+        i.dispatchEvent(new Event('input', {bubbles:true}));
+        i.focus();
+      });
+      w.append(annuler);
+    }
   }
   if (c.position && c.type === 'texte') w.append(choixScan(s, c, i));
   if (aide) w.append(aide);
@@ -1211,6 +1223,11 @@ function resumeGroupe(s, G){
   champs.forEach(c => {
     if (c === mn || c === mx) { if (c === mn && mx) parts.push((s.cle === 'orion' ? 'Pause de ' : 'Contrôle toutes les ') + fmtDuree(val(mn), mn.duree || 'min') + ' à ' + fmtDuree(val(mx), mx.duree || 'min')); return; }
     const v = val(c);
+    if (c.cle === 'arret_quai') {
+      const [jour, heure] = v.split('T');
+      parts.push(v ? jour.split('-').reverse().join('/') + ' à ' + heure + ' (serveur)' : 'Aucun arrêt programmé');
+      return;
+    }
     if (c.type === 'booleen') { nbBool++; if (v) nbOui++; return; }
     if (c.position === 'grille_vaisseaux') {
       let n = 0; try { n = Object.keys(JSON.parse(v || '{}') || {}).length; } catch (_) {}
@@ -1441,6 +1458,10 @@ function relierDelais(){
 }
 function valeursAPI(v){
   delete v.delais;
+  // Une page restée ouverte ne doit pas réactiver une banque arrêtée entre-temps.
+  if (v.banque) for (const k of ['actif', 'arret_quai']) {
+    if (v.banque[k] === base.banque[k]) delete v.banque[k];
+  }
   const s = sections.find(s => s.cle === 'slots');
   if (s) for (const c of s.champs) if (c.source) {
     v[c.source[0]][c.source[1]] = v.slots[c.cle];

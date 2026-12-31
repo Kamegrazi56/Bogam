@@ -101,19 +101,23 @@ type Tache struct {
 	financer func(ogame.CelestialID, ogame.Coordinate, int64, int64, ogame.ShipsInfos) bool
 
 	// Utilisés seulement par la goroutine de Controler (pas de verrou) :
-	prochaine   time.Time
-	derniereErr map[string]time.Time
-	venue       map[ogame.Coordinate]ogame.Coordinate // lune où la banque est posée -> lune d'où elle vient (mémoire)
-	etaitActif  bool
-	decalage    time.Duration // heure serveur - heure locale
-	lieu        *time.Location
-	synchroLe   time.Time
+	prochaine     time.Time
+	derniereErr   map[string]time.Time
+	venue         map[ogame.Coordinate]ogame.Coordinate // lune où la banque est posée -> lune d'où elle vient (mémoire)
+	etaitActif    bool
+	dateArret     string
+	luneAttendue  *ogame.Coordinate
+	arreterBanque func(string) (bool, error)
+	notifier      func(string)
+	decalage      time.Duration // heure serveur - heure locale
+	lieu          *time.Location
+	synchroLe     time.Time
 
 	// Lu aussi par la route /banque/api : protégé par mu (jamais tenu pendant un appel au jeu).
-	mu      sync.Mutex
-	message string
-	envois  int
-	rappels map[ogame.FleetID]Vol
+	mu       sync.Mutex
+	message  string
+	envois   int
+	expedies map[ogame.FleetID]planVol
 }
 
 func (t *Tache) dire(msg string) { t.mu.Lock(); t.message = msg; t.mu.Unlock() }
@@ -135,7 +139,7 @@ func New(param Parametres, jeu func() Jeu, dort, enPause func() bool) *Tache {
 		enPause = func() bool { return false }
 	}
 	return &Tache{param: param, jeu: jeu, dort: dort, enPause: enPause, local: time.Now, tirer: hasard,
-		derniereErr: map[string]time.Time{}, venue: map[ogame.Coordinate]ogame.Coordinate{}, rappels: map[ogame.FleetID]Vol{}}
+		derniereErr: map[string]time.Time{}, venue: map[ogame.Coordinate]ogame.Coordinate{}, expedies: map[ogame.FleetID]planVol{}}
 }
 
 // FinancerConstruction branche le passage de Construire à quai. À appeler avant Lancer.
@@ -157,6 +161,7 @@ func (t *Tache) controlerPassage(force bool) {
 	if !t.param.Actif(Section) {
 		t.dire("Tâche éteinte.")
 		t.etaitActif = false
+		t.luneAttendue = nil
 		t.prochaine = time.Time{}
 		return
 	}
@@ -200,6 +205,10 @@ func (t *Tache) controlerPassage(force bool) {
 		t.dire("En attente de la connexion au jeu.")
 		return
 	}
+	if date := t.param.Texte(Section, CleArret); date != t.dateArret {
+		t.dateArret = date
+		force = true
+	}
 	echeance = &t.prochaine
 	if !force && t.local().Before(t.prochaine) {
 		return
@@ -207,6 +216,13 @@ func (t *Tache) controlerPassage(force bool) {
 	t.Suivi.Debut()
 	attente, msg := t.passe(jeu, lunes, types, sem)
 	t.dire(msg)
+	if t.dateArret != "" && t.lieu != nil {
+		if cible, err := time.ParseInLocation(formatArret, t.dateArret, t.lieu); err == nil {
+			if reste := cible.Sub(t.local().Add(t.decalage)); reste > 0 && attente > reste {
+				attente = reste
+			}
+		}
+	}
 	t.prochaine = t.local().Add(attente)
 }
 
@@ -252,17 +268,39 @@ func (t *Tache) passe(jeu Jeu, lunes []ogame.Coordinate, types []ogame.ID, sem s
 	}
 	lu := t.local()
 	t.nettoyerRappels(etat.Vols)
+	var cible, now time.Time
+	if t.dateArret != "" {
+		var ok bool
+		now, ok = t.heureServeur(jeu)
+		if !ok {
+			return attenteErr, "Heure du serveur illisible."
+		}
+		cible, err = time.ParseInLocation(formatArret, t.dateArret, now.Location())
+		if err != nil {
+			return attenteErr, "Date d’arrêt illisible."
+		}
+	} else if t.lieu != nil {
+		now = t.local().Add(t.decalage).In(t.lieu)
+	}
 	// Une banque en vol vers une des lunes choisies : on attend son arrivée, sans regarder les lunes.
 	var restant time.Duration = -1
+	var dernierePose time.Duration
 	enVol := 0
 	for _, v := range etat.Vols {
 		if !v.Manuel && !DansListe(coords, v.Destination) && !(v.Retour && DansListe(coords, v.Origine)) {
 			continue
 		}
-		if plan, suivi := t.rappels[v.ID]; suivi && !v.Retour &&
-			MemeLune(plan.Origine, v.Origine) && MemeLune(plan.Destination, v.Destination) &&
-			DansListe(coords, v.Origine) && DansListe(coords, v.Destination) {
-			return t.controlerRappel(jeu, sem, v, lu)
+		if DansListe(coords, v.Origine) && DansListe(coords, v.Destination) && t.doitRappeler(v, now, cible, sem) {
+			return t.controlerRappel(jeu, sem, v, lu, cible)
+		}
+		// En présence de cargos sur plusieurs lunes, confirmer la pose au bon endroit.
+		pose := v.Destination
+		if v.Retour || v.AttendreRetour {
+			pose = v.Origine
+		}
+		if enVol == 0 || v.Dans > dernierePose {
+			t.luneAttendue = &pose
+			dernierePose = v.Dans
 		}
 		enVol++
 		if r := v.Dans - t.local().Sub(lu); restant < 0 || r < restant {
@@ -315,6 +353,16 @@ func (t *Tache) passe(jeu Jeu, lunes []ogame.Coordinate, types []ogame.ID, sem s
 		if NombreVaisseaux(flotte) == 0 {
 			continue
 		}
+		maintenant = t.local().Add(t.decalage).In(t.lieu)
+		if !cible.IsZero() && !maintenant.Before(cible.Add(-margeArret)) {
+			if t.luneAttendue != nil && !MemeLune(*t.luneAttendue, c.Coord) {
+				continue
+			}
+			if envois > 0 {
+				break
+			}
+			return t.arreterAQuai(t.dateArret, c, maintenant)
+		}
 		vue++
 		if plafond := t.param.Entier("slots", Section); plafond > 0 && len(etat.Vols)+envois >= plafond {
 			break
@@ -344,8 +392,10 @@ func (t *Tache) passe(jeu Jeu, lunes []ogame.Coordinate, types []ogame.ID, sem s
 		var dernierErrDeut error
 		for essai := 0; essai < maxRefus; essai++ {
 			maintenant = t.local().Add(t.decalage).In(t.lieu)
-			choix, ok := ChoisirVol(restantes, maintenant, sem, venue, t.tirer)
-			var retour time.Time
+			choix, retour, ok := volPourArret(restantes, maintenant, cible, sem)
+			if !ok {
+				choix, ok = ChoisirVol(restantes, maintenant, sem, venue, t.tirer)
+			}
 			if !ok {
 				choix, retour, ok = choisirVolAvecRappel(restantes, maintenant, sem)
 			}
@@ -376,13 +426,13 @@ func (t *Tache) passe(jeu Jeu, lunes []ogame.Coordinate, types []ogame.ID, sem s
 			if retour.IsZero() && !ArriveeAutorisee(sem, maintenant.Add(choix.Duree)) {
 				return time.Second, "Le créneau a changé pendant les vérifications, nouveau calcul du départ."
 			}
-			if !retour.IsZero() {
+			if !retour.IsZero() && !retour.Equal(cible) {
 				_, retour, ok = choisirVolAvecRappel([]Option{choix}, maintenant, sem)
 				if !ok {
 					return time.Second, "Le créneau de rappel a changé pendant les vérifications, nouveau calcul du départ."
 				}
 			}
-			if t.arret() {
+			if t.arret() || t.dateArret != t.param.Texte(Section, CleArret) || (!cible.IsZero() && !maintenant.Before(cible.Add(-margeArret))) {
 				return attenteErr, "Arrêt demandé pendant le passage."
 			}
 			dest, vitesse, duree := choix.Destination, choix.Vitesse, choix.Duree
@@ -400,12 +450,15 @@ func (t *Tache) passe(jeu Jeu, lunes []ogame.Coordinate, types []ogame.ID, sem s
 			places--
 			envois++
 			envoye = true
+			t.luneAttendue = &dest
+			if vol.ID > 0 {
+				t.mu.Lock()
+				t.expedies[vol.ID] = planVol{Origine: c.Coord, Destination: dest, rappel: !retour.IsZero(), ponctuel: !retour.IsZero() && retour.Equal(cible)}
+				t.mu.Unlock()
+			}
 			if !retour.IsZero() {
 				relectureRappel = true
 				if vol.ID > 0 {
-					t.mu.Lock()
-					t.rappels[vol.ID] = Vol{Origine: c.Coord, Destination: dest}
-					t.mu.Unlock()
 					log.Printf("Banque : rappel prévu pour le vol %d, retour visé à %s (heure du serveur).", vol.ID, retour.Format("15:04"))
 				} else {
 					log.Println("Banque : identifiant du vol de rappel introuvable, le vol ne sera pas rappelé.")

@@ -69,6 +69,10 @@ func (b *Bot) Alerter(texte string) {
 	b.enfiler("🚨 **Attaque** : " + nettoyer(texte, longLigne))
 }
 
+func (b *Bot) AlerterBanque(texte string) {
+	b.enfiler("🌙 **Banque à quai** · " + nettoyer(texte, longLigne))
+}
+
 // AlerterConnexion ne transmet ni identifiants ni réponse brute de Gameforge.
 func (b *Bot) AlerterConnexion() {
 	b.enfiler("⚠️ **Connexion OGame impossible**. Vérifie la page Compte et le journal de Bogam.")

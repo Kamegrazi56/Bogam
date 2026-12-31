@@ -40,7 +40,7 @@ func (r robotDiscord) MettreEnPause(en bool, duree time.Duration) (bool, error) 
 
 // Brancher les alertes avant le lancement de la tâche Défense.
 func demarrerDiscord(ctx context.Context, e *echo.Echo, jrn *journal.Journal, comptes *compte.Manager, p *pause.Pause,
-	gardien *sommeil.Gardien, def *defense.Tache) {
+	gardien *sommeil.Gardien, def *defense.Tache) func(string) {
 	robot := robotDiscord{pause: p, sources: bogamdiscord.Sources{
 		Connecte: comptes.Connecte,
 		Pause: func() (bool, time.Time, time.Time) {
@@ -86,4 +86,11 @@ func demarrerDiscord(ctx context.Context, e *echo.Echo, jrn *journal.Journal, co
 		comptes.SurPanne(bot.AlerterConnexion)
 		return bot.EtatConnexion
 	})
+	return func(texte string) {
+		if bot := actif.Load(); bot != nil {
+			bot.AlerterBanque(texte)
+		} else {
+			log.Println("Banque : Discord désactivé, alerte non envoyée.")
+		}
+	}
 }
