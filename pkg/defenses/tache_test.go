@@ -176,3 +176,18 @@ func TestDepensesDefenses(t *testing.T) {
 		}
 	}
 }
+
+func TestDepensesLotApresCommande(t *testing.T) {
+	r := reglage.New(t.TempDir())
+	regler(t, r, map[string]any{"actif": true, "planetes_401": 100})
+	j := &fauxJeu{astres: []defenses.Astre{{ID: 12, Coord: ogame.Coordinate{Type: ogame.PlanetType}}}, e: etat()}
+	j.e.Defenses.RocketLauncher = 30
+	j.e.Ressources = ogame.Resources{Metal: 20000}
+	j.e.File = []ogame.Quantifiable{{ID: 401, Nbr: 40}}
+	tache := defenses.New(r, func() defenses.Jeu { return j }, nil)
+	tache.Controler()
+	_, _, liste := tache.Suivi.DetailDepenses()
+	if len(liste) != 1 || liste[0].Astre != 12 || liste[0].Acquis != 80 || liste[0].File != 50 || liste[0].Financable || liste[0].Motif != "Manque 40000 métal" {
+		t.Fatal(liste)
+	}
+}

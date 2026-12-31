@@ -143,6 +143,7 @@ func (t *Tache) approvisionner(jeu jeuTransport, tour *tourEchange, c Cible, id 
 		return attenteErr, motif
 	}
 	// Même un départ partiel doit rester suivi pour éviter un deuxième financement.
+	t.Suivi.Blocage(int64(c.ID), id, "Livraison en route")
 	t.livraisons[c.ID] = livraison{id: id, niveau: niv, arrivee: arrivee, interplanetaire: true}
 	t.coord.Reserver(transport.Reservation{ID: resID(c.ID), Source: transport.SourceCentre, CibleID: c.ID, OccupeBatiment: true, Ressources: map[ogame.CelestialID]ogame.Resources{c.ID: transport.Res3(cout)}})
 	msg := fmt.Sprintf("Ressources en route pour %s niveau %d (%d/%d envois), contrôle à %s.", Nom(id), niv, envoyes, len(plan.Envois), arrivee.Format("15:04:05"))

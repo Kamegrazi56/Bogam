@@ -8,7 +8,7 @@ import (
 // Suivi publie une copie de l'échéance sans donner accès à l'état privé
 // de la boucle, ni bloquer le tableau pendant un appel au jeu.
 type Suivi struct {
-	depenses map[int64]Depense
+	depenses map[int64]releveDepense
 	mu       sync.RWMutex
 	enCours  bool
 	dernier  time.Time

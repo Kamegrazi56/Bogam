@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"net/http"
 	"sort"
@@ -10,6 +11,7 @@ import (
 	"github.com/alaingilbert/ogame/pkg/construire"
 	"github.com/alaingilbert/ogame/pkg/gains"
 	"github.com/alaingilbert/ogame/pkg/journal"
+	"github.com/alaingilbert/ogame/pkg/ogame"
 	"github.com/alaingilbert/ogame/pkg/passage"
 	"github.com/alaingilbert/ogame/pkg/pause"
 	"github.com/alaingilbert/ogame/pkg/reglage"
@@ -23,7 +25,16 @@ type controlePrevu struct {
 	Nom  string    `json:"nom"`
 	Date time.Time `json:"date"`
 }
+type planeteDepenses struct {
+	ID        ogame.PlanetID     `json:"id"`
+	Nom       string             `json:"nom"`
+	Coord     string             `json:"coord"`
+	Objectifs []passage.Objectif `json:"objectifs"`
+}
+
 type depenses struct {
+	Planetes  []planeteDepenses `json:"planetes"`
+	parAstre  map[ogame.CelestialID][]passage.Objectif
 	Attente   []string `json:"attente"`
 	Incomplet []string `json:"incomplet"`
 	Marchand  string   `json:"marchand,omitempty"`
@@ -31,7 +42,7 @@ type depenses struct {
 }
 
 func bilanDepenses(r *reglage.Reglages, suivis map[string]*passage.Suivi, plan *construire.Plan) depenses {
-	d := depenses{Banque: r.Actif("banque")}
+	d := depenses{parAstre: make(map[ogame.CelestialID][]passage.Objectif), Banque: r.Actif("banque")}
 	if r.Actif(sectionMarchand) {
 		d.Marchand = "à vérifier"
 		if suivi := suivis[sectionMarchand]; suivi != nil {
@@ -52,11 +63,17 @@ func bilanDepenses(r *reglage.Reglages, suivis map[string]*passage.Suivi, plan *
 		}
 		attente, incomplet := false, true
 		if suivi := suivis[section.cle]; suivi != nil {
-			attente, incomplet = suivi.BilanDepenses()
+			var liste []passage.Objectif
+			attente, incomplet, liste = suivi.DetailDepenses()
+			for _, o := range liste {
+				o.Source = section.nom
+				d.ajouter(o)
+			}
 		}
 		if attente {
 			d.Attente = append(d.Attente, section.nom)
-		} else if incomplet {
+		}
+		if incomplet {
 			d.Incomplet = append(d.Incomplet, section.nom)
 		}
 	}
@@ -65,15 +82,61 @@ func bilanDepenses(r *reglage.Reglages, suivis map[string]*passage.Suivi, plan *
 		case construire.EtapeCalcul:
 			d.Incomplet = append(d.Incomplet, "Plan de construction")
 		case construire.EtapeEnCours:
+			planAjoute := false
 			for _, c := range plan.Cibles {
 				if c.Etat == construire.CibleEnRoute || (!plan.EnvoisArretes && (c.Etat == construire.CiblePrevue || c.Etat == construire.CibleAttente)) {
-					d.Attente = append(d.Attente, "Plan de construction")
-					break
+					if !planAjoute {
+						d.Attente = append(d.Attente, "Plan de construction")
+						planAjoute = true
+					}
+					motif := "En attente de ressources"
+					if c.Etat == construire.CibleEnRoute {
+						motif = "Livraison en route"
+					} else if c.Etat == construire.CiblePrevue {
+						motif = "Prévu dans le plan"
+					}
+					d.ajouter(passage.Objectif{Astre: c.ID, ID: plan.Demande.ID, Nom: plan.Demande.Nom, Source: "Plan de construction", Niveau: true, Acquis: c.De, Cible: c.Vers, Motif: motif})
 				}
 			}
 		}
 	}
 	return d
+}
+
+// Un plan et une automatisation peuvent viser le même niveau. De même,
+// les transporteurs peuvent figurer dans deux listes de vaisseaux.
+func (d *depenses) ajouter(o passage.Objectif) {
+	if o.Cible <= o.Acquis {
+		return
+	}
+	liste := d.parAstre[o.Astre]
+	for i, autre := range liste {
+		if autre.ID != o.ID {
+			continue
+		}
+		source := autre.Source + " · " + o.Source
+		if autre.Cible >= o.Cible {
+			o = autre
+		}
+		o.Source = source
+		liste[i] = o
+		return
+	}
+	d.parAstre[o.Astre] = append(liste, o)
+}
+
+func (d *depenses) regrouper(planetes []wrapper.Planet) {
+	for _, p := range planetes {
+		c := p.Coordinate
+		vue := planeteDepenses{ID: p.ID, Nom: p.Name, Coord: fmt.Sprintf("[%d:%d:%d]", c.Galaxy, c.System, c.Position), Objectifs: d.parAstre[p.GetID()]}
+		if p.Moon != nil {
+			for _, o := range d.parAstre[p.Moon.GetID()] {
+				o.Lune = true
+				vue.Objectifs = append(vue.Objectifs, o)
+			}
+		}
+		d.Planetes = append(d.Planetes, vue)
+	}
 }
 
 type bilan struct {
@@ -105,6 +168,7 @@ func tableau(e *echo.Echo, r *reglage.Reglages, j *journal.Journal, g *sommeil.G
 		b.Depenses = bilanDepenses(r, suivis, plan())
 		if bot != nil {
 			if jeu := bot(); jeu != nil {
+				b.Depenses.regrouper(jeu.GetCachedPlanets())
 				b.Gains, _ = jeu.VueGains()
 			}
 		}

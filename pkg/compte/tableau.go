@@ -15,7 +15,13 @@ var gainsCSS string
 //go:embed gains.js
 var gainsJS string
 
-var stylesTableau = gainsCSS + `
+//go:embed objectifs.css
+var objectifsCSS string
+
+//go:embed objectifs.js
+var objectifsJS string
+
+var stylesTableau = gainsCSS + objectifsCSS + `
  .ligne,.bloc h2,.entete{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
  .entete{margin-bottom:20px}
  .entete h1{margin:0;margin-right:auto}
@@ -31,8 +37,6 @@ var stylesTableau = gainsCSS + `
  #frise li{position:relative;border-top:2px solid var(--bord-fort);padding:14px 14px 0 0}
  #frise li:before{content:"";position:absolute;top:-8px;left:0;width:10px;height:10px;border-radius:50%;border:2px solid var(--doux);background:var(--carte)}
  #frise li:first-child:before{background:var(--clair);border-color:var(--clair);box-shadow:0 0 0 5px var(--bleu-fond)}
- #depenses{border-top:1px solid var(--bord-fort);margin-top:16px;padding-top:14px}
- #depenses small{display:block;margin-top:4px;white-space:pre-line}
  #frise small{display:block}
  .grille{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:20px;margin-top:20px}
  .bloc{padding:0;overflow:hidden}
@@ -72,7 +76,26 @@ var tableauHTML = `
  <section class="panneau trajet">
   <div class="ligne"><span>État du bot</span><small>Contrôles estimés · heure locale</small></div>
   <h2 id="courant"></h2><ol id="frise"></ol>
-  <div id="depenses" role="status"><strong id="etatDepenses"></strong><small id="detailDepenses"></small></div>
+ </section>
+ <section class="panneau" id="depenses" aria-label="Dépenses en attente">
+  <div class="ligne">
+   <div role="status"><strong id="etatDepenses"></strong><small id="detailDepenses"></small></div>
+   <button type="button" id="ouvrirObjectifs" aria-expanded="false" aria-controls="objectifs" hidden>Voir les planètes</button>
+  </div>
+  <div id="objectifs" hidden>
+   <div class="vueObjectifs">
+    <div>
+     <div class="ligne"><h3 id="mesPlanetes"></h3><small>Nombre d’objectifs</small></div>
+     <div id="grillePlanetes" role="group" aria-labelledby="mesPlanetes"></div>
+     <div class="legendeObjectifs"><div class="ok">Finançable</div><div class="att">En attente</div><div>Aucun objectif</div></div>
+    </div>
+    <div id="fichePlanete">
+     <div class="ligne"><h3 id="nomPlanete"></h3><small id="coordPlanete"></small></div>
+     <div id="listeObjectifs" role="region" aria-labelledby="nomPlanete" tabindex="0"></div>
+    </div>
+   </div>
+   <small id="notesObjectifs"></small>
+  </div>
  </section>
 ` + gainsHTML + `
  <div class="grille">
@@ -100,7 +123,7 @@ var tableauHTML = `
 <div role="status" id="actualise">Chargement…</div>
 `
 
-var scriptTableau = gainsJS + `
+var scriptTableau = gainsJS + objectifsJS + `
 function gestion(ouvrir){
  $('gestion').hidden=!ouvrir;
  $('gerer').setAttribute('aria-expanded',String(ouvrir));
@@ -113,26 +136,6 @@ function element(tag,texte){
 }
 function heure(date){
  return new Date(date).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});
-}
-function afficherDepenses(d){
- const etat=$('etatDepenses'), detail=$('detailDepenses');
- const attentes=d?.attente||[], controles=d?.incomplet||[];
- const lignes=[];
- if(attentes.length){
-  etat.textContent='Dépenses en attente';
-  etat.className='ok';
-  lignes.push('Derniers contrôles · '+attentes.join(', '));
- }else if(!d || controles.length){
-  etat.textContent='Dépenses à vérifier';
-  etat.className='';
- }else{
-  etat.textContent='Aucune dépense de construction ou de recherche en attente';
-  etat.className='att';
-  lignes.push(d.banque?'Les ressources peuvent s’accumuler en banque.':'La banque est désactivée.');
- }
- if(controles.length) lignes.push('Contrôles à compléter pour '+controles.join(', '));
- if(d?.marchand) lignes.push('Import/Export · '+d.marchand);
- detail.textContent=lignes.join('\n');
 }
 function bilan(b){
  afficherDepenses(b.depenses);

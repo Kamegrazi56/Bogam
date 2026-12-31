@@ -250,7 +250,8 @@ func (t *Tache) passe(jeu Jeu, exclus map[[3]int64]bool, cible ogame.Coordinate,
 	if garder > 0 {
 		t.Suivi.Depense(0, passage.Inconnue)
 	}
-	besoin, incomplet := false, false
+	var liste []passage.Objectif
+	incomplet := false
 	cibles, err := jeu.Cibles()
 	if err != nil {
 		t.erreur("cibles", "Cargos : liste des planètes illisible ("+err.Error()+").")
@@ -327,11 +328,13 @@ func (t *Tache) passe(jeu Jeu, exclus map[[3]int64]bool, cible ogame.Coordinate,
 			continue
 		}
 		var commandes int64
+		refuse := false
 		if construire && !inv.ProductionEnCours && !inv.ChantierEnTravaux {
 			n := ACons(garder, nbCargos(inv, grands), inv.CapaciteFlotte, inv.Ressources.Total(), capUnit,
 				t.param.Booleen(Section, CleLimiter), int64(t.param.Entier(Section, CleParPassage)), inv.Ressources.Div(prix))
 			if n > 0 {
 				if err := jeu.Construire(c, grands, n); err != nil {
+					refuse = true
 					refus++
 					t.erreur("construire"+c.String(), fmt.Sprintf("Cargos : construction de %d %s refusée sur %s (%v).", n, nomCargo(grands), c, err))
 				} else {
@@ -345,8 +348,22 @@ func (t *Tache) passe(jeu Jeu, exclus map[[3]int64]bool, cible ogame.Coordinate,
 		if construire {
 			enFile := commandes + inv.File.ByID(idCargo(grands))
 			deja := nbCargos(inv, grands) + enFile
-			besoin = besoin || ACons(garder, deja, inv.CapaciteFlotte+enFile*capUnit, inv.Ressources.Total(), capUnit,
-				t.param.Booleen(Section, CleLimiter), int64(t.param.Entier(Section, CleParPassage)), garder) > 0
+			reste := ACons(garder, deja, inv.CapaciteFlotte+enFile*capUnit, inv.Ressources.Total(), capUnit, t.param.Booleen(Section, CleLimiter), garder, garder)
+			if reste > 0 && t.param.Entier(Section, CleParPassage) > 0 {
+				nom := "Petit transporteur"
+				if grands {
+					nom = "Grand transporteur"
+				}
+				o := passage.Objectif{Astre: c.ID, ID: idCargo(grands), Nom: nom, Acquis: deja, File: enFile, Cible: deja + reste}
+				if refuse {
+					o.Motif = "Lancement refusé"
+				} else if inv.ChantierEnTravaux || inv.ProductionEnCours || commandes > 0 {
+					o.Motif = "Chantier occupé"
+				} else {
+					o.Financement(prix, inv.Ressources)
+				}
+				liste = append(liste, o)
+			}
 		}
 		if refus >= maxRefus {
 			break
@@ -410,8 +427,10 @@ func (t *Tache) passe(jeu Jeu, exclus map[[3]int64]bool, cible ogame.Coordinate,
 		ressEnvoyees = ressEnvoyees.Add(charge.Ressources)
 		log.Printf("Cargos : %d %s envoyé(s) de %s vers [%d:%d:%d] (vitesse %d %%) avec %s.", charge.Cargos, nomCargo(grands), c, dest.Galaxy, dest.System, dest.Position, int(vitesse)*10, charge.Ressources)
 	}
-	if besoin || !incomplet {
-		t.Suivi.Depense(0, passage.Besoin(besoin))
+	if incomplet {
+		t.Suivi.Depense(0, passage.Inconnue, liste...)
+	} else {
+		t.Suivi.Objectifs(0, liste)
 	}
 	t.mu.Lock()
 	t.construits += construits

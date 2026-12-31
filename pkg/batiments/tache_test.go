@@ -230,3 +230,27 @@ func TestDepensesBatiments(t *testing.T) {
 		}
 	}
 }
+
+func TestDepensesNiveauxRestants(t *testing.T) {
+	p, j, dort := base()
+	p.entiers["mine_metal"] = 6
+	p.entiers["mine_cristal"] = 3
+	j.etat.Construction = ogame.MetalMineID
+	tache, _ := nouvelle(p, j, dort)
+	tache.Controler()
+	_, _, liste := tache.Suivi.DetailDepenses()
+	if len(liste) != 2 || liste[0].Acquis != 4 || liste[0].File != 1 || liste[0].Cible != 6 || liste[1].Cible != 3 || liste[1].Motif == "" || len(j.appels) > 0 {
+		t.Fatal(liste)
+	}
+}
+
+func TestDepensesRefus(t *testing.T) {
+	p, j, dort := base()
+	j.erreurCst = errors.New("refus")
+	tache, _ := nouvelle(p, j, dort)
+	tache.Controler()
+	_, _, liste := tache.Suivi.DetailDepenses()
+	if len(liste) != 1 || liste[0].Acquis != 3 || liste[0].Financable || liste[0].Motif != "Lancement refusé" {
+		t.Fatal(liste)
+	}
+}

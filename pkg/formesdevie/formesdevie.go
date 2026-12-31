@@ -97,6 +97,8 @@ func (c Cible) cle() [3]int64 {
 
 // Etat est ce que le jeu dit d'une planète à l'instant du contrôle.
 type Etat struct {
+	coutsLus   map[ogame.ID]ogame.Resources
+	refus      map[ogame.ID]bool
 	Type       ogame.LifeformType // forme de vie de la planète (NoneLfType = aucune)
 	Batiments  map[ogame.ID]int64 // niveaux des bâtiments de forme de vie
 	Recherches map[ogame.ID]int64 // niveaux des technologies du joueur (prérequis éventuels)

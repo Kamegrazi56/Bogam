@@ -307,7 +307,7 @@ func (t *Tache) passe(jeu Jeu, c Cible, max Maxima) (time.Duration, string) {
 		t.erreur("etat"+c.String(), fmt.Sprintf("Recherches : %s illisible (%v).", c, err))
 		return attenteErr, "État illisible, nouvel essai dans quelques minutes."
 	}
-	t.depenses(e, max, e.Recherche)
+	t.depenses(c, e, max, e.Recherche)
 	if e.Laboratoire == 0 {
 		return t.intervalleAlea(), "Pas de laboratoire de recherche sur cette planète."
 	}
@@ -341,6 +341,7 @@ func (t *Tache) passe(jeu Jeu, c Cible, max Maxima) (time.Duration, string) {
 	if t.coord != nil {
 		dispo = transport.Deduit(dispo, t.coord.RessourcesReservees(c.ID, ""))
 	}
+	t.Suivi.Prix(0, id, cout, dispo)
 	if manque := manquant(cout, dispo); manque != "" {
 		eLibre := e
 		eLibre.Dispo = dispo
@@ -348,10 +349,11 @@ func (t *Tache) passe(jeu Jeu, c Cible, max Maxima) (time.Duration, string) {
 		return d, fmt.Sprintf("Attend les ressources pour %s niveau %d (manque %s).", Nom(id), niv, manque)
 	}
 	if err := jeu.Lancer(c, id); err != nil {
+		t.Suivi.Blocage(0, id, "Lancement refusé")
 		t.erreur("lancer"+c.String(), fmt.Sprintf("Recherches : %s niveau %d refusée sur %s (%v).", Nom(id), niv, c, err))
 		return t.intervalleAlea(), fmt.Sprintf("Le jeu a refusé %s niveau %d.", Nom(id), niv)
 	}
-	t.depenses(e, max, id)
+	t.depenses(c, e, max, id)
 	log.Printf("Recherches : %s niveau %d lancée sur %s (métal %d, cristal %d, deutérium %d).",
 		Nom(id), niv, c, cout.Metal, cout.Crystal, cout.Deuterium)
 	if duree <= 0 {
@@ -436,8 +438,14 @@ func (t *Tache) Routes(e *echo.Echo) {
 	})
 }
 
-func (t *Tache) depenses(e Etat, max Maxima, paye ogame.ID) {
-	e.Recherches = passage.ApresLancement(e.Recherches, paye)
-	_, besoin := Prochain(e, max)
-	t.Suivi.Depense(0, passage.Besoin(e.Laboratoire > 0 && besoin))
+func (t *Tache) depenses(c Cible, e Etat, max Maxima, paye ogame.ID) {
+	liste := passage.NiveauxRestants(c.ID, e.Recherches, max, paye, Nom)
+	for i, o := range liste {
+		if e.LaboEnHausse {
+			liste[i].Motif = "Laboratoire en construction"
+		} else if !e.requisOK(o.ID) {
+			liste[i].Motif = "Prérequis manquants"
+		}
+	}
+	t.Suivi.Objectifs(0, liste)
 }

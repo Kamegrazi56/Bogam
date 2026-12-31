@@ -237,7 +237,7 @@ func (t *Tache) passe(jeu Jeu, c Cible, max Maxima, tour *tourEchange) (time.Dur
 		t.erreur("etat"+c.String(), fmt.Sprintf("Centre de contrôle : %s illisible (%v).", c, err))
 		return attenteErr, "État illisible, nouvel essai dans quelques minutes."
 	}
-	t.Suivi.Depense(int64(c.ID), passage.Besoin(len(Candidats(e, max)) > 0))
+	t.depenses(c, e, max, 0)
 	id, cout, duree, err := choix(jeu, c, e, max)
 	if err != nil {
 		t.erreur("cout"+c.String(), fmt.Sprintf("Centre de contrôle : coût illisible sur %s (%v).", c, err))
@@ -262,6 +262,7 @@ func (t *Tache) passe(jeu Jeu, c Cible, max Maxima, tour *tourEchange) (time.Dur
 	}
 	niv := e.Niveaux[id] + 1
 	e.Dispo = transport.Deduit(e.Dispo, t.coord.RessourcesReservees(c.ID, resID(c.ID)))
+	t.Suivi.Prix(int64(c.ID), id, cout, e.Dispo)
 	if manque := manquant(cout, e.Dispo); manque != "" {
 		if jt, ok := jeu.(jeuTransport); ok && t.echanges() {
 			return t.approvisionner(jt, tour, c, id, niv, cout)
@@ -269,6 +270,7 @@ func (t *Tache) passe(jeu Jeu, c Cible, max Maxima, tour *tourEchange) (time.Dur
 		return t.attenteRessources(cout, e), fmt.Sprintf("Attend les ressources pour %s niveau %d (manque %s).", Nom(id), niv, manque)
 	}
 	if !e.Autorise[id] {
+		t.Suivi.Blocage(int64(c.ID), id, "Construction indisponible")
 		return attenteOccup, fmt.Sprintf("Le jeu ne laisse pas développer %s niveau %d pour l'instant (construction en cours ?).", Nom(id), niv)
 	}
 	if !t.coord.AcquerirEnvoi(transport.SourceCentre) {
@@ -286,11 +288,11 @@ func (t *Tache) passe(jeu Jeu, c Cible, max Maxima, tour *tourEchange) (time.Dur
 		defer t.liberer(c.ID)
 	}
 	if err := jeu.Construire(c, id); err != nil {
+		t.Suivi.Blocage(int64(c.ID), id, "Lancement refusé")
 		t.erreur("construire"+c.String(), fmt.Sprintf("Centre de contrôle : %s niveau %d refusé sur %s (%v).", Nom(id), niv, c, err))
 		return t.intervalleAlea(), fmt.Sprintf("Le jeu a refusé %s niveau %d.", Nom(id), niv)
 	}
-	e.Niveaux = passage.ApresLancement(e.Niveaux, id)
-	t.Suivi.Depense(int64(c.ID), passage.Besoin(len(Candidats(e, max)) > 0))
+	t.depenses(c, e, max, id)
 	log.Printf("Centre de contrôle : %s niveau %d lancé sur %s (métal %d, cristal %d, deutérium %d).",
 		Nom(id), niv, c, cout.Metal, cout.Crystal, cout.Deuterium)
 	if duree <= 0 {
@@ -476,7 +478,8 @@ func (t *Tache) FinancerEscale(lune ogame.Coordinate, apporter transport.ApportE
 		}
 		arrivee := t.local().Add(vol + 10*time.Second)
 		niv := e.Niveaux[id] + 1
-		t.Suivi.Depense(int64(p.ID), passage.EnAttente)
+		t.depenses(p, e, LireMaxima(t.param.Entier), 0)
+		t.Suivi.Blocage(int64(p.ID), id, "Livraison en route")
 		t.livraisons[p.ID] = livraison{id: id, niveau: niv, arrivee: arrivee}
 		t.prochaine[p.ID] = arrivee
 		t.coord.Reserver(transport.Reservation{ID: resID(p.ID), Source: transport.SourceCentre, CibleID: p.ID, OccupeBatiment: true, Ressources: map[ogame.CelestialID]ogame.Resources{p.ID: transport.Res3(cout)}})
@@ -485,4 +488,12 @@ func (t *Tache) FinancerEscale(lune ogame.Coordinate, apporter transport.ApportE
 		return true
 	}
 	return false
+}
+
+func (t *Tache) depenses(c Cible, e Etat, max Maxima, paye ogame.ID) {
+	connus := Maxima{}
+	for _, id := range Candidats(e, max) {
+		connus[id] = max[id]
+	}
+	t.Suivi.Objectifs(int64(c.ID), passage.NiveauxRestants(c.ID, e.Niveaux, connus, paye, Nom))
 }

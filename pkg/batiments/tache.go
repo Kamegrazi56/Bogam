@@ -318,6 +318,7 @@ func (t *Tache) passe(jeu Jeu, c Cible, max Maxima) (time.Duration, string) {
 	if !c.Lune && t.coord != nil {
 		dispo = transport.Deduit(dispo, t.coord.RessourcesReservees(c.ID, ""))
 	}
+	t.Suivi.Prix(int64(c.ID), id, cout, dispo)
 	if manque := manquant(cout, dispo); manque != "" {
 		eLibre := e
 		eLibre.Dispo = dispo
@@ -325,6 +326,7 @@ func (t *Tache) passe(jeu Jeu, c Cible, max Maxima) (time.Duration, string) {
 		return d, fmt.Sprintf("Attend les ressources pour %s niveau %d (manque %s).", Nom(id), niv, manque)
 	}
 	if err := jeu.Construire(c, id); err != nil {
+		t.Suivi.Blocage(int64(c.ID), id, "Lancement refusé")
 		t.erreur("construire"+c.String(), fmt.Sprintf("Bâtiments : %s niveau %d refusé sur %s (%v).", Nom(id), niv, c, err))
 		return t.intervalleAlea(), fmt.Sprintf("Le jeu a refusé %s niveau %d.", Nom(id), niv)
 	}
@@ -430,10 +432,16 @@ func (t *Tache) Routes(e *echo.Echo) {
 }
 
 func (t *Tache) depenses(c Cible, e Etat, max Maxima, paye ogame.ID) {
-	if paye != 0 {
-		e.ChampsLibres--
+	liste := passage.NiveauxRestants(c.ID, e.Niveaux, max, paye, Nom)
+	for i, o := range liste {
+		switch {
+		case e.ChampsLibres <= 0:
+			liste[i].Motif = "Plus de champs libres"
+		case !e.requisOK(o.ID):
+			liste[i].Motif = "Prérequis manquants"
+		case o.ID == ogame.ResearchLabID && e.RechercheEnCours:
+			liste[i].Motif = "Recherche en cours"
+		}
 	}
-	e.Niveaux = passage.ApresLancement(e.Niveaux, paye)
-	_, besoin := Prochain(e, max, c.Lune)
-	t.Suivi.Depense(int64(c.ID), passage.Besoin(besoin))
+	t.Suivi.Objectifs(int64(c.ID), liste)
 }

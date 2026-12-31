@@ -344,6 +344,7 @@ func (t *Tache) passe(jeu Jeu, regles Regles, exclus map[[3]int64]bool, transfer
 
 	// Étape 1 : lire les vaisseaux à quai (et la file du chantier seulement si la planète semble en manque).
 	manques := map[[3]int64]map[ogame.ID]int64{}
+	files := map[ogame.CelestialID]ogame.ShipsInfos{}
 	surplus := map[[3]int64]map[ogame.ID]int64{}
 	visitees := 0
 	for _, p := range concernees {
@@ -381,6 +382,7 @@ func (t *Tache) passe(jeu Jeu, regles Regles, exclus map[[3]int64]bool, transfer
 		m, s := CalculerBilan(cibles, quai, enVol, enChantier)
 		if len(m) > 0 {
 			manques[p.cle()] = m
+			files[p.ID] = enChantier
 		}
 		if len(s) > 0 {
 			surplus[p.cle()] = s
@@ -503,9 +505,15 @@ func (t *Tache) passe(jeu Jeu, regles Regles, exclus map[[3]int64]bool, transfer
 	}
 
 	// Étape 3 : construction au chantier spatial pour ce qui manque encore.
+	prixCache := map[ogame.ID]ogame.Resources{}
+	chantiers := map[ogame.CelestialID]Chantier{}
+	type commande struct {
+		astre ogame.CelestialID
+		id    ogame.ID
+	}
+	refusees := map[commande]bool{}
 	if construire && refus < maxRefus {
 		maxCons := int64(t.param.Entier(Section, CleMaxConstruire))
-		prixCache := map[ogame.ID]ogame.Resources{}
 
 		for _, dest := range concernees {
 			if refus >= maxRefus {
@@ -524,6 +532,7 @@ func (t *Tache) passe(jeu Jeu, regles Regles, exclus map[[3]int64]bool, transfer
 				t.erreur("chantier"+dest.String(), "Vaisseaux : chantier de "+dest.String()+" illisible ("+err.Error()+").")
 				continue
 			}
+			chantiers[dest.ID] = ch
 			if ch.ChantierEnTravaux {
 				chantiersEnTravaux++
 				continue
@@ -563,6 +572,7 @@ func (t *Tache) passe(jeu Jeu, regles Regles, exclus map[[3]int64]bool, transfer
 					return attenteErr, "Arrêt demandé pendant le passage."
 				}
 				if err := jeu.Construire(dest, v.ID, n); err != nil {
+					refusees[commande{dest.ID, v.ID}] = true
 					refus++
 					t.erreur(fmt.Sprintf("construire-%d-%v", v.ID, dest.cle()), fmt.Sprintf("Vaisseaux : construction de %d %s refusée sur %s (%v).", n, nomVaisseau(v.ID), dest, err))
 					continue
@@ -570,18 +580,46 @@ func (t *Tache) passe(jeu Jeu, regles Regles, exclus map[[3]int64]bool, transfer
 				construits += n
 				res = res.Sub(prix.Mul(n))
 				mDest[v.ID] -= n
+				file := files[dest.ID]
+				file.AddShips(v.ID, n)
+				files[dest.ID] = file
 				log.Printf("Vaisseaux : %d %s mis en production sur %s.", n, nomVaisseau(v.ID), dest)
 			}
+			ch.Ressources = res
+			chantiers[dest.ID] = ch
 		}
 	}
-
 	if construire {
-		besoin := false
-		for _, m := range manques {
-			besoin = besoin || aManque(m)
+		var liste []passage.Objectif
+		for _, p := range concernees {
+			ch, lu := chantiers[p.ID]
+			file := files[p.ID]
+			for _, v := range Vaisseaux {
+				manque := manques[p.cle()][v.ID]
+				if manque <= 0 {
+					continue
+				}
+				cible := ciblesParPlanete[p.cle()][v.ID]
+				o := passage.Objectif{Astre: p.ID, ID: v.ID, Nom: v.Nom, Acquis: cible - manque, File: file.ByID(v.ID), Cible: cible}
+				switch {
+				case refusees[commande{p.ID, v.ID}]:
+					o.Motif = "Lancement refusé"
+				case !lu:
+					o.Motif = "Chantier à vérifier"
+				case ch.ChantierEnTravaux:
+					o.Motif = "Chantier occupé"
+				case !ch.Constructibles[v.ID]:
+					o.Motif = "Prérequis ou classe manquants"
+				default:
+					o.Financement(prixCache[v.ID], ch.Ressources)
+				}
+				liste = append(liste, o)
+			}
 		}
-		if besoin || !incomplet {
-			t.Suivi.Depense(0, passage.Besoin(besoin))
+		if incomplet {
+			t.Suivi.Depense(0, passage.Inconnue, liste...)
+		} else {
+			t.Suivi.Objectifs(0, liste)
 		}
 	}
 	t.mu.Lock()

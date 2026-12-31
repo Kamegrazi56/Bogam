@@ -1,6 +1,11 @@
 package passage
 
-import "testing"
+import (
+	"strings"
+	"testing"
+
+	"github.com/alaingilbert/ogame/pkg/ogame"
+)
 
 func TestDepensesCibles(t *testing.T) {
 	var s Suivi
@@ -21,4 +26,32 @@ func TestDepensesCibles(t *testing.T) {
 	verifier(false, false)
 	s.ReinitialiserDepenses()
 	verifier(false, true)
+}
+
+func TestDepensesLotPartiel(t *testing.T) {
+	var s Suivi
+	o := Objectif{Astre: 12, ID: 401, Acquis: 8000, File: 1000, Cible: 10000}
+	s.Objectifs(12, []Objectif{o})
+	s.Prix(12, 401, ogame.Resources{Metal: 2000}, ogame.Resources{Metal: 2800000})
+	_, _, liste := s.DetailDepenses()
+	if len(liste) != 1 || !liste[0].Financable || !strings.Contains(liste[0].Motif, "1400 finançables") || !strings.Contains(liste[0].Motif, "1200000") {
+		t.Fatal(liste)
+	}
+	s.Blocage(12, 401, "Chantier occupé")
+	_, _, suite := s.DetailDepenses()
+	if !liste[0].Financable || suite[0].Financable || suite[0].Motif != "Chantier occupé" {
+		t.Fatal(liste, suite)
+	}
+	s.CiblesDepenses([]int64{34})
+	if _, incomplet, restants := s.DetailDepenses(); !incomplet || len(restants) != 0 {
+		t.Fatal(restants)
+	}
+}
+
+func TestDepensesPrixDuSeulNiveauSuivant(t *testing.T) {
+	o := Objectif{Niveau: true, Acquis: 32, Cible: 35}
+	o.Financement(ogame.Resources{Metal: 400}, ogame.Resources{Metal: 400})
+	if !o.Financable || o.Motif != "" {
+		t.Fatal(o)
+	}
 }

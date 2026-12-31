@@ -16,13 +16,13 @@ func (s *Suivi) ReinitialiserDepenses() {
 	s.mu.Unlock()
 }
 
-func (s *Suivi) Depense(cible int64, etat Depense) {
+func (s *Suivi) Depense(cible int64, etat Depense, liste ...Objectif) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.depenses == nil {
-		s.depenses = make(map[int64]Depense)
+		s.depenses = make(map[int64]releveDepense)
 	}
-	s.depenses[cible] = etat
+	s.depenses[cible] = releveDepense{etat, append([]Objectif(nil), liste...)}
 }
 
 // CiblesDepenses écarte les astres exclus ou disparus sans effacer les
@@ -30,7 +30,7 @@ func (s *Suivi) Depense(cible int64, etat Depense) {
 func (s *Suivi) CiblesDepenses(ids []int64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	suite := make(map[int64]Depense, len(ids))
+	suite := make(map[int64]releveDepense, len(ids))
 	for _, id := range ids {
 		suite[id] = s.depenses[id]
 	}
@@ -38,13 +38,19 @@ func (s *Suivi) CiblesDepenses(ids []int64) {
 }
 
 func (s *Suivi) BilanDepenses() (attente, incomplet bool) {
+	attente, incomplet, _ = s.DetailDepenses()
+	return
+}
+
+func (s *Suivi) DetailDepenses() (attente, incomplet bool, liste []Objectif) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	for _, d := range s.depenses {
-		attente = attente || d == EnAttente
-		incomplet = incomplet || d == Inconnue
+		attente = attente || d.etat == EnAttente || len(d.objectifs) > 0
+		incomplet = incomplet || d.etat == Inconnue
+		liste = append(liste, d.objectifs...)
 	}
-	return attente, incomplet || s.depenses == nil || s.enCours
+	return attente, incomplet || s.depenses == nil || s.enCours, liste
 }
 
 func Besoin(oui bool) Depense {
@@ -52,18 +58,4 @@ func Besoin(oui bool) Depense {
 		return EnAttente
 	}
 	return Aucune
-}
-
-// ApresLancement déduit le niveau déjà payé sans modifier les données du jeu.
-func ApresLancement[K comparable](niveaux map[K]int64, id K) map[K]int64 {
-	var zero K
-	if id == zero {
-		return niveaux
-	}
-	copie := make(map[K]int64, len(niveaux)+1)
-	for k, v := range niveaux {
-		copie[k] = v
-	}
-	copie[id]++
-	return copie
 }

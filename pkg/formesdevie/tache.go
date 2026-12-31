@@ -266,11 +266,24 @@ func (t *Tache) passe(jeu Jeu, c Cible, dueB, dueR bool, maxR MaximaRecherches) 
 		d, r = t.recherche(jeu, c, &e, maxR)
 		t.prochaineR[c.ID] = t.local().Add(d)
 	}
-	e.Batiments = passage.ApresLancement(e.Batiments, e.BatimentLf)
-	e.Techs = passage.ApresLancement(e.Techs, e.RechercheLf)
-	_, bat := ProchainBatiment(e, LireMaximaBatiments(t.param.Entier, e.Type))
-	_, tech := ProchaineRecherche(e, maxR)
-	t.Suivi.Depense(int64(c.ID), passage.Besoin(bat || tech))
+	maxTech := Maxima{}
+	for id := range e.Techs {
+		maxTech[id] = maxR[indexRecherche(id)]
+	}
+	liste := passage.NiveauxRestants(c.ID, e.Batiments, LireMaximaBatiments(t.param.Entier, e.Type), e.BatimentLf, nom)
+	liste = append(liste, passage.NiveauxRestants(c.ID, e.Techs, maxTech, e.RechercheLf, nom)...)
+	for i, o := range liste {
+		if e.refus[o.ID] {
+			liste[i].Motif = "Lancement refusé"
+		} else if prix, ok := e.coutsLus[o.ID]; ok && o.File == 0 {
+			if prix.Population > e.Population {
+				liste[i].Motif = "Population insuffisante"
+			} else {
+				liste[i].Financement(prix, e.Dispo)
+			}
+		}
+	}
+	t.Suivi.Objectifs(int64(c.ID), liste)
 }
 
 func delaiFin(reste int64) time.Duration { return time.Duration(reste)*time.Second + margeFin }
@@ -310,6 +323,10 @@ func (t *Tache) essai(jeu Jeu, c Cible, e *Etat, id ogame.ID, niv int64, genre s
 		t.erreur("cout"+c.String()+genre, fmt.Sprintf("Formes de vie : coût de %s illisible sur %s (%v).", n, c, err))
 		return attenteErr, "Coût illisible, nouvel essai dans quelques minutes."
 	}
+	if e.coutsLus == nil {
+		e.coutsLus = make(map[ogame.ID]ogame.Resources)
+	}
+	e.coutsLus[id] = cout
 	if cout.Population > e.Population {
 		return t.intervalleAlea(), fmt.Sprintf("Attend la population pour %s niveau %d.", n, niv)
 	}
@@ -317,6 +334,10 @@ func (t *Tache) essai(jeu Jeu, c Cible, e *Etat, id ogame.ID, niv int64, genre s
 		return t.attenteRessources(cout, *e), fmt.Sprintf("Attend les ressources pour %s niveau %d (manque %s).", n, niv, manque)
 	}
 	if err := jeu.Lancer(c, id); err != nil {
+		if e.refus == nil {
+			e.refus = make(map[ogame.ID]bool)
+		}
+		e.refus[id] = true
 		t.erreur("lancer"+c.String()+genre, fmt.Sprintf("Formes de vie : %s niveau %d refusé sur %s (%v).", n, niv, c, err))
 		return t.intervalleAlea(), fmt.Sprintf("Le jeu a refusé %s niveau %d.", n, niv)
 	}

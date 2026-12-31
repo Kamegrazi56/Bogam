@@ -8,10 +8,12 @@ import (
 
 	"github.com/alaingilbert/ogame/pkg/construire"
 	"github.com/alaingilbert/ogame/pkg/journal"
+	"github.com/alaingilbert/ogame/pkg/ogame"
 	"github.com/alaingilbert/ogame/pkg/passage"
 	"github.com/alaingilbert/ogame/pkg/pause"
 	"github.com/alaingilbert/ogame/pkg/reglage"
 	"github.com/alaingilbert/ogame/pkg/sommeil"
+	"github.com/alaingilbert/ogame/pkg/wrapper"
 	"github.com/labstack/echo/v4"
 )
 
@@ -75,5 +77,37 @@ func TestDepensesTableau(t *testing.T) {
 	plan.Cibles[1].Etat = construire.CibleArretee
 	if d := bilanDepenses(r, s, plan); len(d.Attente)+len(d.Incomplet) != 0 {
 		t.Fatal(d)
+	}
+}
+
+func TestDepensesGrilleSeizePlanetes(t *testing.T) {
+	r := reglage.New(t.TempDir())
+	if err := r.Enregistrer(reglage.Valeurs{"batiments": {"actif": true}, "vaisseaux": {"actif": true}, "cargos": {"actif": true}}); err != nil {
+		t.Fatal(err)
+	}
+	suivis := map[string]*passage.Suivi{"batiments": {}, "vaisseaux": {}, "cargos": {}, "recherches": {}}
+	mine := passage.Objectif{Astre: 1, ID: 1, Nom: "Mine", Niveau: true, Acquis: 32, Cible: 35}
+	suivis["batiments"].Objectifs(1, []passage.Objectif{mine})
+	suivis["batiments"].Objectifs(99, []passage.Objectif{{Astre: 99, ID: 41, Nom: "Base lunaire", Niveau: true, Cible: 3}})
+	suivis["recherches"].Objectifs(0, []passage.Objectif{{Astre: 2, ID: 122, Cible: 15}})
+	suivis["vaisseaux"].Objectifs(0, []passage.Objectif{{Astre: 1, ID: 203, Cible: 200, Acquis: 180}})
+	suivis["cargos"].Objectifs(0, []passage.Objectif{{Astre: 1, ID: 203, Cible: 190, Acquis: 180}})
+	plan := &construire.Plan{Etape: construire.EtapeEnCours, Demande: construire.Demande{ID: 1, Nom: "Mine"}, Cibles: []construire.CiblePlan{{ID: 1, De: 32, Vers: 33, Etat: construire.CibleAttente}, {ID: 3, De: 32, Vers: 33, Etat: construire.CibleEnRoute}, {ID: 4, De: 32, Vers: 33, Etat: construire.CibleLancee}}}
+	var ps []wrapper.Planet
+	for i := 1; i <= 16; i++ {
+		ps = append(ps, wrapper.Planet{Planet: ogame.Planet{ID: ogame.PlanetID(i), Coordinate: ogame.NewPlanetCoordinate(1, int64(i), 8)}})
+	}
+	ps[0].Moon = &wrapper.Moon{Moon: ogame.Moon{ID: 99}}
+	d := bilanDepenses(r, suivis, plan)
+	d.regrouper(ps)
+	if len(d.Planetes) != 16 || d.Planetes[0].Coord != "[1:1:8]" {
+		t.Fatal(d.Planetes)
+	}
+	liste := d.Planetes[0].Objectifs
+	if len(liste) != 3 || liste[0].Cible != 35 || liste[1].Cible != 200 || !liste[2].Lune {
+		t.Fatal(liste)
+	}
+	if len(d.Planetes[1].Objectifs) != 0 || len(d.Planetes[3].Objectifs) != 0 || len(d.Planetes[2].Objectifs) != 1 || d.Planetes[2].Objectifs[0].Motif != "Livraison en route" {
+		t.Fatal(d.Planetes)
 	}
 }

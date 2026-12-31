@@ -98,7 +98,7 @@ func (t *Tache) controlerPassage(force bool) {
 	}
 	t.Suivi.Debut()
 	t.Suivi.Depense(0, passage.Inconnue)
-	besoin := false
+	var liste []passage.Objectif
 	j := t.jeu()
 	if j == nil {
 		t.dire("En attente de connexion au jeu.")
@@ -137,8 +137,9 @@ func (t *Tache) controlerPassage(force bool) {
 			log.Printf("Construction défenses %v : %v", a.Coord, err)
 			continue
 		}
+		var refuse ogame.ID
 		if e.Travaux {
-			besoin = besoin || resteAConstruire(cibles, e, lune)
+			liste = append(liste, objectifs(a, cibles, e, lune, refuse)...)
 			attentes++
 			continue
 		}
@@ -155,6 +156,7 @@ func (t *Tache) controlerPassage(force bool) {
 				return
 			}
 			if err := j.Construire(a, d.ID, n); err != nil {
+				refuse = d.ID
 				erreurs++
 				log.Printf("Construction défenses %v, %s : %v", a.Coord, d.Nom, err)
 				break
@@ -164,10 +166,12 @@ func (t *Tache) controlerPassage(force bool) {
 			construits += n
 			log.Printf("Construction défenses %v : %d %s mis en production.", a.Coord, n, d.Nom)
 		}
-		besoin = besoin || resteAConstruire(cibles, e, lune)
+		liste = append(liste, objectifs(a, cibles, e, lune, refuse)...)
 	}
-	if besoin || (len(astres) > 0 && erreurs == 0) {
-		t.Suivi.Depense(0, passage.Besoin(besoin))
+	if len(astres) > 0 && erreurs == 0 {
+		t.Suivi.Objectifs(0, liste)
+	} else {
+		t.Suivi.Depense(0, passage.Inconnue, liste...)
 	}
 	t.dire(fmt.Sprintf("%d défense(s) mise(s) en production ; %d attente(s) (ressources, prérequis, chantier ou file) ; %d erreur(s).", construits, attentes, erreurs))
 }
@@ -236,23 +240,42 @@ func (t *Tache) Routes(e *echo.Echo) {
 	})
 }
 
-func resteAConstruire(cibles map[ogame.ID]int64, e Etat, lune bool) bool {
-	for id, cible := range cibles {
-		if lune && (id == 502 || id == 503) {
+func objectifs(a Astre, cibles map[ogame.ID]int64, e Etat, lune bool, refuse ogame.ID) []passage.Objectif {
+	var liste []passage.Objectif
+	for _, d := range Types {
+		id := d.ID
+		cible := cibles[id]
+		if cible == 0 || lune && (id == 502 || id == 503) {
 			continue
 		}
 		if id == 407 || id == 408 {
 			cible = min(cible, 1)
 		}
-		manque := cible - e.Defenses.ByID(id)
+		o := passage.Objectif{Astre: a.ID, ID: id, Nom: d.Nom, Acquis: e.Defenses.ByID(id), Cible: cible}
 		for _, q := range e.File {
 			if q.ID == id && q.Nbr > 0 {
-				manque -= q.Nbr
+				o.File += q.Nbr
 			}
 		}
-		if manque > 0 {
-			return true
+		o.Acquis += o.File
+		if o.Acquis >= cible {
+			continue
 		}
+		switch {
+		case id == refuse:
+			o.Motif = "Lancement refusé"
+		case e.Travaux:
+			o.Motif = "Chantier occupé"
+		case !e.Constructibles[id]:
+			o.Motif = "Prérequis manquants"
+		default:
+			o.Financement(e.Prix[id], e.Ressources)
+			if o.Financable && Quantite(id, cible, e, lune) == 0 {
+				o.Financable = false
+				o.Motif = "Silo plein"
+			}
+		}
+		liste = append(liste, o)
 	}
-	return false
+	return liste
 }

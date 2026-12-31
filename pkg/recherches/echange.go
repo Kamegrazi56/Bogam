@@ -93,7 +93,7 @@ func (t *Tache) passeAvecEchange(jeu Jeu, jt JeuTransport, c Cible, planetes []C
 		t.prochaine = t.local().Add(attenteErr)
 		return
 	}
-	t.depenses(e, max, e.Recherche)
+	t.depenses(c, e, max, e.Recherche)
 	if e.Laboratoire == 0 {
 		t.intention = nil
 		t.syncCoord()
@@ -203,6 +203,7 @@ func (t *Tache) passeAvecEchange(jeu Jeu, jt JeuTransport, c Cible, planetes []C
 	if t.coord != nil {
 		dispoLocal = transport.Deduit(dispoLocal, t.coord.RessourcesReservees(c.ID, ""))
 	}
+	t.Suivi.Prix(0, id, cout, dispoLocal)
 	besoinDonneurs := transport.Positif(transport.Manque(cout, dispoLocal)) ||
 		(t.coord != nil && t.coord.AutrePlusCouteux(transport.SourceRecherches, cout))
 
@@ -249,12 +250,13 @@ func (t *Tache) passeAvecEchange(jeu Jeu, jt JeuTransport, c Cible, planetes []C
 		t.intention = nil
 		t.syncCoord()
 		if err := jeu.Lancer(c, id); err != nil {
+			t.Suivi.Blocage(0, id, "Lancement refusé")
 			t.erreur("lancer"+c.String(), fmt.Sprintf("Recherches : %s niveau %d refusée sur %s (%v).", Nom(id), niv, c, err))
 			t.direCible(c, fmt.Sprintf("Le jeu a refusé %s niveau %d.", Nom(id), niv))
 			t.prochaine = t.local().Add(t.intervalleAlea())
 			return
 		}
-		t.depenses(e, max, id)
+		t.depenses(c, e, max, id)
 		log.Printf("Recherches : %s niveau %d lancée sur %s (métal %d, cristal %d, deutérium %d).",
 			Nom(id), niv, c, cout.Metal, cout.Crystal, cout.Deuterium)
 		if duree <= 0 {
@@ -338,6 +340,7 @@ func (t *Tache) passeAvecEchange(jeu Jeu, jt JeuTransport, c Cible, planetes []C
 		t.prochaine = t.local().Add(t.intervalleAlea())
 		return
 	}
+	t.Suivi.Blocage(0, id, "Livraison en route")
 	t.livraison = &livraison{
 		Cible:   c,
 		RechID:  id,
@@ -446,7 +449,7 @@ func (t *Tache) traiterLivraison(jeu Jeu, jt JeuTransport, max Maxima) {
 		t.direCible(liv.Cible, "État illisible à l'arrivée, nouvel essai dans quelques instants.")
 		return
 	}
-	t.depenses(e, max, e.Recherche)
+	t.depenses(liv.Cible, e, max, e.Recherche)
 	if e.Recherches[liv.RechID] >= liv.Vers {
 		t.livraison = nil
 		t.syncCoord()
@@ -511,12 +514,13 @@ func (t *Tache) traiterLivraison(jeu Jeu, jt JeuTransport, max Maxima) {
 	t.livraison = nil
 	t.syncCoord()
 	if err := jeu.Lancer(liv.Cible, liv.RechID); err != nil {
+		t.Suivi.Blocage(0, liv.RechID, "Lancement refusé")
 		t.erreur("lancer"+liv.Cible.String(), fmt.Sprintf("Recherches : %s niveau %d refusée sur %s après livraison (%v).", Nom(liv.RechID), liv.Vers, liv.Cible, err))
 		t.direCible(liv.Cible, fmt.Sprintf("Le jeu a refusé %s niveau %d après livraison.", Nom(liv.RechID), liv.Vers))
 		t.prochaine = now.Add(t.intervalleAlea())
 		return
 	}
-	t.depenses(e, max, liv.RechID)
+	t.depenses(liv.Cible, e, max, liv.RechID)
 	log.Printf("Recherches : %s niveau %d lancée après livraison sur %s (métal %d, cristal %d, deutérium %d).",
 		Nom(liv.RechID), liv.Vers, liv.Cible, cout.Metal, cout.Crystal, cout.Deuterium)
 	if duree <= 0 {

@@ -224,6 +224,11 @@ func (t *Tache) controlerAvecEchange(force bool, jeu Jeu, cibles []Cible, exclus
 			t.prochaine[p.ID] = t.local().Add(t.intervalleAlea())
 			continue
 		}
+		disponible := e.Dispo
+		if t.coord != nil {
+			disponible = transport.Deduit(disponible, t.coord.RessourcesReservees(p.ID, ""))
+		}
+		t.Suivi.Prix(int64(p.ID), id, cout, disponible)
 		candidats = append(candidats, candidatBatiment{
 			Cible: p, BatID: id, De: e.niveau(id), Vers: niv, Cout: cout, Duree: duree, Etat: e,
 		})
@@ -380,6 +385,7 @@ func (t *Tache) controlerAvecEchange(force bool, jeu Jeu, cibles []Cible, exclus
 		// Payable sur place : lancement direct.
 		if len(res.Envois) == 0 {
 			if err := jeu.Construire(cand.Cible, cand.BatID); err != nil {
+				t.Suivi.Blocage(int64(cand.Cible.ID), cand.BatID, "Lancement refusé")
 				t.erreur("construire"+cand.Cible.String(), fmt.Sprintf("Bâtiments : %s niveau %d refusé sur %s (%v).", Nom(cand.BatID), cand.Vers, cand.Cible, err))
 				t.direCible(cand.Cible, fmt.Sprintf("Le jeu a refusé %s niveau %d.", Nom(cand.BatID), cand.Vers))
 				t.prochaine[cand.Cible.ID] = t.local().Add(t.intervalleAlea())
@@ -472,6 +478,7 @@ func (t *Tache) controlerAvecEchange(force bool, jeu Jeu, cibles []Cible, exclus
 			t.prochaine[cand.Cible.ID] = t.local().Add(t.intervalleAlea())
 			continue
 		}
+		t.Suivi.Blocage(int64(cand.Cible.ID), cand.BatID, "Livraison en route")
 		t.livraisons[cand.Cible.ID] = &livraison{
 			Cible:   cand.Cible,
 			BatID:   cand.BatID,
@@ -645,6 +652,7 @@ func (t *Tache) traiterLivraisons(jeu Jeu, jt JeuTransport, planeteParID map[oga
 		}
 		delete(t.livraisons, id)
 		if err := jeu.Construire(liv.Cible, liv.BatID); err != nil {
+			t.Suivi.Blocage(int64(liv.Cible.ID), liv.BatID, "Lancement refusé")
 			t.erreur("construire"+liv.Cible.String(), fmt.Sprintf("Bâtiments : %s niveau %d refusé sur %s après livraison (%v).", Nom(liv.BatID), liv.Vers, liv.Cible, err))
 			t.direCible(liv.Cible, fmt.Sprintf("Le jeu a refusé %s niveau %d après livraison.", Nom(liv.BatID), liv.Vers))
 			t.prochaine[id] = now.Add(t.intervalleAlea())
@@ -710,7 +718,8 @@ func (t *Tache) FinancerEscale(lune ogame.Coordinate, apporter transport.ApportE
 			return false
 		}
 		niv := e.niveau(id)
-		t.Suivi.Depense(int64(p.ID), passage.EnAttente)
+		t.depenses(p, e, LireMaxima(t.param.Entier, false), 0)
+		t.Suivi.Blocage(int64(p.ID), id, "Livraison en route")
 		t.livraisons[p.ID] = &livraison{Escale: true, Cible: p, BatID: id, De: niv, Vers: niv + 1, Cout: cout, Duree: duree, Arrivee: t.local().Add(vol), Envois: 1}
 		delete(t.attentes, p.ID)
 		t.syncCoord()
