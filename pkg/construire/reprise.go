@@ -148,6 +148,9 @@ func ReplanifierAvecCoord(plan *Plan, lus []Lu, calc Calculs, coord *transport.C
 			continue
 		}
 		l, ok := parID[c.ID]
+		if ok && l.Err == nil {
+			c.noterNiveau(l.Etat, plan.Demande.Cible())
+		}
 		switch {
 		case !ok:
 			c.Message = "planète absente de la liste du robot, nouvel essai plus tard"

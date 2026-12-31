@@ -202,17 +202,23 @@ function dessiner(){
     cellule(tr, x.nom, '', x.note || '');
     const t = cellule(tr, '', ''); const s = document.createElement('span'); s.className = 'type' + (x.type === 'batiment_lf' || x.type === 'tech_lf' ? ' type-lf' : ''); s.textContent = NOMS[x.type] || x.type; t.append(s);
     let pl = x.type === 'plasma' ? 'Tout le compte' : x.concernees + ' sur ' + res.planetes;
-    if (x.construction) pl = x.lancable ? pl + ' (' + (x.type === 'plasma' ? 'en cours' : x.construction + ' en construction') + ')' : 'Déjà en construction';
-    if (x.devant) pl += ' (' + x.devant + ' déjà plus haut)';
+    if (!x.lancable && !x.concernees) pl = x.construction ? x.construction + " en cours" : "Niveau atteint";
+    else if (x.construction) pl = x.lancable ? pl + ' (' + (x.type === 'plasma' ? 'en cours' : x.construction + ' en construction') + ')' : 'Déjà en construction';
+    if (x.devant && (x.concernees || x.construction)) pl += ' (' + x.devant + ' déjà plus haut)';
     cellule(tr, pl, 'pl', x.type === 'plasma' ? '' : x.planetes.join(', '));
     cellule(tr, x.niveau + ' → ' + (x.niveau + 1), 'n');
-    cellule(tr, abr(x.coutEq), 'n', 'Métal ' + abr(x.coutM) + ' · Cristal ' + abr(x.coutC) + ' · Deutérium ' + abr(x.coutD));
-    cellule(tr, abr(x.gainJourEq), 'n', 'Métal ' + abr(x.gainJourM) + ' · Cristal ' + abr(x.gainJourC) + ' · Deutérium ' + abr(x.gainJourD) + (x.gainExpeJourEq ? ' · dont expéditions ' + abr(x.gainExpeJourEq) : ''));
-    cellule(tr, duree(x.amortissement), 'n ' + (x.amortissement < 30 ? 'bon' : x.amortissement < 120 ? 'moyen' : 'long'));
+    if (!x.concernees) {
+      for (let j = 0; j < 3; j++) cellule(tr, '—', 'n');
+    } else {
+      cellule(tr, abr(x.coutEq), 'n', 'Métal ' + abr(x.coutM) + ' · Cristal ' + abr(x.coutC) + ' · Deutérium ' + abr(x.coutD));
+      cellule(tr, abr(x.gainJourEq), 'n', 'Métal ' + abr(x.gainJourM) + ' · Cristal ' + abr(x.gainJourC) + ' · Deutérium ' + abr(x.gainJourD) + (x.gainExpeJourEq ? ' · dont expéditions ' + abr(x.gainExpeJourEq) : ''));
+      cellule(tr, duree(x.amortissement), 'n ' + (x.amortissement < 30 ? 'bon' : x.amortissement < 120 ? 'moyen' : 'long'));
+    }
     const ta = cellule(tr, '');
     if (etatCourant && etatCourant.actionPossible) {
       const b = document.createElement('button'); b.type = 'button'; b.className = 'petit'; b.textContent = 'Construire';
       b.title = 'Lancer tout de suite : transports puis construction sur chaque planète sous le niveau visé, sans confirmation';
+      if (!x.lancable) b.title = 'Aucun lancement restant pour ce niveau. Recalculez le classement pour le niveau suivant.';
       b.disabled = planActif() || !x.lancable;
       b.addEventListener('click', () => preparer(x));
       ta.append(b);
@@ -339,7 +345,7 @@ function dessinerPlan(p){
 }
 async function preparer(x){
   try { afficher(await envoyer('/construire/api/plan', {type:x.type, id:x.id, planete:x.planete, niveau:x.niveau, nom:x.nom})); $('plan').scrollIntoView({behavior:'smooth', block:'start'}); }
-  catch(e) { $('etat').className = 'ko'; $('etat').textContent = e.message; }
+  catch(e) { await charger(); $('etat').className = 'ko'; $('etat').textContent = e.message; }
 }
 async function action(url){ try { afficher(await envoyer(url)); } catch(e) { $('etat').className = 'ko'; $('etat').textContent = e.message; charger(); } }
 $('pdeplier').addEventListener('click', () => { (dernierPlan && dernierPlan.cibles || []).forEach(c => { if (c.envois && c.envois.length) ouverts.add(c.nom); }); if (dernierPlan) dessinerPlan(dernierPlan); });
@@ -356,7 +362,7 @@ function afficher(s){
   else if (!s.connecte) { $('etat').className = 'ko'; $('etat').textContent = 'Le robot n’est pas connecté au jeu : onglet Compte.'; }
   const avant = etatCourant ? planActif() + '|' + etatCourant.actionPossible : '';
   etatCourant = s;
-  if (s.resultat && (!res || res.date !== s.resultat.date)) { res = s.resultat; dessiner(); }
+  if (s.resultat && (!res || res.date !== s.resultat.date || JSON.stringify(res.groupes) !== JSON.stringify(s.resultat.groupes))) { res = s.resultat; dessiner(); }
   else if (avant !== planActif() + '|' + s.actionPossible) dessiner();
   dessinerPlan(s.plan);
   clearTimeout(timer);

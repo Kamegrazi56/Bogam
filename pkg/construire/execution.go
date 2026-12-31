@@ -241,6 +241,7 @@ func preparerEscale(jeu JeuAction, plan *Plan, c *CiblePlan, maintenant time.Tim
 		c.Message = "lecture refusée par le jeu (" + err.Error() + "), nouvel essai dans 2 minutes"
 		return tourErreur
 	}
+	c.noterNiveau(e, plan.Demande.Cible())
 	if raison := controle(plan, c, e); raison != "" {
 		plan.ecarter(c, raison)
 		return tourNormal
@@ -377,6 +378,7 @@ func arrivee(jeu JeuAction, plan *Plan, c *CiblePlan, maintenant time.Time, coor
 		c.Message = "lecture refusée par le jeu (" + err.Error() + "), nouvel essai dans 2 minutes"
 		return tourErreur
 	}
+	c.noterNiveau(e, plan.Demande.Cible())
 	if e.Niveau >= c.Vers {
 		c.Etat, c.Message = CibleLancee, fmt.Sprintf("a déjà le niveau %d (monté par ailleurs)", e.Niveau)
 		coord.Liberer(resID)

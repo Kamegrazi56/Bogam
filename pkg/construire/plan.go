@@ -70,7 +70,8 @@ type EtatPlanete struct {
 	Raison    string
 	Niveau    int64
 	// Occupee : vide si la file de construction concernée est libre, sinon ce qui est en cours.
-	Occupee string
+	Occupee        string
+	EnConstruction bool // la file contient précisément cette amélioration
 	// ChampsLibres : champs libres de la planète, -1 si sans objet (seules les mines en prennent un).
 	ChampsLibres int64
 	Ressources   ogame.Resources
@@ -129,17 +130,24 @@ type Envoi struct {
 
 // CiblePlan est une planète du plan : servie (avec ses envois) ou écartée (avec la raison).
 type CiblePlan struct {
-	Planete Planete           `json:"-"`
-	ID      ogame.CelestialID `json:"id"`
-	Nom     string            `json:"nom"`
-	De      int64             `json:"de"`
-	Vers    int64             `json:"vers"`
-	Cout    ogame.Resources   `json:"cout"`
-	Envois  []Envoi           `json:"envois"`
-	Etat    string            `json:"etat"`
-	Message string            `json:"message"`
+	Planete        Planete           `json:"-"`
+	ID             ogame.CelestialID `json:"id"`
+	Nom            string            `json:"nom"`
+	De             int64             `json:"de"`
+	Vers           int64             `json:"vers"`
+	Cout           ogame.Resources   `json:"cout"`
+	Envois         []Envoi           `json:"envois"`
+	Etat           string            `json:"etat"`
+	Message        string            `json:"message"`
+	Atteint        bool              `json:"atteint,omitempty"`
+	EnConstruction bool              `json:"enConstruction,omitempty"`
 	// Arrivee : arrivée du dernier envoi (zéro sans envoi).
 	Arrivee time.Time `json:"arrivee,omitempty"`
+}
+
+func (c *CiblePlan) noterNiveau(e EtatPlanete, cible int64) {
+	c.Atteint = e.Niveau >= cible
+	c.EnConstruction = !c.Atteint && e.Concernee && e.EnConstruction
 }
 
 // Plan est le plan complet affiché à l'utilisateur.
@@ -266,6 +274,7 @@ func PlanifierAvecCoord(dem Demande, lus []Lu, calc Calculs, maintenant time.Tim
 		cargos[l.Planete.ID] = cargosLibres
 		donneurs = append(donneurs, l)
 		e := l.Etat
+		cp.noterNiveau(e, cible)
 		cp.De, cp.Vers, cp.Cout = e.Niveau, e.Niveau+1, res3(e.Cout)
 		switch {
 		case !e.Concernee:

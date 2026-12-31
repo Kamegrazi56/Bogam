@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/alaingilbert/ogame/pkg/ogame"
 	"github.com/labstack/echo/v4"
@@ -98,5 +99,96 @@ func TestClassementGarde(t *testing.T) {
 	c3 := New(dir, nil)
 	if err := c3.ChargerClassement(); err == nil || c3.resultat != nil {
 		t.Error("fichier abîmé accepté")
+	}
+}
+
+func TestActualiserObjectifDetection(t *testing.T) {
+	dir := t.TempDir()
+	c := New(dir, nil)
+	f := deuxPlanetes()
+	c.Brancher(func() JeuAction { return f }, nil)
+	d := Demande{Type: "tech_lf", ID: 14205, Niveau: 18, Nom: "Détection"}
+	r := &Resultat{Planetes: 16}
+	f.planetes = nil
+	for id := 1; id <= 16; id++ {
+		p := pl(int64(id), "Colonie")
+		f.planetes = append(f.planetes, p)
+		e := EtatPlanete{Concernee: true, Niveau: 19}
+		if id == 16 {
+			e.Niveau = 18
+			e.Occupee = "recherche en cours"
+			e.EnConstruction = true
+		}
+		f.etats[p.ID] = e
+		l := ligneTest(p.Nom, d.ID, 19, 100, 10, id == 14 || id == 15)
+		if id >= 14 {
+			l.Niveau = 18
+		}
+		l.Planete, l.Type = p.ID, d.Type
+		r.Lignes = append(r.Lignes, l)
+	}
+	r.Date = time.Now()
+	r.Groupes = Grouper(r.Lignes)
+	c.resultat = r
+	pause := pauseLecture
+	pauseLecture = 0
+	defer func() { pauseLecture = pause }()
+	if err := c.preparerPlan(d); err != nil {
+		t.Fatal(err)
+	}
+	attendre(t, func() bool { return c.etatJSON().Plan.Etape == EtapeFini })
+	g := c.etatJSON().Resultat.Groupes[0]
+	if g.Lancable || g.Concernees != 0 || g.Devant != 15 || g.Construction != 1 || g.CoutEq != 0 || len(f.envois)+len(f.lancees) != 0 {
+		t.Fatal(g)
+	}
+	if !r.Groupes[0].Lancable {
+		t.Fatal("ancien résultat modifié")
+	}
+	if err := c.preparerPlan(d); err == nil {
+		t.Fatal("relance acceptée")
+	}
+	relu := New(dir, nil)
+	if err := relu.ChargerClassement(); err != nil || relu.resultat.Groupes[0].Lancable {
+		t.Fatal("classement perdu", err)
+	}
+}
+
+func TestActualiserObjectifPartiel(t *testing.T) {
+	c := New(t.TempDir(), nil)
+	a := ligneTest("A", demMine.ID, 10, 100, 10, false)
+	b := ligneTest("B", demMine.ID, 10, 200, 20, false)
+	a.Planete, b.Planete = 1, 2
+	lignes := []Ligne{a, b}
+	c.resultat = &Resultat{Lignes: lignes, Groupes: Grouper(lignes)}
+	c.plan = &Plan{Demande: demMine, Etape: EtapeFini, Cibles: []CiblePlan{{ID: 1, Etat: CibleLancee}, {ID: 2, Etat: CibleEcartee, Message: "file occupée par un autre bâtiment", Vers: 11}}}
+	c.actualiserObjectif()
+	g := c.resultat.Groupes[0]
+	if !g.Lancable || g.Concernees != 1 || g.Planetes[0] != "B" || g.CoutM != 200 || g.Construction != 1 {
+		t.Fatal(g)
+	}
+}
+
+func TestActualiserObjectifPlasma(t *testing.T) {
+	c := New(t.TempDir(), nil)
+	l := ligneTest("Compte", ogame.PlasmaTechnologyID, 10, 100, 10, false)
+	l.Type, l.Planete = "plasma", 1
+	lignes := []Ligne{l}
+	c.resultat = &Resultat{Lignes: lignes, Groupes: Grouper(lignes)}
+	c.plan = &Plan{Demande: Demande{Type: l.Type, ID: l.ID, Niveau: l.Niveau}, Etape: EtapeFini, Cibles: []CiblePlan{{ID: 2, Atteint: true, Vers: 12}}}
+	c.actualiserObjectif()
+	if g := c.resultat.Groupes[0]; g.Lancable || g.Devant != 1 || g.Construction != 0 {
+		t.Fatal(g)
+	}
+}
+
+func TestActualiserObjectifAncienOnglet(t *testing.T) {
+	c := New(t.TempDir(), nil)
+	f := deuxPlanetes()
+	c.Brancher(func() JeuAction { return f }, nil)
+	for _, groupes := range [][]Groupe{nil, {{Type: demMine.Type, ID: demMine.ID, Niveau: demMine.Niveau + 1, Lancable: true}}} {
+		c.resultat = &Resultat{Groupes: groupes}
+		if err := c.preparerPlan(demMine); err == nil || c.plan != nil {
+			t.Fatal("un ancien onglet a pu créer un plan obsolète")
+		}
 	}
 }

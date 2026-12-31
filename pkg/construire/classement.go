@@ -8,8 +8,10 @@ package construire
 import (
 	"encoding/json"
 	"errors"
+	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 
 	"github.com/alaingilbert/ogame/pkg/ogame"
@@ -148,4 +150,69 @@ func (c *Construire) ChargerClassement() error {
 	c.resultat = &r
 	c.mu.Unlock()
 	return nil
+}
+
+// actualiserObjectif conserve le niveau choisi et la date du calcul initial.
+// Seul un nouveau classement peut proposer le niveau suivant. Verrou tenu.
+func (c *Construire) actualiserObjectif() {
+	p, r := c.plan, c.resultat
+	if r == nil || p == nil || (p.Etape != EtapeFini && p.Etape != EtapeArrete) || p.Date.Before(r.Date) {
+		return
+	}
+	d := p.Demande
+	for i, g := range r.Groupes {
+		if g.Type != d.Type || g.ID != d.ID || g.Niveau != d.Niveau {
+			continue
+		}
+		var restantes []Ligne
+		devant, enCours := 0, 0
+		for _, l := range r.Lignes {
+			if l.Type != g.Type || l.ID != g.ID {
+				continue
+			}
+			atteint, occupe, lu := false, false, false
+			for _, cp := range p.Cibles {
+				if d.Recherche() || cp.ID == l.Planete {
+					lu = lu || cp.Vers > 0
+					atteint = atteint || cp.Atteint
+					occupe = occupe || cp.EnConstruction || cp.Etat == CibleLancee
+				}
+			}
+			switch {
+			case atteint || l.Niveau > g.Niveau:
+				devant++
+			case occupe || (!lu && l.EnConstruction):
+				enCours++
+			case l.Niveau == g.Niveau:
+				l.EnConstruction = false
+				restantes = append(restantes, l)
+			default:
+				return // le coût de ce niveau n'est pas connu
+			}
+		}
+		if devant+enCours == 0 {
+			return
+		}
+		nouveau := Groupe{ID: g.ID, Type: g.Type, Nom: g.Nom, Niveau: g.Niveau, Note: g.Note, Planetes: []string{}}
+		if len(restantes) > 0 {
+			nouveau = Grouper(restantes)[0]
+		}
+		nouveau.Devant, nouveau.Construction = devant, enCours
+		// Les réponses HTTP en cours peuvent encore lire l'ancien classement.
+		copie := *r
+		copie.Groupes = slices.Clone(r.Groupes)
+		copie.Groupes[i] = nouveau
+		sort.SliceStable(copie.Groupes, func(i, j int) bool {
+			a, b := copie.Groupes[i], copie.Groupes[j]
+			if a.Lancable != b.Lancable {
+				return a.Lancable
+			}
+			return a.Amortissement < b.Amortissement
+		})
+		c.resultat = &copie
+		if err := c.garderClassement(&copie); err != nil {
+			log.Println("Construire : classement actualisé non enregistré", err)
+		}
+		return
+	}
 }

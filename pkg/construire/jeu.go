@@ -89,6 +89,7 @@ func (j JeuOgame) Lire(p Planete, d Demande) (EtatPlanete, error) {
 			e.ChampsLibres = f.Total - f.Built
 		}
 		if cons.Building.ID != 0 {
+			e.EnConstruction = cons.Building.ID == d.ID
 			e.Occupee = "bâtiment en construction (" + nomEnCours(cons.Building.ID) + ")"
 		}
 	case "batiment_lf":
@@ -101,6 +102,7 @@ func (j JeuOgame) Lire(p Planete, d Demande) (EtatPlanete, error) {
 		}
 		e.Niveau = lfb.ByID(d.ID)
 		if cons.LfBuilding.ID != 0 {
+			e.EnConstruction = cons.LfBuilding.ID == d.ID
 			e.Occupee = "bâtiment de forme de vie en construction (" + nomEnCours(cons.LfBuilding.ID) + ")"
 		}
 	case "tech_lf":
@@ -119,6 +121,7 @@ func (j JeuOgame) Lire(p Planete, d Demande) (EtatPlanete, error) {
 			e.Concernee, e.Raison = false, "cette recherche n'est pas posée (ou est verrouillée) sur cette planète"
 		}
 		if cons.LfResearch.ID != 0 {
+			e.EnConstruction = cons.LfResearch.ID == d.ID
 			e.Occupee = "recherche de forme de vie en cours (" + nomEnCours(cons.LfResearch.ID) + ")"
 		}
 	case "plasma":
@@ -136,6 +139,7 @@ func (j JeuOgame) Lire(p Planete, d Demande) (EtatPlanete, error) {
 		e.Niveau = techs.ByID(d.ID)
 		switch {
 		case cons.Research.ID != 0:
+			e.EnConstruction = cons.Research.ID == d.ID
 			e.Occupee = "recherche en cours (" + nomEnCours(cons.Research.ID) + ")"
 		case cons.Building.ID == ogame.ResearchLabID:
 			e.Occupee = "laboratoire en amélioration"

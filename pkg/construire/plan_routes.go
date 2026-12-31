@@ -155,6 +155,19 @@ func (c *Construire) preparerPlan(d Demande) error {
 		c.mu.Unlock()
 		return errors.New("un plan est déjà en cours : l'arrêter d'abord (un seul plan à la fois)")
 	}
+	if c.resultat != nil {
+		disponible := false
+		for _, g := range c.resultat.Groupes {
+			if g.Type == d.Type && g.ID == d.ID && g.Niveau == d.Niveau {
+				disponible = g.Lancable
+				break
+			}
+		}
+		if !disponible {
+			c.mu.Unlock()
+			return errors.New("cet objectif n’est plus disponible, recalculez le classement")
+		}
+	}
 	calcul := &Plan{Demande: d, Date: time.Now(), Etape: EtapeCalcul, Message: "Lecture des planètes…", Cibles: []CiblePlan{}}
 	c.plan = calcul
 	c.mu.Unlock()
@@ -168,6 +181,7 @@ func (c *Construire) preparerPlan(d Demande) error {
 		}
 		c.plan = plan
 		c.demarrerPlan()
+		c.actualiserObjectif()
 		c.mu.Unlock()
 		c.synchroniserCoord()
 	}()
@@ -253,6 +267,7 @@ func (c *Construire) arreter() error {
 		c.plan.Etape = EtapeArrete
 		c.plan.Message = "Plan arrêté : plus rien n'est envoyé ni lancé. Les flottes déjà parties arrivent quand même, leurs ressources restent sur la planète."
 		c.plan.changerAttentes(CibleArretee, " ; plan arrêté, pas de nouvel essai")
+		c.actualiserObjectif()
 		c.garderPlan()
 		log.Printf("Construire : plan pour %s arrêté à la demande.", c.plan.Demande.Nom)
 		if c.reveil != nil {
@@ -310,6 +325,7 @@ func (c *Construire) executer(reveil chan struct{}) {
 			copie.changerAttentes(CibleArretee, " ; plan arrêté, pas de nouvel essai")
 		}
 		*c.plan = *copie
+		c.actualiserObjectif()
 		c.garderPlan()
 		fin := c.plan.Etape != EtapeEnCours
 		c.mu.Unlock()
