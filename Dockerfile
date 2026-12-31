@@ -1,6 +1,9 @@
 # Bogam = ogame.mod (ogamed) v13-fix.4, repris en l'état.
+# En cas de quota, REGISTRE_BASE peut aussi valoir public.ecr.aws/docker ou docker.io.
+ARG REGISTRE_BASE=mirror.gcr.io
+
 # Étape 1 : compilation du service ogamed.
-FROM public.ecr.aws/docker/library/golang:1.24-bookworm AS build
+FROM ${REGISTRE_BASE}/library/golang:1.24-bookworm AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -9,7 +12,7 @@ RUN CGO_ENABLED=0 go build -o /out/ogamed ./cmd/ogamed \
     && CGO_ENABLED=0 go build -o /out/ogamed-tbot ./cmd/ogamed-tbot
 
 # Étape 2 : image légère avec seulement le programme, les certificats, Chromium et les pilotes de dessin Mesa (carte Intel).
-FROM public.ecr.aws/docker/library/debian:bookworm-slim
+FROM ${REGISTRE_BASE}/library/debian:bookworm-slim
 LABEL org.opencontainers.image.source="https://github.com/Kamegrazi56/Bogam"
 LABEL grazi.icon="/logo.png"
 RUN apt-get update \
