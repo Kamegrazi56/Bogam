@@ -25,6 +25,7 @@ const (
 	CleIntervalleMax     = "intervalle_max"
 	CleExclure           = "exclure"
 	CleEchangeRessources = "echange_ressources"
+	ClePrioriteUsines    = "priorite_usines"
 )
 
 // Niveau décrit un réglage « niveau maximum » : sa clé dans Réglage, le bâtiment visé,
@@ -189,6 +190,14 @@ var progression = []ogame.ID{
 // Le résultat ne dépend que de l'état et des niveaux maximum : on attend les ressources du
 // bâtiment choisi plutôt que de dépenser pour un autre.
 func Prochain(e Etat, max Maxima, lune bool) (ogame.ID, bool) {
+	return choisirProchain(e, max, lune, false)
+}
+
+func (t *Tache) prochain(e Etat, max Maxima, lune bool) (ogame.ID, bool) {
+	return choisirProchain(e, max, lune, t.param.Booleen(Section, ClePrioriteUsines))
+}
+
+func choisirProchain(e Etat, max Maxima, lune, prioriteUsines bool) (ogame.ID, bool) {
 	if e.ChampsLibres <= 0 {
 		return 0, false
 	}
@@ -212,9 +221,18 @@ func Prochain(e Etat, max Maxima, lune bool) (ogame.ID, bool) {
 			return id, true
 		}
 	}
+	if prioriteUsines {
+		if id, ok := moinsCher(e, max, []ogame.ID{ogame.RoboticsFactoryID, ogame.NaniteFactoryID}); ok {
+			return id, true
+		}
+	}
+	return moinsCher(e, max, progression)
+}
+
+func moinsCher(e Etat, max Maxima, candidats []ogame.ID) (ogame.ID, bool) {
 	var meilleur ogame.ID
 	var prix float64
-	for _, id := range progression {
+	for _, id := range candidats {
 		if !e.peutMonter(id, max) {
 			continue
 		}

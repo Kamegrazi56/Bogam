@@ -192,13 +192,13 @@ func TestCatalogueCoherent(t *testing.T) {
 		}
 		delete(champs, n.Cle)
 	}
-	for _, k := range []string{CleIntervalleMin, CleIntervalleMax, CleExclure, CleEchangeRessources} {
+	for _, k := range []string{CleIntervalleMin, CleIntervalleMax, CleExclure, CleEchangeRessources, ClePrioriteUsines} {
 		c, ok := champs[k]
 		if !ok {
 			t.Errorf("clé %q absente du catalogue", k)
 			continue
 		}
-		if k == CleEchangeRessources && (c.Type != reglage.Booleen || c.Defaut != false) {
+		if (k == CleEchangeRessources || k == ClePrioriteUsines) && (c.Type != reglage.Booleen || c.Defaut != false) {
 			t.Errorf("%q : attendu booléen éteint par défaut, obtenu type=%q défaut=%v", k, c.Type, c.Defaut)
 		}
 		delete(champs, k)
@@ -230,5 +230,36 @@ func TestScannerAnomaliesPrerequis(t *testing.T) {
 	}
 	if Nom(ogame.InterstellarAnomalyScannerID) != "scanner d'anomalies interstellaire" {
 		t.Errorf("nom inattendu : %s", Nom(ogame.InterstellarAnomalyScannerID))
+	}
+}
+
+func TestPrioriteUsinesOrdre(t *testing.T) {
+	e := etatDe(map[ogame.ID]int64{ogame.RoboticsFactoryID: 10})
+	e.Recherches[ogame.ComputerTechnologyID] = 10
+	max := Maxima{ogame.SolarPlantID: 1, ogame.MetalStorageID: 1, ogame.RoboticsFactoryID: 15, ogame.NaniteFactoryID: 1, ogame.MetalMineID: 1, ogame.LunarBaseID: 1}
+	e.Energie = -1
+	for _, attendu := range []ogame.ID{ogame.SolarPlantID, ogame.MetalStorageID, ogame.RoboticsFactoryID, ogame.NaniteFactoryID, ogame.RoboticsFactoryID} {
+		if id, ok := choisirProchain(e, max, false, true); !ok || id != attendu {
+			t.Fatalf("attendu %v, obtenu %v", attendu, id)
+		}
+		e.Niveaux[attendu]++
+	}
+	if id, _ := choisirProchain(e, max, true, true); id != ogame.LunarBaseID {
+		t.Errorf("base lunaire attendue, obtenu %v", id)
+	}
+}
+
+func TestPrioriteUsinesEnregistree(t *testing.T) {
+	dir := t.TempDir()
+	r := reglage.New(dir)
+	if err := r.Enregistrer(reglage.Valeurs{Section: {ClePrioriteUsines: true}}); err != nil {
+		t.Fatal(err)
+	}
+	relu := reglage.New(dir)
+	if _, err := relu.Charger(); err != nil {
+		t.Fatal(err)
+	}
+	if !relu.Booleen(Section, ClePrioriteUsines) {
+		t.Fatal("priorité perdue au rechargement")
 	}
 }

@@ -9,14 +9,18 @@ import (
 )
 
 type param struct {
-	actif   bool
-	echange bool
-	entiers map[string]int
-	exclure string
+	actif          bool
+	echange        bool
+	prioriteUsines bool
+	entiers        map[string]int
+	exclure        string
 }
 
 func (p *param) Actif(string) bool { return p.actif }
 func (p *param) Booleen(_, cle string) bool {
+	if cle == ClePrioriteUsines {
+		return p.prioriteUsines
+	}
 	if cle == CleEchangeRessources {
 		return p.echange
 	}
@@ -252,5 +256,35 @@ func TestDepensesRefus(t *testing.T) {
 	_, _, liste := tache.Suivi.DetailDepenses()
 	if len(liste) != 1 || liste[0].Acquis != 3 || liste[0].Financable || liste[0].Motif != "Lancement refusé" {
 		t.Fatal(liste)
+	}
+}
+
+func TestPrioriteUsines(t *testing.T) {
+	for _, cas := range []struct {
+		nom                         string
+		actif                       bool
+		robots, ordinateur, nanites int64
+		attendu                     ogame.ID
+	}{
+		{"désactivée", false, 0, 0, 0, ogame.MetalMineID},
+		{"colonie", true, 0, 0, 0, ogame.RoboticsFactoryID},
+		{"ordinateur insuffisant", true, 10, 9, 0, ogame.MetalMineID},
+		{"nanites accessibles", true, 10, 10, 0, ogame.NaniteFactoryID},
+		{"objectifs atteints", true, 10, 10, 1, ogame.MetalMineID},
+	} {
+		t.Run(cas.nom, func(t *testing.T) {
+			p, j, dort := base()
+			p.prioriteUsines = cas.actif
+			p.entiers["usine_robots"] = 10
+			p.entiers["usine_nanites"] = 1
+			j.etat.Niveaux[ogame.RoboticsFactoryID] = cas.robots
+			j.etat.Niveaux[ogame.NaniteFactoryID] = cas.nanites
+			j.etat.Recherches[ogame.ComputerTechnologyID] = cas.ordinateur
+			tache, _ := nouvelle(p, j, dort)
+			tache.Controler()
+			if len(j.appels) != 1 || j.appels[0] != cas.attendu {
+				t.Fatalf("attendu %v, obtenu %v", cas.attendu, j.appels)
+			}
+		})
 	}
 }

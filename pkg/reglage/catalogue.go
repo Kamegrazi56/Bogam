@@ -213,6 +213,7 @@ func batiments() []Champ {
 	un, jour := 1, 1440
 	return []Champ{
 		{Cle: "echange_ressources", Libelle: "Échanger des ressources entre planètes", Aide: "Oui : si une planète manque de ressources pour un bâtiment classique ou du Centre de contrôle, le robot envoie ce qui manque depuis vos autres planètes par grands transporteurs (minimum 2, mission Transporter), puis lance la construction à l'arrivée. Rien ne part si l'ensemble des planètes ne couvre pas tout le coût (carburant compris), ni pendant la pause, le sommeil ou une attaque. À l’escale, la Banque peut compléter le coût sur la planète de sa lune, même si les échanges entre planètes sont désactivés. Coordonné avec l'onglet Construire et la tâche Recherches (la construction ou recherche payable la plus coûteuse en ressources passe devant). Dépense du carburant et engage de vrais transporteurs.", Type: Booleen, Defaut: false},
+		{Cle: "priorite_usines", Libelle: "Priorité aux usines de robots et de nanites", Aide: "Sur chaque planète, après l’énergie et le stockage, Bogam privilégie l’usine accessible la moins chère jusqu’aux niveaux fixés. Il attend les ressources nécessaires avant de poursuivre les mines et les autres installations. Sans effet sur les lunes.", Type: Booleen, Defaut: false},
 		niveauMax("mine_metal", "Mine de métal"),
 		niveauMax("mine_cristal", "Mine de cristal"),
 		niveauMax("synthetiseur_deuterium", "Synthétiseur de deutérium"),

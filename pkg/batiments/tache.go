@@ -296,7 +296,7 @@ func (t *Tache) passe(jeu Jeu, c Cible, max Maxima) (time.Duration, string) {
 			return attenteMin, fmt.Sprintf("Une livraison de %s est en route vers cette planète : attente.", transport.NomSource(src))
 		}
 	}
-	id, ok := Prochain(e, max, c.Lune)
+	id, ok := t.prochain(e, max, c.Lune)
 	if !ok {
 		if e.ChampsLibres <= 0 {
 			return t.intervalleAlea(), "Plus de champs libres."

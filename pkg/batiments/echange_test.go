@@ -611,3 +611,21 @@ func TestHorairesConstructionLune(t *testing.T) {
 		t.Fatalf("horaires de la lune %+v", h)
 	}
 }
+
+func TestPrioriteUsinesAvecLivraison(t *testing.T) {
+	p, j, _, tache, now := setupDeuxPlanetes(true)
+	p.prioriteUsines = true
+	p.entiers["usine_robots"] = 1
+	j.etats[1].Niveaux[ogame.RoboticsFactoryID] = 1
+	j.etats[2].Niveaux[ogame.MetalMineID] = 0
+	tache.Controler()
+	if len(j.envois) != 1 || len(j.construit) != 0 {
+		t.Fatal("livraison attendue avant la construction")
+	}
+	j.livrer()
+	*now = now.Add(61 * time.Minute)
+	tache.Controler()
+	if len(j.construit) != 1 || j.construit[0] != (constructionNotee{cible: 2, id: ogame.RoboticsFactoryID}) {
+		t.Fatalf("usine de robots attendue sur B, obtenu %v", j.construit)
+	}
+}

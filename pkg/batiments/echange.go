@@ -198,7 +198,7 @@ func (t *Tache) controlerAvecEchange(force bool, jeu Jeu, cibles []Cible, exclus
 			t.prochaine[p.ID] = t.local().Add(d)
 			continue
 		}
-		id, ok := Prochain(e, maxP, false)
+		id, ok := t.prochain(e, maxP, false)
 		if !ok {
 			delete(t.attentes, p.ID)
 			if e.ChampsLibres <= 0 {
@@ -700,7 +700,7 @@ func (t *Tache) FinancerEscale(lune ogame.Coordinate, apporter transport.ApportE
 		if err != nil || e.Construction != 0 {
 			return false
 		}
-		id, ok := Prochain(e, LireMaxima(t.param.Entier, false), false)
+		id, ok := t.prochain(e, LireMaxima(t.param.Entier, false), false)
 		if !ok {
 			return false
 		}
